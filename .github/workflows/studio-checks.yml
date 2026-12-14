@@ -2,7 +2,7 @@ name: OAFLIX Studio checks
 
 on:
   push:
-    branches: [main, feat/studio-live-workflows]
+    branches: [main, 'feat/*']
   pull_request:
     branches: [main]
 
