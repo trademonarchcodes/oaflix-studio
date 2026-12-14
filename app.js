@@ -1,6 +1,6 @@
 import { initializeStudioAuth } from "./auth.js";
 
-await initializeStudioAuth();
+const studioRole = await initializeStudioAuth();
 
 const sidebar = document.querySelector("#sidebar");
 const scrim = document.querySelector("#scrim");
@@ -25,7 +25,23 @@ const pages = {
   settings: ["Settings", "WORKSPACE CONTROL", "Studio settings.", "Manage workspace preferences and platform configuration."]
 };
 
+const rolePages = {
+  super_admin: Object.keys(pages),
+  moderator: ["overview", "reviews"],
+  creator: ["overview", "library", "upload", "reviews", "media", "learn"]
+};
+const allowedPages = rolePages[studioRole] || ["overview"];
+
+nav.querySelectorAll("[data-page]").forEach(button => {
+  button.hidden = !allowedPages.includes(button.dataset.page);
+});
+
+pageContent.querySelectorAll("[data-go]").forEach(button => {
+  button.hidden = !allowedPages.includes(button.dataset.go);
+});
+
 function showPage(key) {
+  if (!allowedPages.includes(key)) key = "overview";
   const page = pages[key] || pages.overview;
   breadcrumb.textContent = page[0];
   nav.querySelectorAll("[data-page]").forEach(button => {
