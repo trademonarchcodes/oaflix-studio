@@ -118,13 +118,21 @@ async function loadOverview() {
     ).join("");
     let recentQuery = supabase.from("movie_submissions").select("id,title,producer,status,created_at").order("created_at", { ascending: false }).limit(5);
     if (studio.role === "creator") recentQuery = recentQuery.eq("publisher_id", studio.userId);
+    let recent = [];
     if (studio.role === "moderator") {
       const { data: assigned, error: assignmentError } = await supabase.from("studio_submission_assignments").select("submission_id").eq("moderator_id", studio.userId);
       if (assignmentError) throw assignmentError;
-      recentQuery = recentQuery.in("id", (assigned || []).map(item => item.submission_id));
+      const ids = (assigned || []).map(item => item.submission_id);
+      if (ids.length) {
+        const { data, error } = await recentQuery.in("id", ids);
+        if (error) throw error;
+        recent = data || [];
+      }
+    } else {
+      const { data, error } = await recentQuery;
+      if (error) throw error;
+      recent = data || [];
     }
-    const { data: recent, error } = await recentQuery;
-    if (error) throw error;
     document.querySelector("#recentSubmissions").innerHTML = recent?.length
       ? recent.map(item => `<div class="activity-row"><div><strong>${escapeHtml(item.title)}</strong><small>${escapeHtml(item.producer)} · ${dateLabel(item.created_at)}</small></div><span class="status-pill ${escapeHtml(item.status)}">${escapeHtml(item.status)}</span></div>`).join("")
       : '<div class="empty-art">◌</div><strong>No submissions yet</strong><p>New creator submissions will appear here.</p>';
@@ -190,7 +198,12 @@ async function loadReviews() {
   if (studio.role === "moderator") {
     const { data: assignments, error: assignmentError } = await supabase.from("studio_submission_assignments").select("submission_id").eq("moderator_id", studio.userId);
     if (assignmentError) throw assignmentError;
-    query = query.in("id", (assignments || []).map(item => item.submission_id));
+    const ids = (assignments || []).map(item => item.submission_id);
+    if (!ids.length) {
+      document.querySelector("#reviewRows").innerHTML = panelEmpty("No assigned submissions", "Your assigned review queue is currently empty.");
+      return;
+    }
+    query = query.in("id", ids);
   }
   const { data, error } = await query;
   if (error) { showError(error); document.querySelector("#reviewRows").innerHTML = panelEmpty("Review queue unavailable", error.message); return; }
@@ -296,6 +309,12 @@ pageContent.addEventListener("click", event => {
 
 window.addEventListener("studio:authorized", event => {
   studio = event.detail;
+  nav.querySelectorAll("[data-page]").forEach(button => {
+    const adminOnly = ["publishing", "creators", "archive"].includes(button.dataset.page);
+    const moderatorOnly = button.dataset.page === "reviews";
+    button.hidden = (adminOnly && studio.role !== "super_admin") ||
+      (moderatorOnly && studio.role === "creator");
+  });
   showPage("overview");
 });
 initializeStudioAuth();
