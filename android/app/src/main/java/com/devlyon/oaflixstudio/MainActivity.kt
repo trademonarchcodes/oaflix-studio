@@ -5,6 +5,7 @@ import android.os.Bundle
 import android.content.Context
 import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.View
 import android.view.inputmethod.InputMethodManager
@@ -53,7 +54,7 @@ class MainActivity : Activity() {
     private fun text(value: String, size: Float, color: Int = white, bold: Boolean = false): TextView =
         TextView(this).apply {
             text = value; textSize = size; setTextColor(color)
-            if (bold) setTypeface(typeface, Typeface.BOLD)
+            if (bold) setTypeface(Typeface.create("sans-serif-bold", Typeface.NORMAL))
             setPadding(0, dp(4), 0, dp(4))
         }
     private fun button(label: String, action: () -> Unit, primary: Boolean = false): TextView =
@@ -183,29 +184,57 @@ class MainActivity : Activity() {
         scroller.addView(content)
         root.addView(scroller, LinearLayout.LayoutParams(-1, 0, 1f))
         nav = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL; setBackgroundColor(Color.rgb(17,17,21))
-            setPadding(dp(4), dp(8), dp(4), dp(8))
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setBackgroundColor(Color.rgb(15, 15, 20))
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+            elevation = dp(12).toFloat()
         }
-        root.addView(nav, LinearLayout.LayoutParams(-1, dp(66)))
+        root.addView(nav, LinearLayout.LayoutParams(-1, dp(82)))
         renderTab("Overview")
         buildNav()
         loadOverview()
     }
     private fun buildNav() {
         nav.removeAllViews()
-        val items = listOf("Home", "Library", "Reviews", "Learn", "More")
-        items.forEach { item ->
+        val items = listOf(
+            Triple("Home", "⌂", "Overview"),
+            Triple("Library", "▣", "Library"),
+            Triple("Reviews", "✓", "Reviews"),
+            Triple("Learn", "✦", "Learn"),
+            Triple("More", "☰", "More")
+        )
+        items.forEach { (item, symbol, destination) ->
             val selected = (item == "Home" && currentTab == "Overview") || item == currentTab
-            val v = TextView(this).apply {
-                text = (if (selected) "●\n" else "○\n") + item
-                textSize = 10f; gravity = Gravity.CENTER
-                setTextColor(if (selected) red else muted)
-                setOnClickListener {
-                    currentTab = if (item == "Home") "Overview" else item
-                    renderTab(currentTab); buildNav()
+            val tile = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                setPadding(dp(3), dp(5), dp(3), dp(5))
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = dp(15).toFloat()
+                    setColor(if (selected) Color.rgb(61, 20, 30) else Color.TRANSPARENT)
+                    if (selected) setStroke(dp(1), Color.rgb(112, 31, 49))
                 }
+                isClickable = true
+                isFocusable = true
+                setOnClickListener { currentTab = destination; renderTab(currentTab); buildNav() }
             }
-            nav.addView(v, LinearLayout.LayoutParams(0, -1, 1f))
+            val icon = TextView(this).apply {
+                text = symbol; textSize = 24f; gravity = Gravity.CENTER
+                setTextColor(if (selected) Color.rgb(255, 83, 105) else Color.rgb(177, 179, 190))
+                setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL))
+                includeFontPadding = false
+            }
+            val label = TextView(this).apply {
+                text = item; textSize = 10.5f; gravity = Gravity.CENTER
+                setTextColor(if (selected) white else muted)
+                setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL))
+                includeFontPadding = false
+                setPadding(0, dp(3), 0, 0)
+            }
+            tile.addView(icon); tile.addView(label)
+            nav.addView(tile, LinearLayout.LayoutParams(0, -1, 1f).apply { setMargins(dp(3), 0, dp(3), 0) })
         }
     }
     private fun renderTab(tab: String) {
