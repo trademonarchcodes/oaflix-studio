@@ -380,6 +380,10 @@ async function changeMembershipStatus(userId, status) {
 }
 
 async function loadMediaLibrary() {
+  if (studio.role === "moderator") {
+    setPageHtml("media", panelEmpty("Media access is restricted", "Only creators can browse their own uploads. Studio Super Admins can browse all Studio media."));
+    return;
+  }
   setPageHtml("media", notice("Private OAFLIX media", "These files remain in the existing private oaflix-media bucket. Only their owner and Studio Super Admins can browse them here.") + '<div id="mediaRows">Loading private media…</div>');
   const bucket = supabase.storage.from("oaflix-media");
   let owners = [];
