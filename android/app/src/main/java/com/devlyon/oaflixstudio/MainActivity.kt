@@ -179,7 +179,7 @@ class MainActivity : Activity() {
         header.addView(text("●  SECURE", 10f, Color.rgb(105, 207, 142), true))
         root.addView(header)
         val scroller = ScrollView(this)
-        content = column().apply { setPadding(dp(20), dp(14), dp(20), dp(24) }
+        content = column().apply { setPadding(dp(20), dp(14), dp(20), dp(24)) }
         scroller.addView(content)
         root.addView(scroller, LinearLayout.LayoutParams(-1, 0, 1f))
         nav = LinearLayout(this).apply {
