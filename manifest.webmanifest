@@ -9,8 +9,17 @@
   "orientation": "any",
   "background_color": "#09090b",
   "theme_color": "#09090b",
-  "categories": ["business", "productivity", "video"],
+  "categories": [
+    "business",
+    "productivity",
+    "video"
+  ],
   "icons": [
-    { "src": "/studio-icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+    {
+      "src": "/assets/oaflix-red-o.jpg",
+      "sizes": "384x384",
+      "type": "image/jpeg",
+      "purpose": "any"
+    }
   ]
 }
