@@ -124,6 +124,12 @@ create table if not exists public.studio_notifications (
 create index if not exists studio_notifications_user_created_idx
   on public.studio_notifications(user_id, created_at desc);
 
+-- Authenticated clients may read only rows permitted by the RLS policies below.
+grant select on public.studio_memberships to authenticated;
+grant select on public.studio_submission_assignments to authenticated;
+grant select on public.studio_audit_logs to authenticated;
+grant select on public.studio_notifications to authenticated;
+
 alter table public.studio_notifications enable row level security;
 
 drop policy if exists "Users can read their own Studio notifications"
