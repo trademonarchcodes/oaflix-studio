@@ -474,6 +474,15 @@ async function publishCourse(courseId) {
   await loadLearn();
 }
 
+function loadUnavailable(key) {
+  const messages = {
+    media: ["Private media storage is not ready", "Cloudflare R2 is not enabled on the account yet. No bucket or upload Worker has been provisioned, so media upload remains unavailable."],
+    settings: ["Workspace access", `Signed in as ${studio.email || "OAFLIX user"} · ${roleLabels[studio.role] || studio.role}. Studio access is separate from legacy Viewer roles.`]
+  };
+  const [title, body] = messages[key] || ["Not available", "This workspace section is not available yet."];
+  setPageHtml(key, panelEmpty(title, body));
+}
+
 async function showPage(key) {
   if (!pageMeta[key]) key = "overview";
   try {
