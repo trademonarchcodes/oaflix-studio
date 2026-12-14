@@ -398,7 +398,7 @@ async function openCourse(courseId) {
     <div class="notice"><span class="notice-icon">✦</span><div><strong>Course structure</strong><p>Organise lessons into modules. Video lessons remain unavailable until private media storage is enabled. Certificates are registered only by a trusted completion workflow.</p></div><span class="notice-tag">LEARN</span></div>
     ${canEdit ? `<form class="panel studio-form compact-form" id="moduleForm"><h2>Add a module</h2><div class="form-grid"><label class="wide">Module title<input name="title" required maxlength="160" placeholder="Module 1 — Foundations"></label><label class="wide">Summary<textarea name="summary" rows="2" maxlength="1500" placeholder="What does this module cover?"></textarea></label></div><div class="form-actions"><button class="button button-primary" type="submit">Add module</button></div></form>` : ""}
     <div id="moduleRows">Loading modules…</div>
-    ${canEdit ? `<form class="panel studio-form compact-form" id="assessmentForm"><h2>Assessment outline</h2><div class="form-grid"><label>Assessment title<input name="title" required maxlength="160" placeholder="Final assessment"></label><label>Passing score (%)<input name="passing_score" type="number" min="1" max="100" value="70" required></label><label class="wide">Instructions<textarea name="instructions" rows="2" maxlength="2000" placeholder="Assessment instructions"></textarea></label></div><div class="form-actions"><button class="button button-secondary" type="submit">Save assessment outline</button></div><p class="form-hint">Question delivery, secure grading and automatic certificate issuance are not enabled yet.</p></form>` : ""}
+    ${canEdit ? `<form class="panel studio-form compact-form" id="assessmentForm"><h2>Assessment outline</h2><div class="form-grid"><label>Assessment title<input name="title" required maxlength="160" placeholder="Final assessment"></label><label>Passing score (%)<input name="passing_score" type="number" min="1" max="100" value="70" required></label><label class="wide">Instructions<textarea name="instructions" rows="2" maxlength="2000" placeholder="Assessment instructions"></textarea></label><label class="wide">Questions (JSON array)<textarea name="questions" rows="5" placeholder='[{"prompt":"What is a shot list?","options":["A filming plan","A camera lens"]}]'></textarea></label></div><div class="form-actions"><button class="button button-secondary" type="submit">Save assessment outline</button></div><p class="form-hint">Store question prompts and options only. Answer keys, secure grading and automatic certificate issuance require the trusted grading service.</p></form>` : ""}
     <div id="assessmentRows"></div>
   `);
   const { data: modules, error: moduleError } = await supabase.from("studio_course_modules")
@@ -461,9 +461,17 @@ async function openCourse(courseId) {
   if (assessmentForm) assessmentForm.addEventListener("submit", async event => {
     event.preventDefault();
     const values = Object.fromEntries(new FormData(assessmentForm).entries());
+    let questions = [];
+    try {
+      questions = values.questions?.trim() ? JSON.parse(values.questions) : [];
+      if (!Array.isArray(questions)) throw new Error("Questions must be a JSON array.");
+    } catch (error) {
+      showError(new Error("Invalid questions JSON. Enter a valid JSON array of prompts and options."));
+      return;
+    }
     const { error } = await supabase.from("studio_course_assessments").insert({
       course_id: courseId, title: values.title.trim(), instructions: values.instructions || "",
-      passing_score: Number(values.passing_score), questions: []
+      passing_score: Number(values.passing_score), questions
     });
     if (error) { showError(error); return; }
     await openCourse(courseId);
