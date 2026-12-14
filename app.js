@@ -1,4 +1,4 @@
-import { initializeStudioAuth, supabase } from "./auth.js";
+import { initializeStudioAuth, supabase, SUPABASE_PUBLISHABLE_KEY } from "./auth.js";
 
 const sidebar = document.querySelector("#sidebar");
 const scrim = document.querySelector("#scrim");
@@ -172,8 +172,9 @@ async function uploadStudioFile(file, objectPath, onProgress) {
     const upload = new Upload(file, {
       endpoint: `https://${projectId}.storage.supabase.co/storage/v1/upload/resumable`,
       retryDelays: [0, 3000, 5000, 10000, 20000],
-      headers: { authorization: `Bearer ${session.access_token}`, apikey: "sb_publishable_M-YFR6WlHVbmPQiq6GY3Yg_-6ec8GOP", "x-upsert": "false" },
+      headers: { authorization: `Bearer ${session.access_token}`, apikey: SUPABASE_PUBLISHABLE_KEY, "x-upsert": "false" },
       uploadDataDuringCreation: true,
+      fingerprint: (file, options) => Promise.resolve(`${options.endpoint}:${options.metadata.objectName}:${file.name}:${file.size}:${file.lastModified}`),
       removeFingerprintOnSuccess: true,
       metadata: {
         bucketName: "oaflix-media", objectName: objectPath,
