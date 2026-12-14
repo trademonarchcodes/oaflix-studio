@@ -148,7 +148,18 @@ async function loadLibrary() {
     .select("id,title,producer,status,is_published,moderation_status,created_at,views_count,likes_count")
     .order("created_at", { ascending: false }).limit(100);
   if (error) { showError(error); document.querySelector("#libraryRows").innerHTML = panelEmpty("Catalogue unavailable", error.message); return; }
-  const rows = (data || []).map(movie => `<tr><td><strong>${escapeHtml(movie.title)}</strong><small>${escapeHtml(movie.producer || "—")}</small></td><td>${escapeHtml(movie.status || "—")}</td><td><span class="status-pill ${movie.is_published ? "approved" : "draft"}">${movie.is_published ? "Published" : "Unpublished"}</span></td><td>${moneylessNumber(movie.views_count)}</td><td>${dateLabel(movie.created_at)}</td><td>${studio.role === "super_admin" ? `<button class="mini-action danger" data-archive-movie="${movie.id}">Archive</button>` : "—"}</td></tr>`);
+  let activeArchives = new Set();
+  if (studio.role === "super_admin") {
+    const { data: archived, error: archiveError } = await supabase.from("studio_archived_movies").select("movie_id").is("restored_at", null);
+    if (archiveError) throw archiveError;
+    activeArchives = new Set((archived || []).map(item => item.movie_id));
+  }
+  const rows = (data || []).map(movie => {
+    const action = studio.role !== "super_admin" ? "—" : activeArchives.has(movie.id)
+      ? '<span class="status-pill draft">Archived</span>'
+      : `<button class="mini-action danger" data-archive-movie="${movie.id}">Archive</button>`;
+    return `<tr><td><strong>${escapeHtml(movie.title)}</strong><small>${escapeHtml(movie.producer || "—")}</small></td><td>${escapeHtml(movie.status || "—")}</td><td><span class="status-pill ${movie.is_published ? "approved" : "draft"}">${movie.is_published ? "Published" : "Unpublished"}</span></td><td>${moneylessNumber(movie.views_count)}</td><td>${dateLabel(movie.created_at)}</td><td>${action}</td></tr>`;
+  });
   document.querySelector("#libraryRows").innerHTML = table(["TITLE","TYPE","VISIBILITY","VIEWS","ADDED","ACTION"], rows, "No catalogue titles are available to this account yet.");
 }
 
