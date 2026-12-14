@@ -1,6 +1,6 @@
 import { initializeStudioAuth } from "./auth.js";
 
-const studioRole = await initializeStudioAuth();
+let studioRole = await initializeStudioAuth();
 
 const sidebar = document.querySelector("#sidebar");
 const scrim = document.querySelector("#scrim");
@@ -30,15 +30,22 @@ const rolePages = {
   moderator: ["overview", "reviews"],
   creator: ["overview", "library", "upload", "reviews", "media", "learn"]
 };
-const allowedPages = rolePages[studioRole] || ["overview"];
+let allowedPages = [];
 
-nav.querySelectorAll("[data-page]").forEach(button => {
-  button.hidden = !allowedPages.includes(button.dataset.page);
-});
-
-pageContent.querySelectorAll("[data-go]").forEach(button => {
-  button.hidden = !allowedPages.includes(button.dataset.go);
-});
+function applyRoleNavigation(role) {
+  studioRole = role;
+  allowedPages = rolePages[role] || ["overview"];
+  nav.querySelectorAll("[data-page]").forEach(button => {
+    button.hidden = !allowedPages.includes(button.dataset.page);
+  });
+  pageContent.querySelectorAll("[data-go]").forEach(button => {
+    button.hidden = !allowedPages.includes(button.dataset.go);
+  });
+  const requestedPage = location.hash.slice(1);
+  if (requestedPage && !allowedPages.includes(requestedPage)) showPage("overview");
+}
+applyRoleNavigation(studioRole);
+window.addEventListener("studio:authorized", event => applyRoleNavigation(event.detail.role));
 
 function showPage(key) {
   if (!allowedPages.includes(key)) key = "overview";
