@@ -5,7 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#09090b">
   <meta name="description" content="OAFLIX Studio — creator and platform management workspace.">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="OAFLIX Studio">
   <title>OAFLIX Studio</title>
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" type="image/svg+xml" href="./studio-icon.svg">
+  <link rel="apple-touch-icon" href="./studio-icon.svg">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
@@ -38,18 +45,15 @@
       <div class="workspace-label">WORKSPACE</div>
       <nav class="nav-list" id="navigation">
         <button class="nav-item active" data-page="overview"><span class="nav-icon">◫</span>Overview</button>
-        <div class="nav-divider"></div>
-        <div class="nav-group-label">CONTENT</div>
+        <div class="nav-divider"></div><div class="nav-group-label">CONTENT</div>
         <button class="nav-item" data-page="library"><span class="nav-icon">▤</span>Content Library</button>
         <button class="nav-item" data-page="upload"><span class="nav-icon">⇧</span>Upload Content</button>
         <button class="nav-item" data-page="reviews"><span class="nav-icon">◷</span>Submission Reviews<span class="nav-count">—</span></button>
         <button class="nav-item" data-page="publishing"><span class="nav-icon">◉</span>Publishing</button>
         <button class="nav-item" data-page="media"><span class="nav-icon">▧</span>Media Library</button>
-        <div class="nav-divider"></div>
-        <div class="nav-group-label">LEARNING</div>
+        <div class="nav-divider"></div><div class="nav-group-label">LEARNING</div>
         <button class="nav-item" data-page="learn"><span class="nav-icon">▱</span>OAFLIX LEARN</button>
-        <div class="nav-divider"></div>
-        <div class="nav-group-label">MANAGEMENT</div>
+        <div class="nav-divider"></div><div class="nav-group-label">MANAGEMENT</div>
         <button class="nav-item" data-page="creators"><span class="nav-icon">♙</span>Creators &amp; Users</button>
         <button class="nav-item" data-page="analytics"><span class="nav-icon">▥</span>Analytics</button>
         <button class="nav-item" data-page="archive"><span class="nav-icon">▣</span>Archive &amp; Restore</button>
@@ -65,12 +69,12 @@
       <header class="topbar">
         <button class="icon-button menu-button" id="menuButton" aria-label="Open navigation">☰</button>
         <div class="breadcrumbs"><span>OAFLIX STUDIO</span><b>/</b><strong id="breadcrumb">Overview</strong></div>
-        <div class="top-actions"><span class="environment"><i></i> DEVELOPMENT</span><button class="icon-button" aria-label="Notifications">♧</button><div class="top-avatar">O</div></div>
+        <div class="top-actions"><span class="environment"><i></i> SECURE WORKSPACE</span><button class="icon-button" aria-label="Notifications">♧</button><div class="top-avatar">O</div></div>
       </header>
       <section class="page-content" id="pageContent" aria-live="polite">
-        <div class="page-heading"><div><div class="eyebrow">YOUR CONTROL ROOM</div><h1>Good to see you.</h1><p>Here's what's happening across OAFLIX today.</p></div><button class="button button-primary" data-go="upload">＋ Upload content</button></div>
-        <div class="notice"><span class="notice-icon">✦</span><div><strong>Studio foundation is being connected</strong><p>This workspace shell is live in the development branch. Live counts, permissions and media actions will appear after the secure backend is connected.</p></div><span class="notice-tag">SETUP</span></div>
-        <div class="section-heading"><div><h2>Platform snapshot</h2><p>Live platform metrics will populate after authorization.</p></div><span class="muted-label">AWAITING CONNECTION</span></div>
+        <div class="page-heading"><div><div class="eyebrow">YOUR CONTROL ROOM</div><h1>Good to see you.</h1><p>Your OAFLIX workspace at a glance.</p></div><button class="button button-primary" data-go="upload">＋ Upload content</button></div>
+        <div class="notice"><span class="notice-icon">✦</span><div><strong>Secure workspace</strong><p>Sign in with your approved OAFLIX Studio account to load your role-specific tools and live platform data.</p></div><span class="notice-tag">READY</span></div>
+        <div class="section-heading"><div><h2>Platform snapshot</h2><p>Live figures appear after secure authorization.</p></div><span class="muted-label">SECURE ACCESS</span></div>
         <div class="stat-grid">
           <article class="stat-card"><div class="stat-top"><span>Total titles</span><span class="stat-icon">▤</span></div><strong>—</strong><small>Published catalogue</small></article>
           <article class="stat-card"><div class="stat-top"><span>In review</span><span class="stat-icon">◷</span></div><strong>—</strong><small>Awaiting moderation</small></article>
@@ -78,13 +82,18 @@
           <article class="stat-card"><div class="stat-top"><span>Total views</span><span class="stat-icon">▷</span></div><strong>—</strong><small>Viewer engagement</small></article>
         </div>
         <div class="dashboard-grid">
-          <article class="panel activity-panel"><div class="panel-heading"><div><h2>Recent activity</h2><p>Platform events and creator actions</p></div><button class="text-button" data-go="analytics">View analytics ↗</button></div><div class="empty-state"><div class="empty-art">◌</div><strong>Activity will show up here</strong><p>Once Studio is securely connected, you'll see submissions, approvals, uploads and publishing events.</p></div></article>
-          <article class="panel quick-panel"><div class="panel-heading"><div><h2>Quick actions</h2><p>Get things moving</p></div></div><button class="quick-action" data-go="upload"><span class="quick-icon red">⇧</span><span><strong>Upload new content</strong><small>Add a film or learning resource</small></span><b>›</b></button><button class="quick-action" data-go="reviews"><span class="quick-icon">◷</span><span><strong>Review submissions</strong><small>Check creator submissions</small></span><b>›</b></button><button class="quick-action" data-go="creators"><span class="quick-icon">♙</span><span><strong>Manage creators</strong><small>Invitations and access</small></span><b>›</b></button></article>
+          <article class="panel activity-panel"><div class="panel-heading"><div><h2>Recent activity</h2><p>Platform events and creator actions</p></div><button class="text-button" data-go="analytics">View analytics ↗</button></div><div class="empty-state"><div class="empty-art">◌</div><strong>Sign in to view activity</strong><p>Your authorized workspace activity appears here.</p></div></article>
+          <article class="panel quick-panel"><div class="panel-heading"><div><h2>Quick actions</h2><p>Workspace shortcuts</p></div></div><button class="quick-action" data-go="upload"><span class="quick-icon red">⇧</span><span><strong>Upload new content</strong><small>Add a film or learning resource</small></span><b>›</b></button><button class="quick-action" data-go="reviews"><span class="quick-icon">◷</span><span><strong>Review submissions</strong><small>Check creator submissions</small></span><b>›</b></button><button class="quick-action" data-go="creators"><span class="quick-icon">♙</span><span><strong>Manage creators</strong><small>Invitations and access</small></span><b>›</b></button></article>
         </div>
         <footer class="footer-note">OAFLIX STUDIO <span>BUILT FOR THE NEXT FRAME.</span></footer>
       </section>
     </main>
   </div>
+  <script>
+    if ("serviceWorker" in navigator) {
+      window.addEventListener("load", () => navigator.serviceWorker.register("./sw.js").catch(error => console.warn("Studio offline support unavailable:", error)));
+    }
+  </script>
   <script type="module" src="./app.js"></script>
 </body>
 </html>
