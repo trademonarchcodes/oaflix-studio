@@ -164,8 +164,8 @@ async function loadUpload() {
         <label>Genres<input name="genres" placeholder="Drama, Comedy, Action"></label>
         <label>Content rating<input name="content_rating" maxlength="20" placeholder="e.g. 13+"></label>
       </div>
-      <div class="form-actions"><button class="button button-secondary" type="button" data-save-draft>Save draft</button><button class="button button-primary" type="submit">Submit for review</button></div>
-      <p class="form-hint">The submission form saves to OAFLIX. The actual video upload control will be enabled when R2 is ready.</p>
+      <div class="form-actions"><button class="button button-secondary" type="button" data-save-draft>Save draft</button><button class="button button-primary" type="submit" disabled title="Video and cover upload are not available until private media storage is enabled">Submit for review</button></div>
+      <p class="form-hint">Draft metadata saves to OAFLIX. Submitting for review stays locked until both the video and cover artwork can be uploaded securely.</p>
       <p class="auth-message" id="submissionMessage" role="status"></p>
     </form>`);
   const form = document.querySelector("#submissionForm");
@@ -188,12 +188,12 @@ async function loadUpload() {
     form.reset();
   }
   form.querySelector("[data-save-draft]").addEventListener("click", () => saveSubmission("draft"));
-  form.addEventListener("submit", event => { event.preventDefault(); saveSubmission("pending"); });
+  form.addEventListener("submit", event => { event.preventDefault(); });
 }
 
 async function loadReviews() {
   setPageHtml("reviews", '<div class="section-heading"><div><h2>Review queue</h2><p>Pending submissions and their current status.</p></div><span class="muted-label">SECURE REVIEW</span></div><div id="reviewRows">Loading submissions…</div>');
-  let query = supabase.from("movie_submissions").select("id,title,producer,synopsis,genres,status,created_at,publisher_id").order("created_at", { ascending: false }).limit(100);
+  let query = supabase.from("movie_submissions").select("id,title,producer,synopsis,genres,status,created_at,publisher_id,poster_path,video_path").order("created_at", { ascending: false }).limit(100);
   if (studio.role === "creator") query = query.eq("publisher_id", studio.userId);
   if (studio.role === "moderator") {
     const { data: assignments, error: assignmentError } = await supabase.from("studio_submission_assignments").select("submission_id").eq("moderator_id", studio.userId);
@@ -208,8 +208,9 @@ async function loadReviews() {
   const { data, error } = await query;
   if (error) { showError(error); document.querySelector("#reviewRows").innerHTML = panelEmpty("Review queue unavailable", error.message); return; }
   const rows = (data || []).map(item => {
-    const actions = studio.role === "super_admin" && item.status === "pending"
-      ? `<button class="mini-action" data-review="approve" data-id="${item.id}">Approve</button><button class="mini-action danger" data-review="reject" data-id="${item.id}">Reject</button>`
+    const mediaReady = Boolean(item.poster_path && item.video_path);
+    const actions = studio.role === "super_admin" && ["pending", "rejected"].includes(item.status)
+      ? `${mediaReady ? `<button class="mini-action" data-review="approved" data-id="${item.id}">Approve & publish</button>` : '<span class="form-hint">Video + cover required</span>'}<button class="mini-action danger" data-review="rejected" data-id="${item.id}">Reject</button>`
       : "";
     return `<tr><td><strong>${escapeHtml(item.title)}</strong><small>${escapeHtml(item.producer)} · ${dateLabel(item.created_at)}</small></td><td>${escapeHtml(item.status)}</td><td>${escapeHtml((item.genres || []).join(", ") || "—")}</td><td>${actions || "—"}</td></tr>`;
   });
@@ -217,10 +218,12 @@ async function loadReviews() {
 }
 
 async function reviewSubmission(id, decision) {
-  const notes = decision === "reject" ? prompt("Reason for rejection (required):") : prompt("Admin notes (optional):") || "";
-  if (decision === "reject" && !notes?.trim()) return;
+  const notes = decision === "rejected" ? prompt("Reason for rejection (required):") : prompt("Admin notes (optional):") || "";
+  if (decision === "rejected" && !notes?.trim()) return;
   const { error } = await supabase.rpc("admin_review_movie_submission", {
-    p_submission_id: id, p_decision: decision, p_release_at: null, p_admin_notes: notes || null
+    p_submission_id: id, p_decision: decision,
+    p_release_at: decision === "approved" ? new Date().toISOString() : null,
+    p_admin_notes: notes || null
   });
   if (error) { showError(error); return; }
   await loadReviews();
@@ -245,12 +248,41 @@ async function togglePublish(id, publish) {
 }
 
 async function loadCreators() {
-  if (studio.role !== "super_admin") { setPageHtml("creators", panelEmpty("Super Admin access required", "Only a Studio Super Admin can view the membership directory.")); return; }
-  setPageHtml("creators", '<div class="section-heading"><div><h2>Studio membership</h2><p>Separate from legacy OAFLIX Viewer roles.</p></div></div><div id="creatorRows">Loading members…</div>');
-  const { data, error } = await supabase.from("studio_memberships").select("user_id,role,status,created_at").order("created_at", { ascending: false });
-  if (error) { showError(error); document.querySelector("#creatorRows").innerHTML = panelEmpty("Membership directory unavailable", error.message); return; }
-  const rows = (data || []).map(member => `<tr><td><strong>${escapeHtml(member.user_id.slice(0, 8))}…</strong><small>Account ID</small></td><td>${escapeHtml(roleLabels[member.role] || member.role)}</td><td><span class="status-pill ${member.status === "active" ? "approved" : "rejected"}">${escapeHtml(member.status)}</span></td><td>${dateLabel(member.created_at)}</td></tr>`);
-  document.querySelector("#creatorRows").innerHTML = table(["MEMBER","ROLE","STATUS","ADDED"], rows, "No Studio members have been added.");
+  if (studio.role !== "super_admin") { setPageHtml("creators", panelEmpty("Super Admin access required", "Only a Studio Super Admin can view and manage Studio membership.")); return; }
+  setPageHtml("creators", '<div class="section-heading"><div><h2>Studio membership</h2><p>Grant Studio roles to existing OAFLIX accounts. Viewer roles remain unchanged.</p></div></div><div id="creatorRows">Loading members…</div>');
+  const [accountsResult, membershipsResult] = await Promise.all([
+    supabase.rpc("admin_list_accounts"),
+    supabase.from("studio_memberships").select("user_id,role,status,created_at")
+  ]);
+  if (accountsResult.error) throw accountsResult.error;
+  if (membershipsResult.error) throw membershipsResult.error;
+  const membershipMap = new Map((membershipsResult.data || []).map(item => [item.user_id, item]));
+  const rows = (accountsResult.data || []).map(account => {
+    const member = membershipMap.get(account.user_id);
+    const ownAccount = account.user_id === studio.userId;
+    const role = member ? roleLabels[member.role] || member.role : "No Studio access";
+    const status = member?.status || "not added";
+    let actions = "—";
+    if (!ownAccount && member?.role !== "super_admin") {
+      actions = member?.status === "active"
+        ? `<button class="mini-action" data-member-role="creator" data-user="${account.user_id}">Creator</button><button class="mini-action" data-member-role="moderator" data-user="${account.user_id}">Moderator</button><button class="mini-action danger" data-member-status="suspended" data-user="${account.user_id}">Suspend</button>`
+        : `<button class="mini-action" data-member-role="creator" data-user="${account.user_id}">Add / restore Creator</button><button class="mini-action" data-member-role="moderator" data-user="${account.user_id}">Add / restore Moderator</button>`;
+    }
+    return `<tr><td><strong>${escapeHtml(account.email || account.user_id.slice(0, 8))}</strong><small>Viewer role: ${escapeHtml(account.role || "viewer")}</small></td><td>${escapeHtml(role)}</td><td><span class="status-pill ${status === "active" ? "approved" : status === "suspended" ? "rejected" : "draft"}">${escapeHtml(status)}</span></td><td>${actions}</td></tr>`;
+  });
+  document.querySelector("#creatorRows").innerHTML = table(["OAFLIX ACCOUNT","STUDIO ROLE","ACCESS","MANAGE"], rows, "No OAFLIX accounts are available.");
+}
+
+async function changeMembership(userId, role, status = "active") {
+  const payload = { user_id: userId, role, status, created_by: studio.userId, updated_at: new Date().toISOString() };
+  const { error } = await supabase.from("studio_memberships").upsert(payload, { onConflict: "user_id" });
+  if (error) { showError(error); return; }
+  await loadCreators();
+}
+async function changeMembershipStatus(userId, status) {
+  const { error } = await supabase.from("studio_memberships").update({ status, updated_at: new Date().toISOString() }).eq("user_id", userId);
+  if (error) { showError(error); return; }
+  await loadCreators();
 }
 
 async function loadAnalytics() {
@@ -305,6 +337,10 @@ pageContent.addEventListener("click", event => {
   if (review) return reviewSubmission(review.dataset.id, review.dataset.review);
   const publish = event.target.closest("[data-publish]");
   if (publish) return togglePublish(publish.dataset.id, publish.dataset.publish === "on");
+  const memberRole = event.target.closest("[data-member-role]");
+  if (memberRole) return changeMembership(memberRole.dataset.user, memberRole.dataset.memberRole);
+  const memberStatus = event.target.closest("[data-member-status]");
+  if (memberStatus) return changeMembershipStatus(memberStatus.dataset.user, memberStatus.dataset.memberStatus);
 });
 
 window.addEventListener("studio:authorized", event => {
