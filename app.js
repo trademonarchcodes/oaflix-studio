@@ -384,7 +384,13 @@ async function loadMediaLibrary() {
     setPageHtml("media", panelEmpty("Media access is restricted", "Only creators can browse their own uploads. Studio Super Admins can browse all Studio media."));
     return;
   }
-  setPageHtml("media", notice("Private OAFLIX media", "These files remain in the existing private oaflix-media bucket. Only their owner and Studio Super Admins can browse them here.") + '<div id="mediaRows">Loading private media…</div>');
+  setPageHtml("media", notice("Private OAFLIX media", "These files remain in the existing private oaflix-media bucket. Only their owner and Studio Super Admins can browse them here.") + `
+    <section class="panel" style="padding:22px;margin-bottom:18px">
+      <div class="panel-heading"><div><h2>Vidara video hosting</h2><p>Secure provider connection. Your API key stays on the server.</p></div><span class="status-pill draft" id="vidaraStatus">Not checked</span></div>
+      <p id="vidaraDetails" class="muted-label">Connect to verify your Vidara account and upload server.</p>
+      <button class="button button-primary" type="button" id="connectVidara">Verify Vidara connection</button>
+    </section>
+    <div id="mediaRows">Loading private media…</div>`);
   const bucket = supabase.storage.from("oaflix-media");
   let owners = [];
   if (studio.role === "super_admin") {
@@ -420,6 +426,35 @@ async function loadMediaLibrary() {
     return `<tr><td><strong>${escapeHtml(file.name)}</strong><small>${studio.role === "super_admin" ? escapeHtml(file.ownerId.slice(0,8)) : "Your upload"}</small></td><td>${escapeHtml(file.metadata?.mimetype || "Media")}</td><td>${label}</td><td>${dateLabel(file.created_at)}</td><td><span class="status-pill approved">Private</span></td></tr>`;
   });
   document.querySelector("#mediaRows").innerHTML = table(["FILE","TYPE","SIZE","UPLOADED","ACCESS"], rows, "No Studio uploads found yet. Files already in the legacy Viewer folders are intentionally left untouched.");
+}
+
+async function verifyVidaraConnection(button) {
+  const status = document.querySelector("#vidaraStatus");
+  const details = document.querySelector("#vidaraDetails");
+  button.disabled = true;
+  button.textContent = "Checking secure connection…";
+  status.textContent = "Checking";
+  try {
+    const { data, error } = await supabase.functions.invoke("vidara-management", { method: "GET" });
+    if (error) throw error;
+    if (!data?.connected) throw new Error(data?.error || "Vidara connection could not be verified.");
+    status.textContent = "Connected";
+    status.className = "status-pill approved";
+    const account = data.account || {};
+    details.textContent = [
+      account.username ? "Account: " + account.username : "Account verified",
+      account.storage_left != null ? "Storage left: " + account.storage_left : "",
+      account.videos_total != null ? "Videos: " + account.videos_total : "",
+      data.upload_server ? "Upload server: " + data.upload_server : ""
+    ].filter(Boolean).join(" · ");
+    button.textContent = "Connection verified";
+  } catch (error) {
+    status.textContent = "Not connected";
+    status.className = "status-pill rejected";
+    details.textContent = error?.message || "Could not verify Vidara. Check the secret and try again.";
+    button.textContent = "Retry connection";
+    button.disabled = false;
+  }
 }
 
 async function loadAnalytics() {
@@ -652,6 +687,8 @@ nav.addEventListener("click", event => {
   if (button) showPage(button.dataset.page);
 });
 pageContent.addEventListener("click", event => {
+  const vidara = event.target.closest("#connectVidara");
+  if (vidara) return verifyVidaraConnection(vidara);
   const go = event.target.closest("[data-go]");
   if (go) return showPage(go.dataset.go);
   const review = event.target.closest("[data-review]");
