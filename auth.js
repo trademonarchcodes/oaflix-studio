@@ -82,6 +82,7 @@ export async function initializeStudioAuth() {
     document.querySelector("#profileRole").textContent = roleNames[membership.role] || "Studio member";
     app.hidden = false;
     gate.hidden = true;
+    window.dispatchEvent(new CustomEvent("studio:authorized", { detail: { role: membership.role } }));
     return membership.role;
   }
 
