@@ -1,4 +1,4 @@
-import { initializeStudioAuth, supabase } from "./auth.js";
+import { initializeStudioAuth, supabase, SUPABASE_PUBLISHABLE_KEY } from "./auth.js";
 
 const sidebar = document.querySelector("#sidebar");
 const scrim = document.querySelector("#scrim");
@@ -163,8 +163,42 @@ async function loadLibrary() {
   document.querySelector("#libraryRows").innerHTML = table(["TITLE","TYPE","VISIBILITY","VIEWS","ADDED","ACTION"], rows, "No catalogue titles are available to this account yet.");
 }
 
+async function uploadStudioFile(file, objectPath, onProgress) {
+  const { data: { session }, error: sessionError } = await supabase.auth.getSession();
+  if (sessionError || !session?.access_token) throw new Error("Your session expired. Sign in again before uploading.");
+  const { Upload } = await import("https://esm.sh/tus-js-client@4.3.1");
+  const projectId = "ucmjkynbsuwvaqtfzrcq";
+  return new Promise((resolve, reject) => {
+    const upload = new Upload(file, {
+      endpoint: `https://${projectId}.storage.supabase.co/storage/v1/upload/resumable`,
+      retryDelays: [0, 3000, 5000, 10000, 20000],
+      headers: { authorization: `Bearer ${session.access_token}`, apikey: SUPABASE_PUBLISHABLE_KEY, "x-upsert": "false" },
+      uploadDataDuringCreation: true,
+      fingerprint: (file, options) => Promise.resolve(`${options.endpoint}:${options.metadata.objectName}:${file.name}:${file.size}:${file.lastModified}`),
+      removeFingerprintOnSuccess: true,
+      metadata: {
+        bucketName: "oaflix-media", objectName: objectPath,
+        contentType: file.type, cacheControl: "3600"
+      },
+      chunkSize: 6 * 1024 * 1024,
+      onError: reject,
+      onProgress: (uploaded, total) => onProgress?.(Math.round(uploaded / total * 100)),
+      onSuccess: () => resolve(objectPath)
+    });
+    upload.findPreviousUploads().then(previous => {
+      if (previous.length) upload.resumeFromPreviousUpload(previous[0]);
+      upload.start();
+    }).catch(reject);
+  });
+}
+
+function safeFileExtension(file, fallback) {
+  const ext = file.name.split(".").pop()?.toLowerCase().replace(/[^a-z0-9]/g, "");
+  return ext && ext.length <= 8 ? ext : fallback;
+}
+
 async function loadUpload() {
-  setPageHtml("upload", notice("Create a submission", "You can save metadata as a draft or send it to the review queue. Video and artwork transfer is not enabled until the private R2 upload service is provisioned.") + `
+  setPageHtml("upload", notice("Private media uploads", "Uploads use the existing private OAFLIX Storage bucket. The free plan supports files up to 50 MB each; keep an eye on your shared storage and bandwidth allowance.") + `
     <form class="panel studio-form" id="submissionForm">
       <div class="form-grid">
         <label>Title<input name="title" required maxlength="160" placeholder="Film or programme title"></label>
@@ -174,32 +208,81 @@ async function loadUpload() {
         <label class="wide">Synopsis<textarea name="synopsis" rows="4" maxlength="5000" placeholder="Tell viewers what this story is about…"></textarea></label>
         <label>Genres<input name="genres" placeholder="Drama, Comedy, Action"></label>
         <label>Content rating<input name="content_rating" maxlength="20" placeholder="e.g. 13+"></label>
+        <label>Cover artwork<input name="poster" type="file" accept="image/jpeg,image/png,image/webp" required></label>
+        <label>Movie video<input name="video" type="file" accept="video/mp4,video/webm,video/quicktime" required></label>
       </div>
-      <div class="form-actions"><button class="button button-secondary" type="button" data-save-draft>Save draft</button><button class="button button-primary" type="submit" disabled title="Video and cover upload are not available until private media storage is enabled">Submit for review</button></div>
-      <p class="form-hint">Draft metadata saves to OAFLIX. Submitting for review stays locked until both the video and cover artwork can be uploaded securely.</p>
+      <div class="form-actions"><button class="button button-secondary" type="button" data-save-draft>Save metadata draft</button><button class="button button-primary" type="submit">Upload & submit for review</button></div>
+      <p class="form-hint">Maximum 10 MB for artwork and 50 MB for video per file on the Free plan. Large video uploads are resumable and show live progress. Existing Viewer media is not changed.</p>
       <p class="auth-message" id="submissionMessage" role="status"></p>
     </form>`);
   const form = document.querySelector("#submissionForm");
   async function saveSubmission(status) {
+    const message = document.querySelector("#submissionMessage");
+    const submitButton = form.querySelector('button[type="submit"]');
+    const draftButton = form.querySelector("[data-save-draft]");
     const values = Object.fromEntries(new FormData(form).entries());
+    const posterFile = form.elements.poster.files[0];
+    const videoFile = form.elements.video.files[0];
     const title = values.title.trim();
     const producer = values.producer.trim();
     if (!title || !producer) { document.querySelector("#submissionMessage").textContent = "Title and producer are required."; return; }
+    if (status === "pending") {
+      if (!posterFile || !videoFile) { message.textContent = "Choose both a cover image and a movie video before submitting."; return; }
+      if (posterFile.size > 10 * 1024 * 1024) { message.textContent = "Cover artwork must be 10 MB or smaller."; return; }
+      if (videoFile.size > 50 * 1024 * 1024) { message.textContent = "This project’s Free-plan upload ceiling is 50 MB per file. Compress the video or use a smaller preview file."; return; }
+      if (!["image/jpeg","image/png","image/webp"].includes(posterFile.type)) { message.textContent = "Cover must be JPG, PNG or WebP."; return; }
+      if (!["video/mp4","video/webm","video/quicktime"].includes(videoFile.type)) { message.textContent = "Video must be MP4, WebM or MOV."; return; }
+    }
     const payload = {
       publisher_id: studio.userId, title, producer, synopsis: values.synopsis || "",
       director: values.director || null,
       runtime_minutes: values.runtime_minutes ? Number(values.runtime_minutes) : null,
       genres: (values.genres || "").split(",").map(v => v.trim()).filter(Boolean),
       content_rating: values.content_rating || null,
-      status
+      status: status === "pending" ? "draft" : status
     };
-    const { error } = await supabase.from("movie_submissions").insert(payload);
-    if (error) { document.querySelector("#submissionMessage").textContent = error.message; return; }
-    document.querySelector("#submissionMessage").textContent = status === "draft" ? "Draft saved successfully." : "Submission sent for review.";
-    form.reset();
+    submitButton.disabled = true;
+    draftButton.disabled = true;
+    try {
+      const { data: submission, error } = await supabase.from("movie_submissions").insert(payload).select("id").single();
+      if (error) throw error;
+      if (status === "draft") {
+        message.textContent = "Metadata draft saved successfully.";
+        form.reset();
+        return;
+      }
+      const base = `${studio.userId}/studio/${submission.id}`;
+      let posterPath = null;
+      let videoPath = null;
+      try {
+        message.textContent = "Uploading cover artwork… 0%";
+        posterPath = await uploadStudioFile(posterFile, `${base}/poster.${safeFileExtension(posterFile,"jpg")}`, percent => {
+          message.textContent = `Uploading cover artwork… ${percent}%`;
+        });
+        message.textContent = "Uploading movie video… 0%";
+        videoPath = await uploadStudioFile(videoFile, `${base}/video.${safeFileExtension(videoFile,"mp4")}`, percent => {
+          message.textContent = `Uploading movie video… ${percent}%`;
+        });
+        const { error: updateError } = await supabase.from("movie_submissions")
+          .update({ poster_path: posterPath, video_path: videoPath, status: "pending" })
+          .eq("id", submission.id);
+        if (updateError) throw updateError;
+      } catch (uploadError) {
+        const paths = [posterPath, videoPath].filter(Boolean);
+        if (paths.length) await supabase.storage.from("oaflix-media").remove(paths);
+        throw uploadError;
+      }
+      message.textContent = "Upload complete. Your movie has been submitted for review.";
+      form.reset();
+    } catch (error) {
+      message.textContent = error.message || "Submission failed. Your metadata draft may still be saved.";
+    } finally {
+      submitButton.disabled = false;
+      draftButton.disabled = false;
+    }
   }
   form.querySelector("[data-save-draft]").addEventListener("click", () => saveSubmission("draft"));
-  form.addEventListener("submit", event => { event.preventDefault(); });
+  form.addEventListener("submit", event => { event.preventDefault(); saveSubmission("pending"); });
 }
 
 async function loadReviews() {
@@ -294,6 +377,49 @@ async function changeMembershipStatus(userId, status) {
   const { error } = await supabase.from("studio_memberships").update({ status, updated_at: new Date().toISOString() }).eq("user_id", userId);
   if (error) { showError(error); return; }
   await loadCreators();
+}
+
+async function loadMediaLibrary() {
+  if (studio.role === "moderator") {
+    setPageHtml("media", panelEmpty("Media access is restricted", "Only creators can browse their own uploads. Studio Super Admins can browse all Studio media."));
+    return;
+  }
+  setPageHtml("media", notice("Private OAFLIX media", "These files remain in the existing private oaflix-media bucket. Only their owner and Studio Super Admins can browse them here.") + '<div id="mediaRows">Loading private media…</div>');
+  const bucket = supabase.storage.from("oaflix-media");
+  let owners = [];
+  if (studio.role === "super_admin") {
+    const { data, error } = await bucket.list("", { limit: 100 });
+    if (error) throw error;
+    owners = (data || []).filter(item => !item.id).map(item => item.name);
+  } else {
+    owners = [studio.userId];
+  }
+  const files = [];
+  for (const ownerId of owners) {
+    const { data: submissions, error } = await bucket.list(`${ownerId}/studio`, { limit: 100 });
+    if (error) {
+      if (studio.role === "super_admin") continue;
+      throw error;
+    }
+    for (const folder of (submissions || []).filter(item => !item.id)) {
+      const { data: assets, error: assetError } = await bucket.list(`${ownerId}/studio/${folder.name}`, {
+        limit: 100, sortBy: { column: "created_at", order: "desc" }
+      });
+      if (assetError) {
+        if (studio.role === "super_admin") continue;
+        throw assetError;
+      }
+      for (const item of assets || []) {
+        if (item.id) files.push({ ...item, ownerId, submissionFolder: folder.name });
+      }
+    }
+  }
+  const rows = files.map(file => {
+    const size = Number(file.metadata?.size || 0);
+    const label = size >= 1024 * 1024 ? `${(size / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1,Math.round(size / 1024))} KB`;
+    return `<tr><td><strong>${escapeHtml(file.name)}</strong><small>${studio.role === "super_admin" ? escapeHtml(file.ownerId.slice(0,8)) : "Your upload"}</small></td><td>${escapeHtml(file.metadata?.mimetype || "Media")}</td><td>${label}</td><td>${dateLabel(file.created_at)}</td><td><span class="status-pill approved">Private</span></td></tr>`;
+  });
+  document.querySelector("#mediaRows").innerHTML = table(["FILE","TYPE","SIZE","UPLOADED","ACCESS"], rows, "No Studio uploads found yet. Files already in the legacy Viewer folders are intentionally left untouched.");
 }
 
 async function loadAnalytics() {
@@ -495,7 +621,7 @@ async function publishCourse(courseId) {
 
 function loadUnavailable(key) {
   const messages = {
-    media: ["Private media storage is not ready", "Cloudflare R2 is not enabled on the account yet. No bucket or upload Worker has been provisioned, so media upload remains unavailable."],
+    media: ["Private media storage", "Studio uploads use the existing private OAFLIX Supabase Storage bucket."],
     settings: ["Workspace access", `Signed in as ${studio.email || "OAFLIX user"} · ${roleLabels[studio.role] || studio.role}. Studio access is separate from legacy Viewer roles.`]
   };
   const [title, body] = messages[key] || ["Not available", "This workspace section is not available yet."];
@@ -514,6 +640,7 @@ async function showPage(key) {
     if (key === "analytics") return await loadAnalytics();
     if (key === "learn") return await loadLearn();
     if (key === "archive") return await loadArchive();
+    if (key === "media") return await loadMediaLibrary();
     return loadUnavailable(key);
   } catch (error) {
     showError(error);
