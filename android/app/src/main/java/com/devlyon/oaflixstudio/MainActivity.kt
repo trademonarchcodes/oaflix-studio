@@ -1,6 +1,5 @@
 package com.devlyon.oaflixstudio
 
-import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Intent
 import android.net.Uri
@@ -13,18 +12,18 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.webkit.WebSettings
 import android.widget.Toast
-import androidx.activity.OnBackPressedCallback
-import androidx.appcompat.app.AppCompatActivity
 
-class MainActivity : AppCompatActivity() {
+class MainActivity : Activity() {
     private lateinit var webView: WebView
     private var fileChooserCallback: ValueCallback<Array<Uri>>? = null
     private val filePickerRequest = 4107
     private val studioHost = "oaflix-studio.pages.dev"
 
-    @SuppressLint("SetJavaScriptEnabled")
+    @Suppress("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.statusBarColor = android.graphics.Color.rgb(9, 9, 11)
+        window.navigationBarColor = android.graphics.Color.rgb(9, 9, 11)
         webView = WebView(this)
         setContentView(webView)
 
@@ -52,7 +51,7 @@ class MainActivity : AppCompatActivity() {
                     host.endsWith(".supabase.com") || host == "esm.sh" ||
                     host == "fonts.googleapis.com" || host == "fonts.gstatic.com"
                 if (uri.scheme == "https" && trusted) return false
-                if (uri.scheme == "https" || uri.scheme == "mailto:" || uri.scheme == "tel:") {
+                if (uri.scheme == "https" || uri.scheme == "mailto" || uri.scheme == "tel") {
                     return try { startActivity(Intent(Intent.ACTION_VIEW, uri)); true }
                     catch (_: Exception) { true }
                 }
@@ -77,11 +76,6 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
-        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() {
-                if (webView.canGoBack()) webView.goBack() else finish()
-            }
-        })
         if (savedInstanceState == null) webView.loadUrl("https://$studioHost/")
         else webView.restoreState(savedInstanceState)
     }
@@ -90,20 +84,24 @@ class MainActivity : AppCompatActivity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode == filePickerRequest) {
-            val result = if (resultCode == Activity.RESULT_OK) WebChromeClient.FileChooserParams.parseResult(resultCode, data) else null
+            val result = if (resultCode == RESULT_OK) WebChromeClient.FileChooserParams.parseResult(resultCode, data) else null
             fileChooserCallback?.onReceiveValue(result)
             fileChooserCallback = null
         }
     }
 
+    override fun onBackPressed() {
+        if (::webView.isInitialized && webView.canGoBack()) webView.goBack() else super.onBackPressed()
+    }
+
     override fun onSaveInstanceState(outState: Bundle) {
-        webView.saveState(outState)
+        if (::webView.isInitialized) webView.saveState(outState)
         super.onSaveInstanceState(outState)
     }
 
     override fun onDestroy() {
         fileChooserCallback?.onReceiveValue(null)
-        webView.destroy()
+        if (::webView.isInitialized) webView.destroy()
         super.onDestroy()
     }
 }
