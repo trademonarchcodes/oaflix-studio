@@ -26,7 +26,7 @@ begin
     raise exception 'Anonymous users must not execute archive operations';
   end if;
 
-  if has_function_privilege('authenticated', 'public.studio_course_certificates', 'INSERT') then
+  if has_table_privilege('authenticated', 'public.studio_course_certificates', 'INSERT') then
     raise exception 'Browser clients must not issue certificates directly';
   end if;
 
