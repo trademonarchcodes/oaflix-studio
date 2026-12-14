@@ -12,7 +12,25 @@
   <link rel="stylesheet" href="./styles.css">
 </head>
 <body>
-  <div class="app-shell">
+  <section class="auth-gate" id="authGate" aria-live="polite" hidden>
+    <div class="auth-card">
+      <a class="brand auth-brand" href="#" aria-label="OAFLIX Studio"><span class="brand-mark">O</span><span class="brand-word">OAFLIX<span>STUDIO</span></span></a>
+      <div class="eyebrow">SECURE WORKSPACE ACCESS</div>
+      <h1 id="authTitle">Welcome back.</h1>
+      <p class="auth-description" id="authDescription">Sign in with your existing OAFLIX account to continue.</p>
+      <form id="loginForm" class="login-form">
+        <label for="loginEmail">Email address</label>
+        <input id="loginEmail" name="email" type="email" autocomplete="username" placeholder="you@example.com" required>
+        <label for="loginPassword">Password</label>
+        <input id="loginPassword" name="password" type="password" autocomplete="current-password" placeholder="Your password" required>
+        <button class="button button-primary" id="loginButton" type="submit">Sign in to Studio</button>
+      </form>
+      <p class="auth-message" id="authMessage" role="status"></p>
+      <button class="auth-secondary" id="authSignOut" type="button" hidden>Sign out</button>
+      <div class="auth-footnote">Studio access is invite-only. A Viewer account alone does not grant Studio permissions.</div>
+    </div>
+  </section>
+  <div class="app-shell" id="appShell" hidden>
     <aside class="sidebar" id="sidebar" aria-label="Main navigation">
       <a class="brand" href="#" aria-label="OAFLIX Studio home">
         <span class="brand-mark">O</span><span class="brand-word">OAFLIX<span>STUDIO</span></span>
@@ -39,7 +57,7 @@
       </nav>
       <div class="sidebar-bottom">
         <div class="storage-card"><div class="storage-heading"><span>Storage</span><span class="storage-state">CONNECTING</span></div><div class="storage-track"><i></i></div><p>Usage will appear when storage services are connected.</p></div>
-        <div class="profile-row"><div class="avatar">O</div><div class="profile-copy"><strong>OAFLIX Admin</strong><span>Studio workspace</span></div><button class="more-button" aria-label="Account options">···</button></div>
+        <div class="profile-row"><div class="avatar">O</div><div class="profile-copy"><strong id="profileName">OAFLIX account</strong><span id="profileRole">Studio workspace</span></div><button class="more-button" id="signOutButton" aria-label="Sign out">↗</button></div>
       </div>
     </aside>
     <div class="scrim" id="scrim"></div>
