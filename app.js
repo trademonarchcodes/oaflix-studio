@@ -148,8 +148,8 @@ async function loadLibrary() {
     .select("id,title,producer,status,is_published,moderation_status,created_at,views_count,likes_count")
     .order("created_at", { ascending: false }).limit(100);
   if (error) { showError(error); document.querySelector("#libraryRows").innerHTML = panelEmpty("Catalogue unavailable", error.message); return; }
-  const rows = (data || []).map(movie => `<tr><td><strong>${escapeHtml(movie.title)}</strong><small>${escapeHtml(movie.producer || "—")}</small></td><td>${escapeHtml(movie.status || "—")}</td><td><span class="status-pill ${movie.is_published ? "approved" : "draft"}">${movie.is_published ? "Published" : "Unpublished"}</span></td><td>${moneylessNumber(movie.views_count)}</td><td>${dateLabel(movie.created_at)}</td></tr>`);
-  document.querySelector("#libraryRows").innerHTML = table(["TITLE","TYPE","VISIBILITY","VIEWS","ADDED"], rows, "No catalogue titles are available to this account yet.");
+  const rows = (data || []).map(movie => `<tr><td><strong>${escapeHtml(movie.title)}</strong><small>${escapeHtml(movie.producer || "—")}</small></td><td>${escapeHtml(movie.status || "—")}</td><td><span class="status-pill ${movie.is_published ? "approved" : "draft"}">${movie.is_published ? "Published" : "Unpublished"}</span></td><td>${moneylessNumber(movie.views_count)}</td><td>${dateLabel(movie.created_at)}</td><td>${studio.role === "super_admin" ? `<button class="mini-action danger" data-archive-movie="${movie.id}">Archive</button>` : "—"}</td></tr>`);
+  document.querySelector("#libraryRows").innerHTML = table(["TITLE","TYPE","VISIBILITY","VIEWS","ADDED","ACTION"], rows, "No catalogue titles are available to this account yet.");
 }
 
 async function loadUpload() {
@@ -299,15 +299,179 @@ async function loadAnalytics() {
     table(["TOP TITLE","VIEWS","LIKES","REMINDERS"], top.map(item => `<tr><td><strong>${escapeHtml(item.title)}</strong></td><td>${moneylessNumber(item.views)}</td><td>${moneylessNumber(item.likes)}</td><td>${moneylessNumber(item.reminders)}</td></tr>`), "Engagement will appear when Viewer activity is recorded.");
 }
 
-function loadUnavailable(key) {
-  const messages = {
-    media: ["Private media storage is not ready", "The Cloudflare account currently has R2 disabled. No bucket or upload Worker has been provisioned. This area will activate after R2 is enabled without adding a paid plan."],
-    learn: ["OAFLIX LEARN backend is not connected yet", "Course, lesson, assessment and certificate tables still need to be built and secured."],
-    archive: ["Archive workflow is not enabled yet", "Archive and restore must preserve movie IDs, metadata and engagement history. This action will be enabled after its archive ledger and restore tests are in place."],
-    settings: ["Workspace access", `Signed in as ${studio.email || "OAFLIX user"} · ${roleLabels[studio.role] || studio.role}. Existing Viewer identity and roles remain separate.`]
-  };
-  const [title, body] = messages[key];
-  setPageHtml(key, panelEmpty(title, body));
+
+async function loadArchive() {
+  if (studio.role !== "super_admin") {
+    setPageHtml("archive", panelEmpty("Super Admin access required", "Only a Studio Super Admin can archive or restore catalogue titles."));
+    return;
+  }
+  setPageHtml("archive", notice("Reversible archive", "Archiving hides a title from OAFLIX Viewer but keeps its movie ID, metadata, engagement history and media objects intact.") + '<div id="archiveRows">Loading archive…</div>');
+  const { data, error } = await supabase.from("studio_archived_movies")
+    .select("id,movie_id,archived_at,reason,previous_is_published,previous_status,movie_snapshot")
+    .is("restored_at", null).order("archived_at", { ascending: false });
+  if (error) { showError(error); document.querySelector("#archiveRows").innerHTML = panelEmpty("Archive unavailable", error.message); return; }
+  const rows = (data || []).map(item => {
+    const title = item.movie_snapshot?.title || item.movie_id;
+    return `<tr><td><strong>${escapeHtml(title)}</strong><small>Movie ID: ${escapeHtml(item.movie_id.slice(0, 8))}…</small></td><td>${dateLabel(item.archived_at)}</td><td>${escapeHtml(item.reason || "—")}</td><td><button class="mini-action" data-restore-movie="${item.id}">Restore</button></td></tr>`;
+  });
+  document.querySelector("#archiveRows").innerHTML = table(["TITLE","ARCHIVED","REASON","ACTION"], rows, "There are no archived titles. Nothing has been deleted.");
+}
+
+async function archiveMovie(movieId) {
+  const reason = prompt("Optional archive reason:") || "";
+  const { error } = await supabase.rpc("studio_archive_movie", { p_movie_id: movieId, p_reason: reason });
+  if (error) { showError(error); return; }
+  await loadLibrary();
+}
+async function restoreMovie(archiveId) {
+  if (!confirm("Restore this title to its previous published/unpublished state?")) return;
+  const { error } = await supabase.rpc("studio_restore_movie", { p_archive_id: archiveId });
+  if (error) { showError(error); return; }
+  await loadArchive();
+}
+
+async function loadLearn() {
+  const canCreate = ["super_admin", "creator"].includes(studio.role);
+  const form = canCreate ? `
+    <form class="panel studio-form" id="courseForm">
+      <div class="section-heading"><div><h2>Create a course</h2><p>Build a structured OAFLIX LEARN experience.</p></div></div>
+      <div class="form-grid">
+        <label>Course title<input name="title" maxlength="160" required placeholder="e.g. Introduction to Cinematography"></label>
+        <label>Course level<select name="level"><option value="beginner">Beginner</option><option value="intermediate">Intermediate</option><option value="advanced">Advanced</option><option value="all-levels">All levels</option></select></label>
+        <label class="wide">Description<textarea name="description" rows="3" maxlength="4000" placeholder="What will learners gain from this course?"></textarea></label>
+      </div>
+      <div class="form-actions"><button class="button button-primary" type="submit">Create course draft</button></div>
+      <p class="auth-message" id="courseMessage" role="status"></p>
+    </form>` : "";
+  setPageHtml("learn", notice("OAFLIX LEARN authoring", "Create courses, organise modules and lessons, and prepare assessments. Course publishing is reserved for Super Admins.") + form + '<div class="section-heading"><div><h2>Courses</h2><p>Course drafts, submissions and published learning experiences.</p></div></div><div id="courseRows">Loading courses…</div>');
+  const { data, error } = await supabase.from("studio_courses")
+    .select("id,title,slug,level,status,certificate_enabled,created_by,created_at")
+    .order("created_at", { ascending: false }).limit(100);
+  if (error) { showError(error); document.querySelector("#courseRows").innerHTML = panelEmpty("Courses unavailable", error.message); return; }
+  const rows = (data || []).map(course => {
+    const actions = [
+      `<button class="mini-action" data-open-course="${course.id}">Open</button>`,
+      studio.role === "super_admin" && course.status !== "published"
+        ? `<button class="mini-action" data-publish-course="${course.id}">Publish</button>` : "",
+      studio.role === "creator" && course.created_by === studio.userId && ["draft","rejected"].includes(course.status)
+        ? `<button class="mini-action" data-submit-course="${course.id}">Submit for review</button>` : ""
+    ].join("");
+    return `<tr><td><strong>${escapeHtml(course.title)}</strong><small>${escapeHtml(course.slug)}</small></td><td>${escapeHtml(course.level)}</td><td><span class="status-pill ${escapeHtml(course.status)}">${escapeHtml(course.status)}</span></td><td>${course.certificate_enabled ? "Enabled" : "Off"}</td><td>${dateLabel(course.created_at)}</td><td>${actions || "—"}</td></tr>`;
+  });
+  document.querySelector("#courseRows").innerHTML = table(["COURSE","LEVEL","STATUS","CERTIFICATES","CREATED","ACTION"], rows, "No courses yet. Create the first OAFLIX LEARN course.");
+  const courseForm = document.querySelector("#courseForm");
+  if (courseForm) courseForm.addEventListener("submit", async event => {
+    event.preventDefault();
+    const values = Object.fromEntries(new FormData(courseForm).entries());
+    const title = values.title.trim();
+    const slug = title.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+    if (!slug) { document.querySelector("#courseMessage").textContent = "Enter a valid course title."; return; }
+    const { error } = await supabase.from("studio_courses").insert({
+      title, slug, description: values.description || "", level: values.level || "beginner",
+      status: "draft", created_by: studio.userId, certificate_enabled: true
+    });
+    if (error) { document.querySelector("#courseMessage").textContent = error.message; return; }
+    await loadLearn();
+  });
+}
+
+async function openCourse(courseId) {
+  const { data: course, error } = await supabase.from("studio_courses")
+    .select("id,title,slug,description,level,status,certificate_enabled,created_by")
+    .eq("id", courseId).single();
+  if (error) { showError(error); return; }
+  const canEdit = studio.role === "super_admin" ||
+    (studio.role === "creator" && course.created_by === studio.userId && ["draft","rejected"].includes(course.status));
+  setPageHtml("learn", `
+    <div class="section-heading"><div><button class="text-button" data-go="learn">← All courses</button><h2>${escapeHtml(course.title)}</h2><p>${escapeHtml(course.description || "No description yet.")}</p></div><span class="status-pill ${escapeHtml(course.status)}">${escapeHtml(course.status)}</span></div>
+    <div class="notice"><span class="notice-icon">✦</span><div><strong>Course structure</strong><p>Organise lessons into modules. Video lessons remain unavailable until private media storage is enabled. Certificates are registered only by a trusted completion workflow.</p></div><span class="notice-tag">LEARN</span></div>
+    ${canEdit ? `<form class="panel studio-form compact-form" id="moduleForm"><h2>Add a module</h2><div class="form-grid"><label class="wide">Module title<input name="title" required maxlength="160" placeholder="Module 1 — Foundations"></label><label class="wide">Summary<textarea name="summary" rows="2" maxlength="1500" placeholder="What does this module cover?"></textarea></label></div><div class="form-actions"><button class="button button-primary" type="submit">Add module</button></div></form>` : ""}
+    <div id="moduleRows">Loading modules…</div>
+    ${canEdit ? `<form class="panel studio-form compact-form" id="assessmentForm"><h2>Assessment outline</h2><div class="form-grid"><label>Assessment title<input name="title" required maxlength="160" placeholder="Final assessment"></label><label>Passing score (%)<input name="passing_score" type="number" min="1" max="100" value="70" required></label><label class="wide">Instructions<textarea name="instructions" rows="2" maxlength="2000" placeholder="Assessment instructions"></textarea></label></div><div class="form-actions"><button class="button button-secondary" type="submit">Save assessment outline</button></div><p class="form-hint">Question delivery, secure grading and automatic certificate issuance are not enabled yet.</p></form>` : ""}
+    <div id="assessmentRows"></div>
+  `);
+  const { data: modules, error: moduleError } = await supabase.from("studio_course_modules")
+    .select("id,title,summary,position").eq("course_id", courseId).order("position");
+  if (moduleError) { showError(moduleError); return; }
+  const moduleIds = (modules || []).map(item => item.id);
+  let lessons = [];
+  if (moduleIds.length) {
+    const result = await supabase.from("studio_course_lessons")
+      .select("id,module_id,title,content_type,body,duration_minutes,position")
+      .in("module_id", moduleIds).order("position");
+    if (result.error) { showError(result.error); return; }
+    lessons = result.data || [];
+  }
+  const lessonMap = new Map();
+  for (const lesson of lessons) {
+    if (!lessonMap.has(lesson.module_id)) lessonMap.set(lesson.module_id, []);
+    lessonMap.get(lesson.module_id).push(lesson);
+  }
+  const moduleMarkup = (modules || []).map(module => `
+    <article class="panel module-card">
+      <div class="panel-heading"><div><h2>${escapeHtml(module.title)}</h2><p>${escapeHtml(module.summary || "No summary added.")}</p></div><span class="muted-label">MODULE ${module.position + 1}</span></div>
+      ${(lessonMap.get(module.id) || []).map(lesson => `<div class="lesson-row"><div><strong>${escapeHtml(lesson.title)}</strong><small>${escapeHtml(lesson.content_type)} · ${lesson.duration_minutes ? lesson.duration_minutes + " min" : "Duration not set"}</small></div></div>`).join("") || '<p class="form-hint">No lessons in this module yet.</p>'}
+      ${canEdit ? `<form class="lesson-form" data-lesson-form data-module="${module.id}"><div class="form-grid"><label>Lesson title<input name="title" required maxlength="160" placeholder="Lesson title"></label><label>Lesson type<select name="content_type"><option value="text">Text lesson</option><option value="resource">Resource</option><option value="quiz">Quiz placeholder</option><option value="video" disabled>Video (R2 not ready)</option></select></label><label class="wide">Lesson content<textarea name="body" rows="3" maxlength="12000" placeholder="Lesson content or resource notes"></textarea></label><label>Duration (minutes)<input name="duration_minutes" type="number" min="1" max="600"></label></div><button class="mini-action" type="submit">Add lesson</button></form>` : ""}
+    </article>`).join("");
+  document.querySelector("#moduleRows").innerHTML = moduleMarkup || panelEmpty("No modules yet", canEdit ? "Add the first module to structure this course." : "The course author has not added modules yet.");
+  const { data: assessments, error: assessmentError } = await supabase.from("studio_course_assessments")
+    .select("id,title,instructions,passing_score,created_at").eq("course_id", courseId);
+  if (assessmentError) showError(assessmentError);
+  document.querySelector("#assessmentRows").innerHTML = assessments?.length
+    ? assessments.map(item => `<div class="panel assessment-card"><strong>${escapeHtml(item.title)}</strong><p>${escapeHtml(item.instructions || "No instructions.")}</p><small>Passing score: ${item.passing_score}%</small></div>`).join("")
+    : '<p class="form-hint">No assessment outline has been added.</p>';
+
+  const moduleForm = document.querySelector("#moduleForm");
+  if (moduleForm) moduleForm.addEventListener("submit", async event => {
+    event.preventDefault();
+    const values = Object.fromEntries(new FormData(moduleForm).entries());
+    const { data: existing } = await supabase.from("studio_course_modules").select("position").eq("course_id", courseId).order("position", { ascending: false }).limit(1);
+    const { error } = await supabase.from("studio_course_modules").insert({
+      course_id: courseId, title: values.title.trim(), summary: values.summary || "",
+      position: existing?.[0]?.position != null ? existing[0].position + 1 : 0
+    });
+    if (error) { showError(error); return; }
+    await openCourse(courseId);
+  });
+  document.querySelectorAll("[data-lesson-form]").forEach(lessonForm => lessonForm.addEventListener("submit", async event => {
+    event.preventDefault();
+    const values = Object.fromEntries(new FormData(lessonForm).entries());
+    const moduleId = lessonForm.dataset.module;
+    const { data: existing } = await supabase.from("studio_course_lessons").select("position").eq("module_id", moduleId).order("position", { ascending: false }).limit(1);
+    const { error } = await supabase.from("studio_course_lessons").insert({
+      module_id: moduleId, title: values.title.trim(), content_type: values.content_type,
+      body: values.body || "", duration_minutes: values.duration_minutes ? Number(values.duration_minutes) : null,
+      position: existing?.[0]?.position != null ? existing[0].position + 1 : 0
+    });
+    if (error) { showError(error); return; }
+    await openCourse(courseId);
+  }));
+  const assessmentForm = document.querySelector("#assessmentForm");
+  if (assessmentForm) assessmentForm.addEventListener("submit", async event => {
+    event.preventDefault();
+    const values = Object.fromEntries(new FormData(assessmentForm).entries());
+    const { error } = await supabase.from("studio_course_assessments").insert({
+      course_id: courseId, title: values.title.trim(), instructions: values.instructions || "",
+      passing_score: Number(values.passing_score), questions: []
+    });
+    if (error) { showError(error); return; }
+    await openCourse(courseId);
+  });
+}
+
+async function submitCourse(courseId) {
+  const { error } = await supabase.from("studio_courses")
+    .update({ status: "submitted", updated_at: new Date().toISOString() })
+    .eq("id", courseId);
+  if (error) { showError(error); return; }
+  await loadLearn();
+}
+async function publishCourse(courseId) {
+  const { error } = await supabase.from("studio_courses")
+    .update({ status: "published", published_at: new Date().toISOString(), updated_at: new Date().toISOString() })
+    .eq("id", courseId);
+  if (error) { showError(error); return; }
+  await loadLearn();
 }
 
 async function showPage(key) {
@@ -320,6 +484,8 @@ async function showPage(key) {
     if (key === "publishing") return await loadPublishing();
     if (key === "creators") return await loadCreators();
     if (key === "analytics") return await loadAnalytics();
+    if (key === "learn") return await loadLearn();
+    if (key === "archive") return await loadArchive();
     return loadUnavailable(key);
   } catch (error) {
     showError(error);
@@ -341,6 +507,16 @@ pageContent.addEventListener("click", event => {
   if (memberRole) return changeMembership(memberRole.dataset.user, memberRole.dataset.memberRole);
   const memberStatus = event.target.closest("[data-member-status]");
   if (memberStatus) return changeMembershipStatus(memberStatus.dataset.user, memberStatus.dataset.memberStatus);
+  const archive = event.target.closest("[data-archive-movie]");
+  if (archive) return archiveMovie(archive.dataset.archiveMovie);
+  const restore = event.target.closest("[data-restore-movie]");
+  if (restore) return restoreMovie(restore.dataset.restoreMovie);
+  const openCourseButton = event.target.closest("[data-open-course]");
+  if (openCourseButton) return openCourse(openCourseButton.dataset.openCourse);
+  const submitCourseButton = event.target.closest("[data-submit-course]");
+  if (submitCourseButton) return submitCourse(submitCourseButton.dataset.submitCourse);
+  const publishCourseButton = event.target.closest("[data-publish-course]");
+  if (publishCourseButton) return publishCourse(publishCourseButton.dataset.publishCourse);
 });
 
 window.addEventListener("studio:authorized", event => {
