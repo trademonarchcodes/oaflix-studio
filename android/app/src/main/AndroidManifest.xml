@@ -5,7 +5,9 @@
         android:allowBackup="false"
         android:usesCleartextTraffic="false"
         android:label="OAFLIX Studio"
-        android:theme="@android:style/Theme.Material.Light.NoActionBar"
+        android:icon="@drawable/ic_oaflix"
+        android:roundIcon="@drawable/ic_oaflix"
+        android:theme="@style/AppTheme"
         android:hardwareAccelerated="true"
         android:supportsRtl="true">
         <activity
