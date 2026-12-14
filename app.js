@@ -392,15 +392,22 @@ async function loadMediaLibrary() {
   }
   const files = [];
   for (const ownerId of owners) {
-    const { data, error } = await bucket.list(`${ownerId}/studio`, {
-      limit: 100, sortBy: { column: "created_at", order: "desc" }
-    });
+    const { data: submissions, error } = await bucket.list(`${ownerId}/studio`, { limit: 100 });
     if (error) {
       if (studio.role === "super_admin") continue;
       throw error;
     }
-    for (const item of data || []) {
-      if (item.id) files.push({ ...item, ownerId });
+    for (const folder of (submissions || []).filter(item => !item.id)) {
+      const { data: assets, error: assetError } = await bucket.list(`${ownerId}/studio/${folder.name}`, {
+        limit: 100, sortBy: { column: "created_at", order: "desc" }
+      });
+      if (assetError) {
+        if (studio.role === "super_admin") continue;
+        throw assetError;
+      }
+      for (const item of assets || []) {
+        if (item.id) files.push({ ...item, ownerId, submissionFolder: folder.name });
+      }
     }
   }
   const rows = files.map(file => {
