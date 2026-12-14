@@ -82,6 +82,7 @@ export async function initializeStudioAuth() {
     document.querySelector("#profileRole").textContent = roleNames[membership.role] || "Studio member";
     app.hidden = false;
     gate.hidden = true;
+    return membership.role;
   }
 
   form.addEventListener("submit", async event => {
@@ -108,5 +109,5 @@ export async function initializeStudioAuth() {
     queueMicrotask(() => checkAccess());
   });
 
-  await checkAccess();
+  return await checkAccess();
 }
