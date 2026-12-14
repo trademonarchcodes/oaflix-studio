@@ -1,9 +1,15 @@
+import { initializeStudioAuth } from "./auth.js";
+
+await initializeStudioAuth();
+
 const sidebar = document.querySelector("#sidebar");
 const scrim = document.querySelector("#scrim");
 const menuButton = document.querySelector("#menuButton");
 const pageContent = document.querySelector("#pageContent");
 const breadcrumb = document.querySelector("#breadcrumb");
 const nav = document.querySelector("#navigation");
+
+const overviewMarkup = pageContent.innerHTML;
 
 const pages = {
   overview: ["Overview", "YOUR CONTROL ROOM", "Good to see you.", "Here's what's happening across OAFLIX today."],
@@ -30,7 +36,8 @@ function showPage(key) {
   });
   if (key === "overview") {
     location.hash = "";
-    window.location.reload();
+    pageContent.innerHTML = overviewMarkup;
+    closeMenu();
     return;
   }
   location.hash = key;
