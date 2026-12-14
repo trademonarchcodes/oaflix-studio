@@ -21,7 +21,16 @@ OAFLIX Studio is the creator and administration workspace for OAFLIX. It is a se
 
 ## Storage status
 
-Cloudflare R2 is the selected private media destination, but R2 is not enabled on the Cloudflare account yet. No bucket or OAFLIX API Worker is deployed. Video and cover upload, private asset playback, and final movie approval remain unavailable until R2 is enabled and the Worker is implemented and tested. Existing Viewer playback continues to use its current Supabase Storage path.
+Studio movie and artwork uploads now use the existing private Supabase Storage bucket `oaflix-media`. The new Storage RLS policies are additive and limited to paths under `<user-id>/studio/`; they do not grant Studio users access to legacy Viewer media folders. Creators and Super Admins can upload to their own Studio folder, creators can read/manage their own Studio assets, and Super Admins can browse/manage Studio assets across creators.
+
+- Video uploads use resumable TUS transfers with live progress and retry support.
+- A submission is only moved into the review queue after both artwork and video uploads complete.
+- Failed paired uploads attempt to remove any completed partial asset while retaining the metadata draft.
+- The app enforces a 50 MB per-file ceiling (and 10 MB for artwork) to remain compatible with the Supabase Free plan limit. Actual project/global limits may be lower.
+- Supabase Free currently includes 1 GB storage and 5 GB cached plus 5 GB uncached egress. These are shared project/organization quotas, not dedicated Studio allowances. Monitor usage; no paid plan or automatic upgrade is enabled.
+- Existing Viewer media paths and access policies remain unchanged. Newly approved titles retain their storage object paths in the same bucket so Viewer playback can authorize published assets using its existing movie-based policy.
+
+Full-length movie uploads may exceed the Free plan's 50 MB per-file limit and are therefore not supported on this no-upgrade setup. This is suitable for posters, trailers, previews and compressed short-form videos, not an unrestricted full-film library.
 
 ## OAFLIX LEARN limitations
 
@@ -29,11 +38,10 @@ Course authoring and the protected course data model are in place. Learner-facin
 
 ## Still to complete before production launch
 
-1. Enable R2 in the Cloudflare Dashboard without enabling a paid plan or automatic upgrade.
-2. Implement and deploy the private R2 multipart upload and authorized playback Worker.
-3. Complete dual-source playback compatibility testing before any Viewer media migration.
-4. Finish the learner-facing OAFLIX LEARN experience, assessment grading and certificate issuance workflow.
-5. Complete device/browser testing and configure the final Cloudflare Pages deployment.
+1. Complete real browser/device tests for the new resumable Supabase upload and Viewer playback path.
+2. Add a storage-usage dashboard and hard-stop behavior based on actual project quota, not a guessed quota.
+3. Finish the learner-facing OAFLIX LEARN experience, assessment grading and certificate issuance workflow.
+4. Complete device/browser testing and configure the final Cloudflare Pages deployment.
 
 ## Security safeguards
 
