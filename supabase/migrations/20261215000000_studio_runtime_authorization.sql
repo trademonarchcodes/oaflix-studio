@@ -144,7 +144,7 @@ create policy "Studio members read permitted revisions"
     studio_private.has_studio_role('super_admin')
     or exists (
       select 1 from public.movie_submissions ms
-      where ms.id = submission_id and ms.publisher_id = (select auth.uid())
+      where ms.id = studio_submission_revisions.submission_id and ms.publisher_id = (select auth.uid())
     )
     or exists (
       select 1 from public.studio_submission_assignments sa
