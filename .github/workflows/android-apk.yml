@@ -19,19 +19,21 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
       - name: Build installable APK
         working-directory: android
-        run: |
-          chmod +x gradlew 2>/dev/null || true
-          gradle --no-daemon assembleDebug
+        run: gradle --no-daemon assembleDebug
       - name: Rename APK
-        run: cp android/app/build/outputs/apk/debug/app-debug.apk OAFLIX-Studio-Android-debug.apk
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk OAFLIX-Studio-Android.apk
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: OAFLIX-Studio-Android-APK
-          path: OAFLIX-Studio-Android-debug.apk
+          path: OAFLIX-Studio-Android.apk
           if-no-files-found: error
           retention-days: 30
