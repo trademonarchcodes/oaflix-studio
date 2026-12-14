@@ -241,7 +241,7 @@ class MainActivity : Activity() {
             else -> {
                 heading("More", "Your Studio tools and account")
                 content.addView(text("NOTIFICATIONS", 10f, red, true))
-                loadList("/rest/v1/studio_notifications?select=*&user_id=eq.$userId&order=created_at.desc&limit=40", "You're all caught up.")
+                loadNotifications()
                 content.addView(button("Check for app updates", { checkForUpdate() }, true))
                 content.addView(button("Sign out", {
                     token = ""; prefs.edit().clear().apply(); showLogin()
@@ -308,6 +308,54 @@ class MainActivity : Activity() {
             } catch (_: Exception) {
                 runOnUiThread { content.removeView(loading); content.addView(text("Connection error. Pull down or revisit this section to retry.", 13f, red)) }
             }
+        }
+    }
+    private fun loadNotifications() {
+        val loading = text("Loading your private notifications…", 13f, muted)
+        content.addView(loading)
+        thread {
+            try {
+                val result = request("/rest/v1/studio_notifications?select=id,title,body,notification_type,created_at,read_at&user_id=eq.$userId&order=created_at.desc&limit=50")
+                val rows = JSONArray(result.second)
+                runOnUiThread {
+                    content.removeView(loading)
+                    if (result.first !in 200..299) { content.addView(text("Unable to load notifications.", 13f, red)); return@runOnUiThread }
+                    val unread = (0 until rows.length()).count { rows.getJSONObject(it).isNull("read_at") }
+                    content.addView(text(unread.toString() + " UNREAD  •  " + rows.length() + " TOTAL", 10f, red, true))
+                    if (rows.length() == 0) content.addView(text("You're all caught up.", 14f, muted))
+                    for (i in 0 until rows.length()) {
+                        val row = rows.getJSONObject(i)
+                        val id = row.optString("id")
+                        val fresh = row.isNull("read_at")
+                        val item = column().apply { setPadding(dp(15), dp(13), dp(15), dp(13)); setBackgroundColor(if (fresh) Color.rgb(38,24,29) else panel); setOnClickListener { if (fresh) markNotificationRead(id, this) } }
+                        val titleLine = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+                        titleLine.addView(text(row.optString("title", "Studio update"), 15f, white, true), LinearLayout.LayoutParams(0,-2,1f))
+                        if (fresh) titleLine.addView(text("NEW", 9f, red, true))
+                        item.addView(titleLine)
+                        item.addView(text(row.optString("body", ""), 12f, muted))
+                        item.addView(text(row.optString("notification_type", "UPDATE").replace('_',' ').uppercase(), 9f, muted))
+                        if (fresh) item.addView(text("Tap to mark as read", 10f, red))
+                        content.addView(item, LinearLayout.LayoutParams(-1,-2).apply { bottomMargin = dp(9) })
+                    }
+                }
+            } catch (_: Exception) { runOnUiThread { content.removeView(loading); content.addView(text("Connection error while loading notifications.", 13f, red)) } }
+        }
+    }
+    private fun markNotificationRead(id: String, item: LinearLayout) {
+        thread {
+            try {
+                val body = JSONObject().put("read_at", java.time.Instant.now().toString())
+                val result = request("/rest/v1/studio_notifications?id=eq.$id&user_id=eq.$userId", "PATCH", body)
+                runOnUiThread {
+                    if (result.first in 200..299) {
+                        item.setBackgroundColor(panel)
+                        val titleLine = item.getChildAt(0) as? LinearLayout
+                        if (titleLine != null && titleLine.childCount > 1) titleLine.removeViewAt(1)
+                        if (item.childCount > 3) item.removeViewAt(3)
+                        Toast.makeText(this, "Marked as read", Toast.LENGTH_SHORT).show()
+                    } else Toast.makeText(this, "Could not mark as read. Check permissions.", Toast.LENGTH_LONG).show()
+                }
+            } catch (_: Exception) { runOnUiThread { Toast.makeText(this, "Could not update notification.", Toast.LENGTH_LONG).show() } }
         }
     }
     private fun checkForUpdate() {
