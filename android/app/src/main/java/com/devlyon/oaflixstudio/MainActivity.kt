@@ -236,6 +236,9 @@ class MainActivity : Activity() {
             }
             "Learn" -> {
                 heading("OAFLIX LEARN", "Courses, lessons and learning activity")
+                if (role == "creator" || role == "super_admin") {
+                    content.addView(button("＋  CREATE COURSE", { showCreateCourse() }, true), LinearLayout.LayoutParams(-1, dp(50)).apply { bottomMargin = dp(14) })
+                }
                 loadList("/rest/v1/studio_courses?select=*&order=created_at.desc&limit=30", "No courses have been created yet.")
             }
             else -> {
@@ -249,6 +252,59 @@ class MainActivity : Activity() {
                 content.addView(text("OAFLIX Studio for Android • Native app preview", 10f, muted))
             }
         }
+    }
+    private fun showCreateCourse() {
+        val form = column().apply { setPadding(dp(20), dp(18), dp(20), dp(18)); setBackgroundColor(panel) }
+        val titleInput = EditText(this).apply {
+            hint = "Course title"; setTextColor(white); setHintTextColor(muted)
+            setSingleLine(); setPadding(dp(12), dp(12), dp(12), dp(12)); setBackgroundColor(Color.rgb(35,35,43))
+        }
+        val descriptionInput = EditText(this).apply {
+            hint = "Short course description"; setTextColor(white); setHintTextColor(muted)
+            minLines = 3; gravity = Gravity.TOP; setPadding(dp(12), dp(12), dp(12), dp(12)); setBackgroundColor(Color.rgb(35,35,43))
+        }
+        val level = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item,
+                listOf("beginner", "intermediate", "advanced", "all-levels"))
+        }
+        val status = text("", 12f, red)
+        form.addView(text("NEW COURSE", 11f, red, true))
+        form.addView(titleInput, LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(12) })
+        form.addView(descriptionInput, LinearLayout.LayoutParams(-1, dp(104)).apply { topMargin = dp(10) })
+        form.addView(text("COURSE LEVEL", 10f, muted, true).apply { setPadding(0, dp(12), 0, dp(4)) })
+        form.addView(level)
+        form.addView(status)
+        form.addView(button("SAVE COURSE DRAFT", {
+            val titleValue = titleInput.text.toString().trim()
+            if (titleValue.isBlank()) { status.text = "A course title is required."; return@button }
+            val slug = titleValue.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-') +
+                "-" + System.currentTimeMillis().toString().takeLast(6)
+            status.setTextColor(muted); status.text = "Saving secure course draft…"
+            thread {
+                try {
+                    val payload = JSONObject()
+                        .put("title", titleValue)
+                        .put("slug", slug)
+                        .put("description", descriptionInput.text.toString().trim())
+                        .put("level", level.selectedItem.toString())
+                        .put("status", "draft")
+                        .put("created_by", userId)
+                    val result = request("/rest/v1/studio_courses", "POST", payload)
+                    runOnUiThread {
+                        if (result.first in 200..299) {
+                            Toast.makeText(this, "Course draft created.", Toast.LENGTH_SHORT).show()
+                            renderTab("Learn")
+                        } else {
+                            status.setTextColor(red)
+                            status.text = "Could not save course: " + result.second.take(220)
+                        }
+                    }
+                } catch (e: Exception) {
+                    runOnUiThread { status.setTextColor(red); status.text = e.message ?: "Course save failed." }
+                }
+            }
+        }, true), LinearLayout.LayoutParams(-1, dp(50)).apply { topMargin = dp(14) })
+        content.addView(form, 0)
     }
     private fun heading(title: String, subtitle: String) {
         content.addView(text("OAFLIX STUDIO", 10f, red, true))
