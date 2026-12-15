@@ -568,7 +568,6 @@ class MainActivity : Activity() {
         form.addView(contentType, LinearLayout.LayoutParams(-1, dp(52)))
         form.addView(parentTitle, LinearLayout.LayoutParams(-1, dp(52)))
         form.addView(parentLoadStatus)
-        form.addView(button("REFRESH PARENT TITLES", { loadParentTitles() }, false))
         listOf(seasonInput, episodeInput, partInput, episodeTitleInput).forEach { form.addView(it, LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(7) }) }
         fun syncTypeFields() {
             val type = listOf("movie", "series", "episode", "documentary", "short_film", "movie_part").getOrNull(contentType.selectedItemPosition) ?: "movie"
@@ -615,6 +614,7 @@ class MainActivity : Activity() {
                 }
             }
         }
+        form.addView(button("REFRESH PARENT TITLES", { loadParentTitles() }, false))
         loadParentTitles()
         listOf(titleInput, producerInput, directorInput, runtimeInput, introStartInput, introEndInput, synopsisInput, genresInput, ratingInput).forEach { input ->
             form.addView(input, LinearLayout.LayoutParams(-1, if (input === synopsisInput) dp(110) else dp(52)).apply { topMargin = dp(9) })
