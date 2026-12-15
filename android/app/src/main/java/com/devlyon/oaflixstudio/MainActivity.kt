@@ -75,6 +75,18 @@ class MainActivity : Activity() {
     private var updateActionButton: TextView? = null
     private var notificationBellBadge: TextView? = null
     private var unreadNotificationCount = 0
+    private val notificationRefreshHandler = Handler(Looper.getMainLooper())
+    private val notificationRefreshRunnable = object : Runnable {
+        override fun run() {
+            if (token.isBlank() || !::root.isInitialized) return
+            refreshTabCounters()
+            if (currentTab == "Notifications") {
+                renderTab("Notifications")
+                buildNav()
+            }
+            notificationRefreshHandler.postDelayed(this, 45_000L)
+        }
+    }
     private val tabCountBadges = mutableMapOf<String, TextView>()
     private val tabCountValues = mutableMapOf<String, Int>()
     private val studioDownloadReceiver = object : BroadcastReceiver() {
@@ -138,6 +150,21 @@ class MainActivity : Activity() {
                 if (token.isNotBlank()) verifySession() else showLogin()
             }
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        if (token.isNotBlank() && ::root.isInitialized) startNotificationRefresh()
+    }
+
+    override fun onStop() {
+        notificationRefreshHandler.removeCallbacks(notificationRefreshRunnable)
+        super.onStop()
+    }
+
+    private fun startNotificationRefresh() {
+        notificationRefreshHandler.removeCallbacks(notificationRefreshRunnable)
+        notificationRefreshHandler.postDelayed(notificationRefreshRunnable, 45_000L)
     }
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
@@ -417,6 +444,7 @@ class MainActivity : Activity() {
         buildNav()
         refreshTabCounters()
         loadOverview()
+        startNotificationRefresh()
     }
 
     private fun toggleAdminDrawer(show: Boolean) {
