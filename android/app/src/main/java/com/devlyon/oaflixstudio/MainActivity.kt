@@ -38,10 +38,16 @@ class MainActivity : Activity() {
     private val metricValueViews = mutableMapOf<String, TextView>()
     private var selectedPosterUri: Uri? = null
     private var selectedVideoUri: Uri? = null
+    private val renditionUris = linkedMapOf<String, Uri>()
+    private val subtitleUris = linkedMapOf<String, Uri>()
+    private val audioUris = linkedMapOf<String, Uri>()
     private lateinit var posterFileStatus: TextView
     private lateinit var videoFileStatus: TextView
     private val posterPickerCode = 4101
     private val videoPickerCode = 4102
+    private val renditionPickerCodes = mapOf("1080p" to 4103, "720p" to 4104, "480p" to 4105, "360p" to 4106)
+    private val subtitlePickerCodes = mapOf("English" to 4110, "French" to 4111, "Yoruba" to 4112, "Spanish" to 4113)
+    private val audioPickerCodes = mapOf("English" to 4120, "French" to 4121, "Yoruba" to 4122)
     // OAFLIX Viewer visual language: cinematic black, oxblood surfaces and signal red.
     private val bg = Color.rgb(16, 8, 8)
     private val panel = Color.rgb(29, 17, 17)
@@ -470,6 +476,30 @@ class MainActivity : Activity() {
         form.addView(posterFileStatus)
         form.addView(button("CHOOSE VIDEO FILE", { chooseSubmissionFile(videoPickerCode, "video/*") }))
         form.addView(videoFileStatus)
+        form.addView(text("OPTIONAL VIDEO QUALITIES", 9f, redSoft, true).apply { setPadding(0, dp(14), 0, dp(3)) })
+        val renditionStatus = mutableMapOf<String, TextView>()
+        renditionPickerCodes.forEach { (quality, code) ->
+            val label = text("$quality: not added", 10f, muted)
+            renditionStatus[quality] = label
+            form.addView(button("ADD $quality VERSION", { chooseSubmissionFile(code, "video/*") }))
+            form.addView(label)
+        }
+        form.addView(text("OPTIONAL SUBTITLES (WEBVTT .VTT FILES)", 9f, redSoft, true).apply { setPadding(0, dp(14), 0, dp(3)) })
+        val subtitleStatus = mutableMapOf<String, TextView>()
+        subtitlePickerCodes.forEach { (language, code) ->
+            val label = text("$language subtitles: not added", 10f, muted)
+            subtitleStatus[language] = label
+            form.addView(button("ADD $language SUBTITLES", { chooseSubmissionFile(code, "*/*") }))
+            form.addView(label)
+        }
+        form.addView(text("OPTIONAL ALTERNATE AUDIO (FULL VIDEO FILES)", 9f, redSoft, true).apply { setPadding(0, dp(14), 0, dp(3)) })
+        val audioStatus = mutableMapOf<String, TextView>()
+        audioPickerCodes.forEach { (language, code) ->
+            val label = text("$language audio: not added", 10f, muted)
+            audioStatus[language] = label
+            form.addView(button("ADD $language AUDIO", { chooseSubmissionFile(code, "video/*") }))
+            form.addView(label)
+        }
         form.addView(text("Artwork: max 10 MB. Video: max 50 MB per file on the current Free-plan setup. Large full-length films are not supported on this limit.", 10f, muted))
         val status = text("", 12f, red)
         form.addView(status)
@@ -503,6 +533,16 @@ class MainActivity : Activity() {
         } else if (requestCode == videoPickerCode) {
             selectedVideoUri = uri
             if (::videoFileStatus.isInitialized) videoFileStatus.text = displayFile(uri)
+        } else {
+            renditionPickerCodes.entries.firstOrNull { it.value == requestCode }?.let { renditionUris[it.key] = uri }
+            subtitlePickerCodes.entries.firstOrNull { it.value == requestCode }?.let { subtitleUris[it.key] = uri }
+            audioPickerCodes.entries.firstOrNull { it.value == requestCode }?.let { audioUris[it.key] = uri }
+            if (::posterFileStatus.isInitialized) {
+                val selected = renditionPickerCodes.entries.firstOrNull { it.value == requestCode }?.key
+                    ?: subtitlePickerCodes.entries.firstOrNull { it.value == requestCode }?.key
+                    ?: audioPickerCodes.entries.firstOrNull { it.value == requestCode }?.key
+                if (selected != null) Toast.makeText(this, "$selected track selected: " + displayFile(uri), Toast.LENGTH_SHORT).show()
+            }
         }
     }
 
@@ -603,6 +643,9 @@ class MainActivity : Activity() {
                     .put("genres", JSONArray(genresInput.text.toString().split(",").map { it.trim() }.filter { it.isNotBlank() }))
                     .put("content_rating", ratingInput.text.toString().trim().ifBlank { JSONObject.NULL })
                     .put("requested_release_at", requestedReleaseAt ?: JSONObject.NULL)
+                    .put("playback_sources", JSONArray())
+                    .put("subtitle_tracks", JSONArray())
+                    .put("audio_tracks", JSONArray())
                     .put("status", "draft")
                 val (createCode, createRaw) = request("/rest/v1/movie_submissions?select=id", "POST", payload)
                 if (createCode !in 200..299) throw Exception("Could not save submission: " + createRaw.take(220))
@@ -617,8 +660,43 @@ class MainActivity : Activity() {
                     val videoName = "video." + (contentResolver.getType(video!!) ?: "video/mp4").substringAfter("/").replace("quicktime", "mov")
                     val (videoCode, videoRaw) = uploadStudioObject(video, "$basePath/$videoName")
                     if (videoCode !in 200..299) throw Exception("Video upload failed: " + videoRaw.take(180))
+                    val renditionJson = JSONArray()
+                    renditionJson.put(JSONObject().put("label", "Original").put("height", JSONObject.NULL).put("path", "$basePath/$videoName").put("default", true))
+                    renditionUris.forEach { (quality, uri) ->
+                        val height = quality.removeSuffix("p").toInt()
+                        val mime = contentResolver.getType(uri) ?: "video/mp4"
+                        if (fileSize(uri) > 50L * 1024 * 1024) throw Exception("$quality video must be 50 MB or smaller.")
+                        val name = "video-$quality." + mime.substringAfter("/").replace("quicktime", "mov")
+                        runOnUiThread { status.text = "Uploading $quality version…" }
+                        val (code, raw) = uploadStudioObject(uri, "$basePath/$name")
+                        if (code !in 200..299) throw Exception("$quality upload failed: " + raw.take(140))
+                        renditionJson.put(JSONObject().put("label", quality).put("height", height).put("path", "$basePath/$name").put("default", false))
+                    }
+                    val subtitleJson = JSONArray()
+                    subtitleUris.forEach { (language, uri) ->
+                        val filename = displayFile(uri).substringBefore(" •").lowercase()
+                        if (!filename.endsWith(".vtt")) throw Exception("$language subtitle must be a WebVTT .vtt file.")
+                        if (fileSize(uri) > 2L * 1024 * 1024) throw Exception("$language subtitle must be 2 MB or smaller.")
+                        val code = language.lowercase()
+                        val name = "subtitles-$code.vtt"
+                        runOnUiThread { status.text = "Uploading $language subtitles…" }
+                        val (uploadCode, raw) = uploadStudioObject(uri, "$basePath/$name")
+                        if (uploadCode !in 200..299) throw Exception("$language subtitles upload failed: " + raw.take(140))
+                        subtitleJson.put(JSONObject().put("label", language).put("language", code).put("path", "$basePath/$name").put("kind", "subtitles"))
+                    }
+                    val audioJson = JSONArray()
+                    audioUris.forEach { (language, uri) ->
+                        if (fileSize(uri) > 50L * 1024 * 1024) throw Exception("$language audio video must be 50 MB or smaller.")
+                        val mime = contentResolver.getType(uri) ?: "video/mp4"
+                        val name = "audio-$language." + mime.substringAfter("/").replace("quicktime", "mov")
+                        runOnUiThread { status.text = "Uploading $language alternate audio…" }
+                        val (audioCode, raw) = uploadStudioObject(uri, "$basePath/$name")
+                        if (audioCode !in 200..299) throw Exception("$language audio upload failed: " + raw.take(140))
+                        audioJson.put(JSONObject().put("label", language).put("language", language.lowercase()).put("path", "$basePath/$name"))
+                    }
                     val update = JSONObject().put("poster_path", "$basePath/$posterName")
-                        .put("video_path", "$basePath/$videoName").put("status", "pending")
+                        .put("video_path", "$basePath/$videoName").put("playback_sources", renditionJson)
+                        .put("subtitle_tracks", subtitleJson).put("audio_tracks", audioJson).put("status", "pending")
                     val (updateCode, updateRaw) = request("/rest/v1/movie_submissions?id=eq.$submissionId", "PATCH", update)
                     if (updateCode !in 200..299) throw Exception("Files uploaded but submission could not enter review: " + updateRaw.take(180))
                 }
@@ -626,7 +704,7 @@ class MainActivity : Activity() {
                     status.setTextColor(Color.rgb(110, 220, 150))
                     status.text = if (upload) "Upload complete. Your film is now in the review queue." else "Draft saved. You can finish the upload later."
                     if (upload) {
-                        selectedPosterUri = null; selectedVideoUri = null
+                        selectedPosterUri = null; selectedVideoUri = null; renditionUris.clear(); subtitleUris.clear(); audioUris.clear()
                         posterFileStatus.text = "No cover artwork selected"; videoFileStatus.text = "No video selected"
                     }
                 }
