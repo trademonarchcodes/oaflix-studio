@@ -3,6 +3,9 @@ package com.devlyon.oaflixstudio
 import android.app.Activity
 import android.os.Bundle
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.provider.OpenableColumns
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -29,6 +32,12 @@ class MainActivity : Activity() {
     private lateinit var nav: LinearLayout
     private var currentTab = "Overview"
     private val metricValueViews = mutableMapOf<String, TextView>()
+    private var selectedPosterUri: Uri? = null
+    private var selectedVideoUri: Uri? = null
+    private lateinit var posterFileStatus: TextView
+    private lateinit var videoFileStatus: TextView
+    private val posterPickerCode = 4101
+    private val videoPickerCode = 4102
     // OAFLIX Viewer visual language: cinematic black, oxblood surfaces and signal red.
     private val bg = Color.rgb(16, 8, 8)
     private val panel = Color.rgb(29, 17, 17)
@@ -341,23 +350,22 @@ class MainActivity : Activity() {
                 heading(if (isAdmin) "The catalogue" else "My films", if (isAdmin) "The complete OAFLIX content library" else "Your creator content workspace")
                 if (isAdmin) {
                     loadList("/rest/v1/movies?select=*&order=created_at.desc&limit=30", "The catalogue is waiting for its next title.")
+                    content.addView(button("＋  CREATE A SUBMISSION", { openTab("Submit") }, true))
                 } else {
-                    loadList("/rest/v1/movie_submissions?select=*&order=created_at.desc&limit=30", "Your submissions will appear here.")
+                    loadCreatorSubmissions()
                 }
-                if (isAdmin) content.addView(button("＋  OPEN CONTENT WORKSPACE", { Toast.makeText(this, "The secure full uploader is available in OAFLIX Studio web; native upload is being built.", Toast.LENGTH_LONG).show() }, true))
             }
             "Reviews" -> {
                 heading("Review queue", "Creator submissions awaiting moderation")
-                loadList("/rest/v1/movie_submissions?select=*&order=created_at.desc&limit=30", "The review queue is clear.")
+                loadReviewQueue()
             }
             "Creators" -> {
                 heading("Creator community", "Membership and access overview")
                 loadList("/rest/v1/studio_memberships?select=*&order=created_at.desc&limit=30", "No creator memberships were returned.")
             }
             "Submit" -> {
-                heading("Submit a film", "Send your work to the OAFLIX editorial team")
-                heroPanel("CREATOR SUBMISSIONS", "Your story deserves a screen.", "Prepare your film and submit it through the secure Studio upload workflow. Your submission will be reviewed by the OAFLIX team.", "OPEN SUBMISSION WORKSPACE", "Library")
-                content.addView(text("Your submissions and their review status will appear under My Films.", 12f, muted))
+                heading("Submit a film", "Prepare your title and send it securely for review")
+                showNativeSubmissionForm()
             }
             "Learn" -> {
                 heading("OAFLIX LEARN", "Courses and creative development")
@@ -400,6 +408,294 @@ class MainActivity : Activity() {
         row.addView(words, LinearLayout.LayoutParams(0, -2, 1f))
         row.addView(text("›", 25f, redSoft, true))
         content.addView(row, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(9) })
+    }
+
+
+    private fun showNativeSubmissionForm() {
+        selectedPosterUri = null
+        selectedVideoUri = null
+        val form = column().apply {
+            setPadding(dp(16), dp(16), dp(16), dp(18))
+            background = surface(panel, Color.rgb(75, 37, 40))
+        }
+        fun field(hintText: String, multiline: Boolean = false): EditText = EditText(this).apply {
+            hint = hintText
+            setTextColor(white); setHintTextColor(muted)
+            setPadding(dp(13), dp(12), dp(13), dp(12))
+            setBackground(surface(panelRaised, Color.rgb(78, 43, 46)))
+            if (multiline) { minLines = 3; gravity = Gravity.TOP } else setSingleLine(true)
+        }
+        val titleInput = field("Film / programme title")
+        val producerInput = field("Producer / studio")
+        val directorInput = field("Director (optional)")
+        val runtimeInput = field("Runtime in minutes (optional)")
+        runtimeInput.inputType = 2
+        val synopsisInput = field("Synopsis", true)
+        val genresInput = field("Genres separated by commas")
+        val ratingInput = field("Content rating (e.g. 13+)")
+        form.addView(text("NEW SUBMISSION", 11f, redSoft, true))
+        listOf(titleInput, producerInput, directorInput, runtimeInput, synopsisInput, genresInput, ratingInput).forEach { input ->
+            form.addView(input, LinearLayout.LayoutParams(-1, if (input === synopsisInput) dp(110) else dp(52)).apply { topMargin = dp(9) })
+        }
+        posterFileStatus = text("No cover artwork selected", 11f, muted)
+        videoFileStatus = text("No video selected", 11f, muted)
+        form.addView(button("CHOOSE COVER ARTWORK", { chooseSubmissionFile(posterPickerCode, "image/*") }))
+        form.addView(posterFileStatus)
+        form.addView(button("CHOOSE VIDEO FILE", { chooseSubmissionFile(videoPickerCode, "video/*") }))
+        form.addView(videoFileStatus)
+        form.addView(text("Artwork: max 10 MB. Video: max 50 MB per file on the current Free-plan setup. Large full-length films are not supported on this limit.", 10f, muted))
+        val status = text("", 12f, red)
+        form.addView(status)
+        form.addView(button("SAVE METADATA DRAFT", {
+            saveNativeSubmission(titleInput, producerInput, directorInput, runtimeInput, synopsisInput, genresInput, ratingInput, status, false)
+        }))
+        form.addView(button("UPLOAD & SUBMIT FOR REVIEW", {
+            saveNativeSubmission(titleInput, producerInput, directorInput, runtimeInput, synopsisInput, genresInput, ratingInput, status, true)
+        }, true))
+        content.addView(form)
+    }
+
+    private fun chooseSubmissionFile(requestCode: Int, mime: String) {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = mime
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+        }
+        startActivityForResult(intent, requestCode)
+    }
+
+    @Deprecated("Deprecated by Android, retained for compatibility with the current minimal Activity project")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (resultCode != RESULT_OK) return
+        val uri = data?.data ?: return
+        try { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) {}
+        if (requestCode == posterPickerCode) {
+            selectedPosterUri = uri
+            if (::posterFileStatus.isInitialized) posterFileStatus.text = displayFile(uri)
+        } else if (requestCode == videoPickerCode) {
+            selectedVideoUri = uri
+            if (::videoFileStatus.isInitialized) videoFileStatus.text = displayFile(uri)
+        }
+    }
+
+    private fun displayFile(uri: Uri): String {
+        var name = "Selected file"
+        var size = 0L
+        contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+            val nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+            val sizeIndex = cursor.getColumnIndex(OpenableColumns.SIZE)
+            if (cursor.moveToFirst()) {
+                if (nameIndex >= 0) name = cursor.getString(nameIndex) ?: name
+                if (sizeIndex >= 0 && !cursor.isNull(sizeIndex)) size = cursor.getLong(sizeIndex)
+            }
+        }
+        val mb = if (size > 0) " • %.1f MB".format(size / 1048576.0) else ""
+        return name + mb
+    }
+
+    private fun fileSize(uri: Uri): Long {
+        contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst() && !cursor.isNull(0)) return cursor.getLong(0)
+        }
+        return -1L
+    }
+
+    private fun uploadStudioObject(uri: Uri, objectPath: String): Pair<Int, String> {
+        val mime = contentResolver.getType(uri) ?: "application/octet-stream"
+        val encodedPath = objectPath.split("/").joinToString("/") {
+            java.net.URLEncoder.encode(it, "UTF-8").replace("+", "%20")
+        }
+        val c = (URL("$base/storage/v1/object/oaflix-media/$encodedPath").openConnection() as HttpURLConnection)
+        c.requestMethod = "POST"
+        c.connectTimeout = 20000; c.readTimeout = 120000
+        c.doOutput = true
+        c.setRequestProperty("apikey", key)
+        c.setRequestProperty("Authorization", "Bearer $token")
+        c.setRequestProperty("Content-Type", mime)
+        c.setRequestProperty("x-upsert", "false")
+        c.setRequestProperty("cache-control", "3600")
+        val length = fileSize(uri)
+        if (length > 0) c.setFixedLengthStreamingMode(length)
+        contentResolver.openInputStream(uri).use { input ->
+            if (input == null) throw Exception("The selected file could not be opened.")
+            c.outputStream.use { output -> input.copyTo(output, 64 * 1024) }
+        }
+        val code = c.responseCode
+        val stream = if (code in 200..299) c.inputStream else c.errorStream
+        val response = stream?.bufferedReader()?.use { it.readText() } ?: ""
+        c.disconnect()
+        return code to response
+    }
+
+    private fun saveNativeSubmission(
+        titleInput: EditText, producerInput: EditText, directorInput: EditText,
+        runtimeInput: EditText, synopsisInput: EditText, genresInput: EditText,
+        ratingInput: EditText, status: TextView, upload: Boolean
+    ) {
+        val titleValue = titleInput.text.toString().trim()
+        val producerValue = producerInput.text.toString().trim()
+        if (titleValue.isBlank() || producerValue.isBlank()) {
+            status.text = "Film title and producer are required."; return
+        }
+        val poster = selectedPosterUri
+        val video = selectedVideoUri
+        if (upload && (poster == null || video == null)) {
+            status.text = "Choose both cover artwork and a video before submitting."; return
+        }
+        if (upload) {
+            val posterSize = fileSize(poster!!)
+            val videoSize = fileSize(video!!)
+            if (posterSize > 10L * 1024 * 1024) { status.text = "Cover artwork must be 10 MB or smaller."; return }
+            if (videoSize > 50L * 1024 * 1024) { status.text = "Video must be 50 MB or smaller on the current plan."; return }
+            val posterType = contentResolver.getType(poster) ?: ""
+            val videoType = contentResolver.getType(video) ?: ""
+            if (posterType !in listOf("image/jpeg", "image/png", "image/webp")) { status.text = "Cover must be JPG, PNG or WebP."; return }
+            if (videoType !in listOf("video/mp4", "video/webm", "video/quicktime")) { status.text = "Video must be MP4, WebM or MOV."; return }
+        }
+        status.setTextColor(muted)
+        status.text = if (upload) "Preparing your submission…" else "Saving draft…"
+        thread {
+            try {
+                val payload = JSONObject()
+                    .put("publisher_id", userId)
+                    .put("title", titleValue)
+                    .put("producer", producerValue)
+                    .put("synopsis", synopsisInput.text.toString().trim())
+                    .put("director", directorInput.text.toString().trim().ifBlank { JSONObject.NULL })
+                    .put("runtime_minutes", runtimeInput.text.toString().trim().toIntOrNull() ?: JSONObject.NULL)
+                    .put("genres", JSONArray(genresInput.text.toString().split(",").map { it.trim() }.filter { it.isNotBlank() }))
+                    .put("content_rating", ratingInput.text.toString().trim().ifBlank { JSONObject.NULL })
+                    .put("status", "draft")
+                val (createCode, createRaw) = request("/rest/v1/movie_submissions?select=id", "POST", payload)
+                if (createCode !in 200..299) throw Exception("Could not save submission: " + createRaw.take(220))
+                val submissionId = JSONArray(createRaw).getJSONObject(0).getString("id")
+                if (upload) {
+                    val basePath = "$userId/studio/$submissionId"
+                    runOnUiThread { status.text = "Uploading cover artwork…" }
+                    val posterName = "poster." + (contentResolver.getType(poster!!) ?: "image/jpeg").substringAfter("/").replace("jpeg", "jpg")
+                    val (posterCode, posterRaw) = uploadStudioObject(poster, "$basePath/$posterName")
+                    if (posterCode !in 200..299) throw Exception("Cover upload failed: " + posterRaw.take(180))
+                    runOnUiThread { status.text = "Uploading video… keep the app open." }
+                    val videoName = "video." + (contentResolver.getType(video!!) ?: "video/mp4").substringAfter("/").replace("quicktime", "mov")
+                    val (videoCode, videoRaw) = uploadStudioObject(video, "$basePath/$videoName")
+                    if (videoCode !in 200..299) throw Exception("Video upload failed: " + videoRaw.take(180))
+                    val update = JSONObject().put("poster_path", "$basePath/$posterName")
+                        .put("video_path", "$basePath/$videoName").put("status", "pending")
+                    val (updateCode, updateRaw) = request("/rest/v1/movie_submissions?id=eq.$submissionId", "PATCH", update)
+                    if (updateCode !in 200..299) throw Exception("Files uploaded but submission could not enter review: " + updateRaw.take(180))
+                }
+                runOnUiThread {
+                    status.setTextColor(Color.rgb(110, 220, 150))
+                    status.text = if (upload) "Upload complete. Your film is now in the review queue." else "Draft saved. You can finish the upload later."
+                    if (upload) {
+                        selectedPosterUri = null; selectedVideoUri = null
+                        posterFileStatus.text = "No cover artwork selected"; videoFileStatus.text = "No video selected"
+                    }
+                }
+            } catch (e: Exception) {
+                runOnUiThread { status.setTextColor(red); status.text = e.message ?: "Submission failed." }
+            }
+        }
+    }
+
+    private fun loadCreatorSubmissions() {
+        val loading = text("Loading your submissions…", 13f, muted)
+        content.addView(loading)
+        thread {
+            try {
+                val (code, raw) = request("/rest/v1/movie_submissions?select=id,title,producer,status,created_at&publisher_id=eq.$userId&order=created_at.desc&limit=50")
+                val rows = JSONArray(raw)
+                runOnUiThread {
+                    content.removeView(loading)
+                    if (code !in 200..299) { content.addView(text("Unable to load your submissions.", 13f, red)); return@runOnUiThread }
+                    if (rows.length() == 0) content.addView(text("Your film submissions will appear here once you save a draft.", 13f, muted))
+                    for (i in 0 until rows.length()) {
+                        val item = rows.getJSONObject(i)
+                        val tile = column().apply { setPadding(dp(15), dp(13), dp(15), dp(13)); background = surface(panel) }
+                        tile.addView(text(item.optString("title", "Untitled"), 15f, white, true))
+                        tile.addView(text(item.optString("producer", ""), 11f, muted))
+                        tile.addView(text(item.optString("status", "draft").uppercase(), 10f, redSoft, true))
+                        content.addView(tile, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(9) })
+                    }
+                }
+            } catch (_: Exception) { runOnUiThread { content.removeView(loading); content.addView(text("Connection error loading your submissions.", 13f, red)) } }
+        }
+    }
+
+    private fun loadReviewQueue() {
+        val loading = text("Loading secure review queue…", 13f, muted)
+        content.addView(loading)
+        thread {
+            try {
+                var filter = ""
+                if (role == "moderator") {
+                    val (assignmentCode, assignmentRaw) = request("/rest/v1/studio_submission_assignments?select=submission_id&moderator_id=eq.$userId")
+                    if (assignmentCode !in 200..299) throw Exception("Could not load moderator assignments.")
+                    val assigned = JSONArray(assignmentRaw)
+                    val ids = (0 until assigned.length()).map { assigned.getJSONObject(it).optString("submission_id") }.filter { it.isNotBlank() }
+                    if (ids.isEmpty()) {
+                        runOnUiThread { content.removeView(loading); content.addView(text("No submissions are assigned to your review queue.", 13f, muted)) }
+                        return@thread
+                    }
+                    filter = "&id=in.(" + ids.joinToString(",") + ")"
+                }
+                val (code, raw) = request("/rest/v1/movie_submissions?select=id,title,producer,status,created_at,poster_path,video_path&order=created_at.desc&limit=50$filter")
+                val rows = JSONArray(raw)
+                runOnUiThread {
+                    content.removeView(loading)
+                    if (code !in 200..299) { content.addView(text("Unable to load review queue.", 13f, red)); return@runOnUiThread }
+                    if (rows.length() == 0) content.addView(text("The review queue is clear.", 13f, muted))
+                    for (i in 0 until rows.length()) {
+                        val item = rows.getJSONObject(i)
+                        val id = item.optString("id")
+                        val mediaReady = !item.isNull("poster_path") && !item.isNull("video_path")
+                        val tile = column().apply { setPadding(dp(15), dp(13), dp(15), dp(13)); background = surface(panel) }
+                        tile.addView(text(item.optString("title", "Untitled"), 15f, white, true))
+                        tile.addView(text(item.optString("producer", ""), 11f, muted))
+                        tile.addView(text(item.optString("status", "pending").uppercase(), 10f, redSoft, true))
+                        if (role == "super_admin" && mediaReady && item.optString("status") in listOf("pending", "rejected")) {
+                            tile.addView(button("APPROVE & PUBLISH", { reviewNativeSubmission(id, "approved") }, true))
+                            tile.addView(button("REJECT", { reviewNativeSubmission(id, "rejected") }))
+                        } else if (role == "super_admin" && !mediaReady) {
+                            tile.addView(text("Waiting for both video and cover artwork.", 10f, muted))
+                        }
+                        content.addView(tile, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(9) })
+                    }
+                }
+            } catch (e: Exception) { runOnUiThread { content.removeView(loading); content.addView(text(e.message ?: "Review queue unavailable.", 13f, red)) } }
+        }
+    }
+
+    private fun reviewNativeSubmission(id: String, decision: String) {
+        val notesInput = EditText(this).apply {
+            hint = if (decision == "rejected") "Reason for rejection (required)" else "Admin notes (optional)"
+            setTextColor(white); setHintTextColor(muted); setPadding(dp(12), dp(10), dp(12), dp(10))
+        }
+        android.app.AlertDialog.Builder(this)
+            .setTitle(if (decision == "approved") "Approve this submission?" else "Reject this submission?")
+            .setView(notesInput)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Confirm") { _, _ ->
+                val notes = notesInput.text.toString().trim()
+                if (decision == "rejected" && notes.isBlank()) {
+                    Toast.makeText(this, "A rejection reason is required.", Toast.LENGTH_LONG).show()
+                    return@setPositiveButton
+                }
+                thread {
+                    try {
+                        val payload = JSONObject().put("p_submission_id", id)
+                            .put("p_decision", decision)
+                            .put("p_release_at", if (decision == "approved") java.time.Instant.now().toString() else JSONObject.NULL)
+                            .put("p_admin_notes", notes.ifBlank { JSONObject.NULL })
+                        val (code, raw) = request("/rest/v1/rpc/admin_review_movie_submission", "POST", payload)
+                        runOnUiThread {
+                            if (code in 200..299) { Toast.makeText(this, "Review decision saved.", Toast.LENGTH_SHORT).show(); openTab("Reviews") }
+                            else Toast.makeText(this, "Review failed: " + raw.take(180), Toast.LENGTH_LONG).show()
+                        }
+                    } catch (e: Exception) { runOnUiThread { Toast.makeText(this, e.message ?: "Review failed.", Toast.LENGTH_LONG).show() } }
+                }
+            }.show()
     }
 
     private fun showCreateCourse() {
