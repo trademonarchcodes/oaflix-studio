@@ -705,12 +705,15 @@ class MainActivity : Activity() {
                     val posterName = "poster." + (contentResolver.getType(poster!!) ?: "image/jpeg").substringAfter("/").replace("jpeg", "jpg")
                     val (posterCode, posterRaw) = uploadStudioObject(poster, "$basePath/$posterName")
                     if (posterCode !in 200..299) throw Exception("Cover upload failed: " + posterRaw.take(180))
-                    runOnUiThread { status.text = "Uploading video… keep the app open." }
-                    val videoName = "video." + (contentResolver.getType(video!!) ?: "video/mp4").substringAfter("/").replace("quicktime", "mov")
-                    val (videoCode, videoRaw) = uploadStudioObject(video, "$basePath/$videoName")
-                    if (videoCode !in 200..299) throw Exception("Video upload failed: " + videoRaw.take(180))
+                    var videoName: String? = null
+                    if (video != null) {
+                        runOnUiThread { status.text = "Uploading video… keep the app open." }
+                        videoName = "video." + (contentResolver.getType(video) ?: "video/mp4").substringAfter("/").replace("quicktime", "mov")
+                        val (videoCode, videoRaw) = uploadStudioObject(video, "$basePath/$videoName")
+                        if (videoCode !in 200..299) throw Exception("Video upload failed: " + videoRaw.take(180))
+                    }
                     val renditionJson = JSONArray()
-                    renditionJson.put(JSONObject().put("label", "Original").put("height", JSONObject.NULL).put("path", "$basePath/$videoName").put("default", true))
+                    if (videoName != null) renditionJson.put(JSONObject().put("label", "Original").put("height", JSONObject.NULL).put("path", "$basePath/$videoName").put("default", true))
                     renditionUris.forEach { (quality, uri) ->
                         val height = quality.removeSuffix("p").toInt()
                         val mime = contentResolver.getType(uri) ?: "video/mp4"
