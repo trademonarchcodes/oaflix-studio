@@ -614,8 +614,13 @@ class MainActivity : Activity() {
         val parentTitles = mutableListOf<Pair<String,String>>()
         var requestedReleaseAt: String? = null
         val releaseDateStatus = text("No preferred release date selected", 11f, muted)
-        form.addView(text("NEW SUBMISSION", 11f, redSoft, true))
-        form.addView(text("CONTENT TYPE", 9f, redSoft, true).apply { setPadding(0, dp(12), 0, dp(4)) })
+        form.addView(text("NEW SUBMISSION", 10f, redSoft, true).apply { letterSpacing = .18f })
+        form.addView(text("Tell us about your title.", 21f, white, true).apply { setPadding(0, dp(5), 0, dp(4)) })
+        form.addView(text("Save a draft as you work, or upload your assets and send the complete package for review.", 11f, muted).apply {
+            setLineSpacing(dp(2).toFloat(), 1f); setPadding(0, 0, 0, dp(13))
+        })
+        form.addView(text("01  /  CONTENT STRUCTURE", 9f, redSoft, true).apply { setPadding(0, dp(8), 0, dp(5)) })
+        form.addView(text("CONTENT TYPE", 9f, muted, true).apply { setPadding(0, dp(7), 0, dp(4)) })
         form.addView(contentType, LinearLayout.LayoutParams(-1, dp(52)))
         form.addView(parentTitle, LinearLayout.LayoutParams(-1, dp(52)))
         form.addView(parentLoadStatus)
@@ -697,13 +702,17 @@ class MainActivity : Activity() {
         }
         form.addView(button("REFRESH PARENT TITLES & INTROS", { loadParentTitles() }, false))
         loadParentTitles()
+        form.addView(text("02  /  TITLE DETAILS", 9f, redSoft, true).apply { setPadding(0, dp(16), 0, dp(2)) })
+        form.addView(text("Add the information viewers will see on OAFLIX.", 11f, muted).apply { setPadding(0, 0, 0, dp(4)) })
         listOf(titleInput, producerInput, directorInput, runtimeInput, introStartInput, introEndInput, synopsisInput, genresInput, ratingInput).forEach { input ->
             form.addView(input, LinearLayout.LayoutParams(-1, if (input === synopsisInput) dp(110) else dp(52)).apply { topMargin = dp(9) })
         }
         syncTypeFields()
         posterFileStatus = text("No cover artwork selected", 11f, muted)
         videoFileStatus = text("No video selected", 11f, muted)
-        form.addView(text("PREFERRED RELEASE DATE", 9f, redSoft, true).apply { setPadding(0, dp(14), 0, dp(3)) })
+        form.addView(text("03  /  RELEASE & MEDIA", 9f, redSoft, true).apply { setPadding(0, dp(16), 0, dp(7)) })
+        form.addView(text("Choose a preferred release date, then add cover artwork and your video file.", 11f, muted).apply { setPadding(0, 0, 0, dp(5)) })
+        form.addView(text("PREFERRED RELEASE DATE", 9f, muted, true).apply { setPadding(0, dp(10), 0, dp(3)) })
         form.addView(button("CHOOSE PREFERRED RELEASE DATE", {
             val today = Calendar.getInstance()
             DatePickerDialog(this, { _, year, month, day ->
