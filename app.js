@@ -418,6 +418,48 @@ async function reviewSubmission(id, decision) {
   await loadReviews();
 }
 
+async function loadGenres() {
+  if (studio.role !== "super_admin") {
+    setPageHtml("genres", panelEmpty("Super Admin access required", "Only a Studio Super Admin can manage genres."));
+    return;
+  }
+  setPageHtml("genres", '<div class="section-heading"><div><h2>Viewer genres</h2><p>Shared genre options for all publishers and the OAFLIX catalogue.</p></div></div><form class="panel studio-form compact-form" id="genreForm"><div class="form-grid"><label>New genre<input name="name" required maxlength="50" placeholder="e.g. African Cinema"></label><label>Sort order<input name="sort_order" type="number" min="0" value="0"></label></div><div class="form-actions"><button class="button button-primary" type="submit">Create genre</button></div></form><div id="genreRows">Loading genres…</div>');
+  async function refresh() {
+    const {data,error}=await supabase.from("content_genres").select("id,name,is_active,sort_order").order("sort_order").order("name");
+    if(error)throw error;
+    const rows=(data||[]).map(g=>'<tr><td><strong>'+escapeHtml(g.name)+'</strong></td><td>'+(g.is_active?'Active':'Hidden')+'</td><td><button class="mini-action" data-edit-genre="'+g.id+'">Rename</button><button class="mini-action" data-toggle-genre="'+g.id+'" data-active="'+g.is_active+'">'+(g.is_active?'Hide':'Activate')+'</button><button class="mini-action danger" data-delete-genre="'+g.id+'">Delete</button></td></tr>');
+    document.querySelector("#genreRows").innerHTML=table(["GENRE","STATUS","ACTION"],rows,"No genres yet.");
+  }
+  await refresh();
+  document.querySelector("#genreForm").addEventListener("submit",async event=>{
+    event.preventDefault();
+    const values=Object.fromEntries(new FormData(event.currentTarget).entries());
+    const {error}=await supabase.from("content_genres").insert({name:values.name.trim(),sort_order:Number(values.sort_order)||0});
+    if(error){showError(error);return;}
+    event.currentTarget.reset();await refresh();
+  });
+  document.querySelector("#genreRows").addEventListener("click",async event=>{
+    const edit=event.target.closest("[data-edit-genre]");
+    const toggle=event.target.closest("[data-toggle-genre]");
+    const del=event.target.closest("[data-delete-genre]");
+    if(edit){
+      const {data,error}=await supabase.from("content_genres").select("name").eq("id",edit.dataset.editGenre).single();
+      if(error){showError(error);return;}
+      const name=prompt("Rename genre:",data.name);if(name===null)return;
+      const {error:updateError}=await supabase.from("content_genres").update({name:name.trim(),updated_at:new Date().toISOString()}).eq("id",edit.dataset.editGenre);
+      if(updateError)showError(updateError);else await refresh();
+    }
+    if(toggle){
+      const {error}=await supabase.from("content_genres").update({is_active:toggle.dataset.active!=="true",updated_at:new Date().toISOString()}).eq("id",toggle.dataset.toggleGenre);
+      if(error)showError(error);else await refresh();
+    }
+    if(del&&confirm("Delete this genre permanently? Existing titles keep their saved labels.")){
+      const {error}=await supabase.from("content_genres").delete().eq("id",del.dataset.deleteGenre);
+      if(error)showError(error);else await refresh();
+    }
+  });
+}
+
 async function loadPublishing() {
   setPageHtml("publishing", '<div class="section-heading"><div><h2>Approved catalogue titles</h2><p>Publish or unpublish approved titles in OAFLIX Viewer.</p></div></div><div id="publishingRows">Loading…</div>');
   const { data, error } = await supabase.from("movies")
