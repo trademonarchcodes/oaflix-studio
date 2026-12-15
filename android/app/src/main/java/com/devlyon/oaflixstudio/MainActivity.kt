@@ -459,7 +459,10 @@ class MainActivity : Activity() {
                 requestedReleaseAt = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssXXX", Locale.US).format(chosen.time)
                 releaseDateStatus.text = "Requested: " + SimpleDateFormat("EEEE, d MMMM yyyy", Locale.getDefault()).format(chosen.time) + " (12:00 local time)"
             }, today.get(Calendar.YEAR), today.get(Calendar.MONTH), today.get(Calendar.DAY_OF_MONTH)).apply {
-                datePicker.minDate = System.currentTimeMillis()
+                datePicker.minDate = Calendar.getInstance().apply {
+                    add(Calendar.DAY_OF_YEAR, 1)
+                    set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+                }.timeInMillis
             }.show()
         }))
         form.addView(releaseDateStatus)
