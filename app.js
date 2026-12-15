@@ -199,12 +199,14 @@ function safeFileExtension(file, fallback) {
 }
 
 async function loadUpload() {
-  const [{ data: seriesParents }, { data: movieParents }] = await Promise.all([
+  const [{ data: seriesParents }, { data: movieParents }, { data: genreRows }] = await Promise.all([
     supabase.from("movies").select("id,title").eq("is_published", true).eq("content_type", "series").order("title"),
-    supabase.from("movies").select("id,title").eq("is_published", true).eq("content_type", "movie").order("title")
+    supabase.from("movies").select("id,title").eq("is_published", true).eq("content_type", "movie").order("title"),
+    supabase.from("content_genres").select("name").eq("is_active", true).order("sort_order").order("name")
   ]);
   const seriesOptions = (seriesParents || []).map(x => `<option value="${x.id}">${escapeHtml(x.title)}</option>`).join("");
   const movieOptions = (movieParents || []).map(x => `<option value="${x.id}">${escapeHtml(x.title)}</option>`).join("");
+  const genreOptions = (genreRows || []).map(x => `<option value="${escapeHtml(x.name)}">${escapeHtml(x.name)}</option>`).join("");
   setPageHtml("upload", notice("Private media uploads", "Uploads use the existing private OAFLIX Storage bucket. The free plan supports files up to 50 MB each; keep an eye on your shared storage and bandwidth allowance.") + `
     <form class="panel studio-form" id="submissionForm">
       <div class="form-grid">
@@ -233,7 +235,7 @@ async function loadUpload() {
         <label>Director<input name="director" maxlength="120" placeholder="Director (optional)"></label>
         <label>Runtime (minutes)<input name="runtime_minutes" type="number" min="1" max="1000" placeholder="e.g. 95"></label>
         <label class="wide">Synopsis<textarea name="synopsis" rows="4" maxlength="5000" placeholder="Tell viewers what this story is about…"></textarea></label>
-        <label>Genres<input name="genres" placeholder="Drama, Comedy, Action"></label>
+        <label>Genres<select name="genres" id="submissionGenres" multiple size="4">${genreOptions}</select><small class="form-hint">Select one or more active genres.</small></label>
         <label>Content rating<input name="content_rating" maxlength="20" placeholder="e.g. 13+"></label>
         <label>Cover artwork<input name="poster" type="file" accept="image/jpeg,image/png,image/webp" required></label>
         <label>Video file (original)<input name="video" type="file" accept="video/mp4,video/webm,video/quicktime"></label>
@@ -290,7 +292,7 @@ async function loadUpload() {
       episode_title: contentType === "episode" ? (values.episode_title || null) : null,
       director: values.director || null,
       runtime_minutes: values.runtime_minutes ? Number(values.runtime_minutes) : null,
-      genres: (values.genres || "").split(",").map(v => v.trim()).filter(Boolean),
+      genres: Array.from(form.elements.genres.selectedOptions).map(option => option.value),
       content_rating: values.content_rating || null,
       status: status === "pending" ? "draft" : status,
       playback_sources: [], subtitle_tracks: [], audio_tracks: [],
