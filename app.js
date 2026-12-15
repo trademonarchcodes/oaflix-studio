@@ -145,23 +145,55 @@ async function loadOverview() {
 
 async function loadLibrary() {
   setPageHtml("library", '<div class="section-heading"><div><h2>OAFLIX catalogue</h2><p>Published and upcoming titles available to your role.</p></div><button class="button button-primary" data-go="upload">＋ New submission</button></div><div id="libraryRows">Loading catalogue…</div>');
-  const { data, error } = await supabase.from("movies")
-    .select("id,title,producer,status,is_published,moderation_status,created_at,views_count,likes_count")
-    .order("created_at", { ascending: false }).limit(100);
-  if (error) { showError(error); document.querySelector("#libraryRows").innerHTML = panelEmpty("Catalogue unavailable", error.message); return; }
-  let activeArchives = new Set();
-  if (studio.role === "super_admin") {
-    const { data: archived, error: archiveError } = await supabase.from("studio_archived_movies").select("movie_id").is("restored_at", null);
-    if (archiveError) throw archiveError;
-    activeArchives = new Set((archived || []).map(item => item.movie_id));
+  let query = supabase.from("movies").select("id,title,producer,status,is_published,moderation_status,created_at,views_count,likes_count,content_type,submission_id").order("created_at", {ascending:false}).limit(150);
+  if (studio.role === "creator") {
+    const {data: ownSubmissions,error: ownError}=await supabase.from("movie_submissions").select("id").eq("publisher_id",studio.userId);
+    if(ownError)throw ownError;
+    const ids=(ownSubmissions||[]).map(x=>x.id);
+    if(!ids.length){document.querySelector("#libraryRows").innerHTML=panelEmpty("No published content yet","Your approved titles will appear here.");return;}
+    query=query.in("submission_id",ids);
   }
-  const rows = (data || []).map(movie => {
-    const action = studio.role !== "super_admin" ? "—" : activeArchives.has(movie.id)
-      ? '<span class="status-pill draft">Archived</span>'
-      : `<button class="mini-action danger" data-archive-movie="${movie.id}">Archive</button>`;
-    return `<tr><td><strong>${escapeHtml(movie.title)}</strong><small>${escapeHtml(movie.producer || "—")}</small></td><td>${escapeHtml(movie.status || "—")}</td><td><span class="status-pill ${movie.is_published ? "approved" : "draft"}">${movie.is_published ? "Published" : "Unpublished"}</span></td><td>${moneylessNumber(movie.views_count)}</td><td>${dateLabel(movie.created_at)}</td><td>${action}</td></tr>`;
+  const {data,error}=await query;
+  if(error){showError(error);document.querySelector("#libraryRows").innerHTML=panelEmpty("Catalogue unavailable",error.message);return;}
+  let activeArchives=new Set();
+  if(studio.role==="super_admin"){
+    const {data:archived,error:archiveError}=await supabase.from("studio_archived_movies").select("movie_id").is("restored_at",null);
+    if(archiveError)throw archiveError;
+    activeArchives=new Set((archived||[]).map(item=>item.movie_id));
+  }
+  const rows=(data||[]).map(movie=>{
+    const canManage=studio.role==="super_admin"||studio.role==="creator";
+    const actions=(canManage?'<button class="mini-action" data-edit-movie="'+movie.id+'">Edit</button><button class="mini-action danger" data-delete-movie="'+movie.id+'">Delete permanently</button>':"")+
+      (studio.role==="super_admin"?(activeArchives.has(movie.id)?'<span class="status-pill draft">Archived</span>':'<button class="mini-action danger" data-archive-movie="'+movie.id+'">Archive</button>'):"");
+    return '<tr><td><strong>'+escapeHtml(movie.title)+'</strong><small>'+escapeHtml(movie.producer||"—")+' · '+escapeHtml((movie.content_type||"movie").replace("_"," "))+'</small></td><td>'+escapeHtml(movie.status||"—")+'</td><td><span class="status-pill '+(movie.is_published?"approved":"draft")+'">'+(movie.is_published?"Published":"Unpublished")+'</span></td><td>'+moneylessNumber(movie.views_count)+'</td><td>'+dateLabel(movie.created_at)+'</td><td>'+actions+'</td></tr>';
   });
-  document.querySelector("#libraryRows").innerHTML = table(["TITLE","TYPE","VISIBILITY","VIEWS","ADDED","ACTION"], rows, "No catalogue titles are available to this account yet.");
+  document.querySelector("#libraryRows").innerHTML=table(["TITLE","TYPE","VISIBILITY","VIEWS","ADDED","ACTION"],rows,"No catalogue titles are available to your account yet.");
+}
+
+async function editMovieContent(id) {
+  const {data:movie,error}=await supabase.from("movies").select("id,title,producer,synopsis,genres").eq("id",id).single();
+  if(error){showError(error);return;}
+  const title=prompt("Title:",movie.title);if(title===null)return;
+  const producer=prompt("Producer:",movie.producer||"");if(producer===null)return;
+  const synopsis=prompt("Synopsis:",movie.synopsis||"");if(synopsis===null)return;
+  const genreText=prompt("Genres (comma-separated):",(movie.genres||[]).join(", "));if(genreText===null)return;
+  const {error:updateError}=await supabase.from("movies").update({
+    title:title.trim(),producer:producer.trim(),synopsis,
+    genres:genreText.split(",").map(x=>x.trim()).filter(Boolean),updated_at:new Date().toISOString()
+  }).eq("id",id);
+  if(updateError){showError(updateError);return;}
+  await loadLibrary();
+}
+
+async function permanentlyDeleteMovie(id) {
+  if(!confirm("Permanently delete this title and all of its episodes or parts? This cannot be undone."))return;
+  const {data:paths,error}=await supabase.rpc("studio_delete_movie_content",{p_movie_id:id});
+  if(error){showError(error);return;}
+  if(Array.isArray(paths)&&paths.length){
+    const {error:storageError}=await supabase.storage.from("oaflix-media").remove(paths);
+    if(storageError)showError(new Error("Catalogue deleted, but some media files could not be removed: "+storageError.message));
+  }
+  await loadLibrary();
 }
 
 async function uploadStudioFile(file, objectPath, onProgress) {
@@ -384,7 +416,7 @@ async function loadUpload() {
 
 async function loadReviews() {
   setPageHtml("reviews", '<div class="section-heading"><div><h2>Review queue</h2><p>Pending submissions and their current status.</p></div><span class="muted-label">SECURE REVIEW</span></div><div id="reviewRows">Loading submissions…</div>');
-  let query = supabase.from("movie_submissions").select("id,title,producer,synopsis,genres,status,created_at,publisher_id,poster_path,video_path").order("created_at", { ascending: false }).limit(100);
+  let query = supabase.from("movie_submissions").select("id,title,producer,synopsis,genres,status,created_at,publisher_id,poster_path,video_path,content_type").order("created_at", { ascending: false }).limit(100);
   if (studio.role === "creator") query = query.eq("publisher_id", studio.userId);
   if (studio.role === "moderator") {
     const { data: assignments, error: assignmentError } = await supabase.from("studio_submission_assignments").select("submission_id").eq("moderator_id", studio.userId);
@@ -399,7 +431,7 @@ async function loadReviews() {
   const { data, error } = await query;
   if (error) { showError(error); document.querySelector("#reviewRows").innerHTML = panelEmpty("Review queue unavailable", error.message); return; }
   const rows = (data || []).map(item => {
-    const mediaReady = Boolean(item.poster_path && item.video_path);
+    const mediaReady = Boolean(item.poster_path && (item.content_type === "series" || item.video_path));
     const actions = studio.role === "super_admin" && ["pending", "rejected"].includes(item.status)
       ? `${mediaReady ? `<button class="mini-action" data-review="approved" data-id="${item.id}">Approve & publish</button>` : '<span class="form-hint">Video + cover required</span>'}<button class="mini-action danger" data-review="rejected" data-id="${item.id}">Reject</button>`
       : "";
@@ -839,6 +871,10 @@ pageContent.addEventListener("click", event => {
   if (memberRole) return changeMembership(memberRole.dataset.user, memberRole.dataset.memberRole);
   const memberStatus = event.target.closest("[data-member-status]");
   if (memberStatus) return changeMembershipStatus(memberStatus.dataset.user, memberStatus.dataset.memberStatus);
+  const editMovie = event.target.closest("[data-edit-movie]");
+  if (editMovie) return editMovieContent(editMovie.dataset.editMovie);
+  const deleteMovie = event.target.closest("[data-delete-movie]");
+  if (deleteMovie) return permanentlyDeleteMovie(deleteMovie.dataset.deleteMovie);
   const archive = event.target.closest("[data-archive-movie]");
   if (archive) return archiveMovie(archive.dataset.archiveMovie);
   const restore = event.target.closest("[data-restore-movie]");
