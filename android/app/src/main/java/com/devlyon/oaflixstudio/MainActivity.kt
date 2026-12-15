@@ -1608,7 +1608,10 @@ class MainActivity : Activity() {
                 }
                 if (bestUrl.isBlank()) throw Exception("No installable Studio APK release was found.")
                 latestStudioApkUrl = bestUrl; latestStudioTag = bestTag
-                runOnUiThread { showStudioUpdateDialog(bestBuild) }
+                runOnUiThread {
+                    updateStatusText?.text = if (bestBuild > BuildConfig.VERSION_CODE) "Update available: $bestTag" else "You are using the latest published Studio build."
+                    showStudioUpdateDialog(bestBuild)
+                }
             } catch (e: Exception) {
                 runOnUiThread { AlertDialog.Builder(this).setTitle("Update check failed")
                     .setMessage(e.message ?: "Could not check for Studio updates.")
