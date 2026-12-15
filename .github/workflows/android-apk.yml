@@ -123,6 +123,7 @@ jobs:
 
       - name: Publish latest Studio update manifest
         env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           STUDIO_BUILD: ${{ github.run_number }}
           STUDIO_VERSION: ${{ github.event.inputs.version_name || format('1.0.{0}', github.run_number) }}
         run: |
