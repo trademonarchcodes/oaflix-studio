@@ -603,6 +603,14 @@ class MainActivity : Activity() {
                         val key = if (publishedMovieId.isNotBlank() && publishedMovieId != "null") "series:" + publishedMovieId else "submission:" + submissionId
                         found[key] = row.optString("title", "Untitled series")
                     }
+                    val (publishedSeriesCode, publishedSeriesRaw) = request("/rest/v1/movies?select=id,title&content_type=eq.series&is_published=eq.true&order=title.asc&limit=500")
+                    if (publishedSeriesCode !in 200..299) throw Exception("Published series lookup failed ($publishedSeriesCode): " + publishedSeriesRaw.take(140))
+                    val publishedSeriesRows = JSONArray(publishedSeriesRaw)
+                    for (i in 0 until publishedSeriesRows.length()) {
+                        val row = publishedSeriesRows.getJSONObject(i)
+                        val id = row.optString("id")
+                        if (id.isNotBlank()) found["series:" + id] = row.optString("title", "Untitled series")
+                    }
                     val (movieCode, movieRaw) = request("/rest/v1/movies?select=id,title&content_type=eq.movie&is_published=eq.true&order=title.asc&limit=500")
                     if (movieCode !in 200..299) throw Exception("Movie lookup failed ($movieCode): " + movieRaw.take(140))
                     val movieRows = JSONArray(movieRaw)
