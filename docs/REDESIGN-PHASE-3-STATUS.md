@@ -29,8 +29,9 @@ The redesign is being implemented incrementally on `main`. The current work is s
 - Complete Super Admin command-centre visual composition and analytics cards.
 - Complete Creator dashboard and content workspace styling.
 - Refine Moderator assigned-review list/detail styling (queue cards and empty states now have role-aware visual hierarchy).
+- Improve creator submission form hierarchy with clearer numbered stages for content structure, title details, and release/media selection, without changing submission behavior.
 - Restyle submission forms, media selectors, progress/error states, content library rows, Creator management, genre management, Learning, Notifications and update screens.
-- Continue polishing reusable section headers, dashboard action tiles, generic list cards, and secure-data loading/error/empty states.
+- Polish reusable section headers, dashboard action tiles, generic list cards, and secure-data loading/error/empty states with consistent cards, clearer hierarchy, and dedicated empty/error treatments.
 - Refine tablet content grids and wide-screen spacing.
 - Review role-specific reachability of secondary modules without removing existing functionality.
 
