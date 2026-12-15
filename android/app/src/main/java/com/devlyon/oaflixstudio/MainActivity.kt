@@ -234,7 +234,11 @@ class MainActivity : Activity() {
         }
     }
     private fun card(title: String, value: String, note: String) {
-        val c = column().apply { setPadding(dp(16), dp(14), dp(16), dp(14)); setBackgroundColor(panel) }
+        val c = column().apply {
+            setPadding(dp(17), dp(15), dp(17), dp(15))
+            background = surface(panel, Color.rgb(73, 42, 47))
+            elevation = dp(2).toFloat()
+        }
         c.addView(text(title.uppercase(), 10f, muted, true))
         c.addView(text(value, 27f, white, true).apply { setPadding(0, dp(7), 0, 0) })
         c.addView(text(note, 11f, muted))
@@ -1463,9 +1467,10 @@ class MainActivity : Activity() {
     }
 
     private fun heading(title: String, subtitle: String) {
-        content.addView(text("OAFLIX  /  STUDIO", 9f, redSoft, true).apply { letterSpacing = .16f })
-        content.addView(text(title, 29f, white, true).apply { setPadding(0, dp(7), 0, dp(4)) })
-        content.addView(text(subtitle, 12f, muted).apply { setPadding(0, 0, 0, dp(18)) })
+        content.addView(text("OAFLIX  /  STUDIO", 9f, redSoft, true).apply { letterSpacing = .2f })
+        content.addView(text(title, 31f, white, true).apply { setPadding(0, dp(8), 0, dp(5)) })
+        content.addView(text(subtitle, 12f, muted).apply { setPadding(0, 0, 0, dp(20)) })
+        content.addView(View(this).apply { background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(red, Color.TRANSPARENT)) }, LinearLayout.LayoutParams(dp(76), dp(3)).apply { bottomMargin = dp(16) })
     }
     private fun openTab(tab: String) { currentTab = tab; renderTab(tab); buildNav() }
     private fun loadOverview() {
