@@ -556,6 +556,9 @@ class MainActivity : Activity() {
         }
         val parentTitle = Spinner(this)
         val parentLoadStatus = text("Loading available parent titles…", 10f, muted)
+        val introAsset = Spinner(this)
+        val introAssets = mutableListOf<Pair<String,String>>()
+        val introAssetStatus = text("Loading intro library…", 10f, muted)
         val seasonInput = field("Season number").apply { inputType = 2 }
         val episodeInput = field("Episode number").apply { inputType = 2 }
         val partInput = field("Part number").apply { inputType = 2 }
@@ -568,6 +571,9 @@ class MainActivity : Activity() {
         form.addView(contentType, LinearLayout.LayoutParams(-1, dp(52)))
         form.addView(parentTitle, LinearLayout.LayoutParams(-1, dp(52)))
         form.addView(parentLoadStatus)
+        form.addView(text("OPTIONAL PRE-ROLL INTRO / RECAP", 9f, redSoft, true).apply { setPadding(0, dp(10), 0, dp(4)) })
+        form.addView(introAsset, LinearLayout.LayoutParams(-1, dp(52)))
+        form.addView(introAssetStatus)
         listOf(seasonInput, episodeInput, partInput, episodeTitleInput).forEach { form.addView(it, LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(7) }) }
         fun syncTypeFields() {
             val type = listOf("movie", "series", "episode", "documentary", "short_film", "movie_part").getOrNull(contentType.selectedItemPosition) ?: "movie"
@@ -586,13 +592,16 @@ class MainActivity : Activity() {
             thread {
                 try {
                     val found = linkedMapOf<String, String>()
-                    val (seriesCode, seriesRaw) = request("/rest/v1/movies?select=id,title&content_type=eq.series&order=title.asc&limit=500")
-                    if (seriesCode !in 200..299) throw Exception("Series lookup failed ($seriesCode): " + seriesRaw.take(140))
+                    val (seriesCode, seriesRaw) = request("/rest/v1/movie_submissions?select=id,title,movie_id,status&content_type=eq.series&status=in.(draft,pending,approved)&order=title.asc&limit=500")
+                    if (seriesCode !in 200..299) throw Exception("Series submissions lookup failed ($seriesCode): " + seriesRaw.take(140))
                     val seriesRows = JSONArray(seriesRaw)
                     for (i in 0 until seriesRows.length()) {
                         val row = seriesRows.getJSONObject(i)
-                        val id = row.optString("id")
-                        if (id.isNotBlank()) found[id] = row.optString("title", "Untitled series")
+                        val submissionId = row.optString("id")
+                        if (submissionId.isBlank()) continue
+                        val publishedMovieId = row.optString("movie_id")
+                        val key = if (publishedMovieId.isNotBlank() && publishedMovieId != "null") "movie:" + publishedMovieId else "submission:" + submissionId
+                        found[key] = row.optString("title", "Untitled series")
                     }
                     val (movieCode, movieRaw) = request("/rest/v1/movies?select=id,title&content_type=eq.movie&is_published=eq.true&order=title.asc&limit=500")
                     if (movieCode !in 200..299) throw Exception("Movie lookup failed ($movieCode): " + movieRaw.take(140))
@@ -600,21 +609,37 @@ class MainActivity : Activity() {
                     for (i in 0 until movieRows.length()) {
                         val row = movieRows.getJSONObject(i)
                         val id = row.optString("id")
-                        if (id.isNotBlank()) found[id] = row.optString("title", "Untitled movie")
+                        if (id.isNotBlank()) found["movie:" + id] = row.optString("title", "Untitled movie")
+                    }
+                    val (introCode, introRaw) = request("/rest/v1/video_intros?select=id,title,intro_kind&is_active=eq.true&order=title.asc&limit=200")
+                    if (introCode !in 200..299) throw Exception("Intro library lookup failed ($introCode): " + introRaw.take(140))
+                    val introRows = JSONArray(introRaw)
+                    val introFound = mutableListOf<Pair<String,String>>()
+                    for (i in 0 until introRows.length()) {
+                        val row = introRows.getJSONObject(i)
+                        val id = row.optString("id")
+                        if (id.isNotBlank()) introFound.add(id to (row.optString("title") + " · " + row.optString("intro_kind")))
                     }
                     runOnUiThread {
                         parentTitles.clear()
                         parentTitles.addAll(found.entries.sortedBy { it.value.lowercase(Locale.ROOT) }.map { it.key to it.value })
-                        val labels = listOf("Choose parent title") + parentTitles.map { it.second }
+                        val labels = listOf("Choose parent title") + parentTitles.map { (key, value) ->
+                            (if (key.startsWith("submission:")) "Draft series · " else "Published · ") + value
+                        }
                         parentTitle.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, labels)
-                        parentLoadStatus.text = if (parentTitles.isEmpty()) "No eligible series or published movies found. Save and approve the series first." else "${parentTitles.size} parent title(s) available."
+                        parentLoadStatus.text = if (parentTitles.isEmpty()) "No series submissions or published movies found." else "${parentTitles.size} parent title(s) available. Draft and pending series can be selected now."
+                        introAssets.clear()
+                        introAssets.addAll(introFound)
+                        introAsset.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item,
+                            listOf("Use platform default / no custom intro") + introAssets.map { it.second })
+                        introAssetStatus.text = if (introAssets.isEmpty()) "No custom intros uploaded yet. Admin can add them in the Intro Library." else "${introAssets.size} intro asset(s) available."
                     }
                 } catch (e: Exception) {
                     runOnUiThread { parentLoadStatus.text = "Could not load parent titles: " + (e.message ?: "Please refresh and try again.") }
                 }
             }
         }
-        form.addView(button("REFRESH PARENT TITLES", { loadParentTitles() }, false))
+        form.addView(button("REFRESH PARENT TITLES & INTROS", { loadParentTitles() }, false))
         loadParentTitles()
         listOf(titleInput, producerInput, directorInput, runtimeInput, introStartInput, introEndInput, synopsisInput, genresInput, ratingInput).forEach { input ->
             form.addView(input, LinearLayout.LayoutParams(-1, if (input === synopsisInput) dp(110) else dp(52)).apply { topMargin = dp(9) })
@@ -672,10 +697,10 @@ class MainActivity : Activity() {
         val status = text("", 12f, red)
         form.addView(status)
         form.addView(button("SAVE METADATA DRAFT", {
-            saveNativeSubmission(titleInput, producerInput, directorInput, runtimeInput, introStartInput, introEndInput, synopsisInput, genresInput, ratingInput, status, false, requestedReleaseAt, contentType, parentTitle, parentTitles, seasonInput, episodeInput, partInput, episodeTitleInput)
+            saveNativeSubmission(titleInput, producerInput, directorInput, runtimeInput, introStartInput, introEndInput, synopsisInput, genresInput, ratingInput, status, false, requestedReleaseAt, contentType, parentTitle, parentTitles, introAsset, introAssets, seasonInput, episodeInput, partInput, episodeTitleInput)
         }))
         form.addView(button("UPLOAD & SUBMIT FOR REVIEW", {
-            saveNativeSubmission(titleInput, producerInput, directorInput, runtimeInput, introStartInput, introEndInput, synopsisInput, genresInput, ratingInput, status, true, requestedReleaseAt, contentType, parentTitle, parentTitles, seasonInput, episodeInput, partInput, episodeTitleInput)
+            saveNativeSubmission(titleInput, producerInput, directorInput, runtimeInput, introStartInput, introEndInput, synopsisInput, genresInput, ratingInput, status, true, requestedReleaseAt, contentType, parentTitle, parentTitles, introAsset, introAssets, seasonInput, episodeInput, partInput, episodeTitleInput)
         }, true))
         content.addView(form)
     }
@@ -820,17 +845,20 @@ class MainActivity : Activity() {
     private fun saveNativeSubmission(
         titleInput: EditText, producerInput: EditText, directorInput: EditText,
         runtimeInput: EditText, introStartInput: EditText, introEndInput: EditText, synopsisInput: EditText, genresInput: EditText,
-        ratingInput: EditText, status: TextView, upload: Boolean, requestedReleaseAt: String?, contentType: Spinner, parentTitle: Spinner, parentTitles: List<Pair<String,String>>, seasonInput: EditText, episodeInput: EditText, partInput: EditText, episodeTitleInput: EditText
+        ratingInput: EditText, status: TextView, upload: Boolean, requestedReleaseAt: String?, contentType: Spinner, parentTitle: Spinner, parentTitles: List<Pair<String,String>>, introAsset: Spinner, introAssets: List<Pair<String,String>>, seasonInput: EditText, episodeInput: EditText, partInput: EditText, episodeTitleInput: EditText
     ) {
         val titleValue = titleInput.text.toString().trim()
         val producerValue = producerInput.text.toString().trim()
         val type = listOf("movie", "series", "episode", "documentary", "short_film", "movie_part").getOrNull(contentType.selectedItemPosition) ?: "movie"
-        val parentId = parentTitles.getOrNull(parentTitle.selectedItemPosition - 1)?.first
+        val parentKey = parentTitles.getOrNull(parentTitle.selectedItemPosition - 1)?.first
+        val parentContentId = parentKey?.takeIf { it.startsWith("movie:") }?.removePrefix("movie:")
+        val parentSubmissionId = parentKey?.takeIf { it.startsWith("submission:") }?.removePrefix("submission:")
+        val introId = introAssets.getOrNull(introAsset.selectedItemPosition - 1)?.first
         val seasonNo = seasonInput.text.toString().toIntOrNull()
         val episodeNo = episodeInput.text.toString().toIntOrNull()
         val partNo = partInput.text.toString().toIntOrNull()
-        if (type == "episode" && (parentId == null || seasonNo == null || episodeNo == null)) { status.text = "Choose a series and enter season and episode numbers."; return }
-        if (type == "movie_part" && (parentId == null || partNo == null)) { status.text = "Choose a movie and enter the part number."; return }
+        if (type == "episode" && (parentKey == null || !(parentKey.startsWith("submission:") || parentKey.startsWith("movie:")) || seasonNo == null || episodeNo == null)) { status.text = "Choose a series (draft or published) and enter season and episode numbers."; return }
+        if (type == "movie_part" && (parentContentId == null || partNo == null)) { status.text = "Choose a published movie and enter the part number."; return }
         if (type == "series" && upload) { status.text = "Save the series first, then submit its episodes separately."; return }
         if (titleValue.isBlank() || producerValue.isBlank()) {
             status.text = "Film title and producer are required."; return
@@ -874,7 +902,10 @@ class MainActivity : Activity() {
                     .put("intro_end_seconds", introEndInput.text.toString().trim().toIntOrNull() ?: JSONObject.NULL)
                     .put("genres", JSONArray(genresInput.text.toString().split(",").map { it.trim() }.filter { it.isNotBlank() }))
                     .put("content_rating", ratingInput.text.toString().trim().ifBlank { JSONObject.NULL })
-                    .put("content_type", type).put("parent_content_id", parentId ?: JSONObject.NULL)
+                    .put("content_type", type)
+                    .put("parent_content_id", if (type == "episode" || type == "movie_part") parentContentId ?: JSONObject.NULL else JSONObject.NULL)
+                    .put("parent_submission_id", if (type == "episode") parentSubmissionId ?: JSONObject.NULL else JSONObject.NULL)
+                    .put("intro_id", introId ?: JSONObject.NULL)
                     .put("season_number", seasonNo ?: JSONObject.NULL).put("episode_number", episodeNo ?: JSONObject.NULL)
                     .put("part_number", partNo ?: JSONObject.NULL).put("episode_title", episodeTitleInput.text.toString().trim().ifBlank { JSONObject.NULL })
                     .put("requested_release_at", requestedReleaseAt ?: JSONObject.NULL)
