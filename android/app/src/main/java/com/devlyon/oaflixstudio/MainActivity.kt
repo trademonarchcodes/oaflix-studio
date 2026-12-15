@@ -1601,7 +1601,7 @@ class MainActivity : Activity() {
             wrap.addView(button("CHOOSE REPLACEMENT VIDEO",{chooseSubmissionFile(videoPickerCode,"video/*");videoLabel.text="Choose a video in the file picker."}))
             wrap.addView(videoLabel)
         }
-        val progress=text("Saving changes…",11f,muted)
+        wrap.addView(progress)
         AlertDialog.Builder(this).setTitle("Edit submission").setView(ScrollView(this).apply{addView(wrap)})
             .setNegativeButton("Cancel",null).setPositiveButton("SAVE CHANGES"){_,_->
                 if(title.text.isBlank()||producer.text.isBlank()){Toast.makeText(this,"Title and producer are required.",Toast.LENGTH_LONG).show();return@setPositiveButton}
