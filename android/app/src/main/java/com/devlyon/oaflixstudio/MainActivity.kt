@@ -31,6 +31,22 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import kotlin.concurrent.thread
+import android.media.MediaMetadataRetriever
+import android.os.Handler
+import android.os.Looper
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.transformer.Composition
+import androidx.media3.transformer.DefaultEncoderFactory
+import androidx.media3.transformer.EditedMediaItem
+import androidx.media3.transformer.ExportException
+import androidx.media3.transformer.ExportResult
+import androidx.media3.transformer.Transformer
+import androidx.media3.transformer.VideoEncoderSettings
+import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 class MainActivity : Activity() {
     private val base = "https://ucmjkynbsuwvaqtfzrcq.supabase.co"
@@ -688,10 +704,64 @@ class MainActivity : Activity() {
     }
 
     private fun fileSize(uri: Uri): Long {
+        if (uri.scheme == "file") return uri.path?.let { File(it).length() } ?: -1L
         contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { cursor ->
             if (cursor.moveToFirst() && !cursor.isNull(0)) return cursor.getLong(0)
         }
         return -1L
+    }
+
+    @UnstableApi
+    private fun compressVideoForUpload(source: Uri, status: TextView): Uri {
+        val maxBytes = 45_000_000L
+        val sourceBytes = fileSize(source)
+        if (sourceBytes in 1..maxBytes) return source
+        val retriever = MediaMetadataRetriever()
+        val durationMs = try {
+            retriever.setDataSource(this, source)
+            retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+        } finally { runCatching { retriever.release() } }
+        if (durationMs <= 0L) throw Exception("Could not read the video duration. Please choose a standard video file.")
+
+        val durationSeconds = durationMs / 1000.0
+        val totalBitrate = (42_000_000L * 8.0 / durationSeconds * 0.94).toInt()
+        val videoBitrate = (totalBitrate - 128_000).coerceIn(250_000, 8_000_000)
+        val output = File(cacheDir, "oaflix-upload-${System.currentTimeMillis()}.mp4")
+        val completed = CountDownLatch(1)
+        var exportError: Exception? = null
+        runOnUiThread { status.text = "Compressing video for the 45 MB upload limit… keep OAFLIX Studio open." }
+        Handler(Looper.getMainLooper()).post {
+            try {
+                val encoderFactory = DefaultEncoderFactory.Builder(this)
+                    .setRequestedVideoEncoderSettings(VideoEncoderSettings.Builder().setBitrate(videoBitrate).build())
+                    .build()
+                val listener = object : Transformer.Listener {
+                    override fun onCompleted(composition: Composition, result: ExportResult) { completed.countDown() }
+                    override fun onError(composition: Composition, result: ExportResult, exception: ExportException) {
+                        exportError = Exception("Video compression failed: ${exception.message ?: "unsupported video format"}")
+                        completed.countDown()
+                    }
+                }
+                val transformer = Transformer.Builder(this)
+                    .setVideoMimeType(MimeTypes.VIDEO_H264)
+                    .setAudioMimeType(MimeTypes.AUDIO_AAC)
+                    .setEncoderFactory(encoderFactory)
+                    .addListener(listener)
+                    .build()
+                transformer.start(EditedMediaItem.Builder(MediaItem.fromUri(source)).build(), output.absolutePath)
+            } catch (e: Exception) { exportError = e; completed.countDown() }
+        }
+        if (!completed.await(45, TimeUnit.MINUTES)) {
+            output.delete()
+            throw Exception("Video compression took too long. Try a shorter video or a smaller source file.")
+        }
+        exportError?.let { output.delete(); throw it }
+        if (!output.exists() || output.length() <= 0L) throw Exception("Compression did not produce a usable MP4 file.")
+        if (output.length() > maxBytes) {
+            output.delete()
+            throw Exception("This video is too long to fit within 45 MB at acceptable quality. Please shorten it before uploading.")
+        }
+        return Uri.fromFile(output)
     }
 
     private fun uploadStudioObject(uri: Uri, objectPath: String, mimeOverride: String? = null): Pair<Int, String> {
@@ -757,7 +827,7 @@ class MainActivity : Activity() {
             val posterSize = fileSize(poster!!)
             val videoSize = video?.let { fileSize(it) } ?: 0L
             if (posterSize > 10L * 1024 * 1024) { status.text = "Cover artwork must be 10 MB or smaller."; return }
-            if (videoSize > 50L * 1024 * 1024) { status.text = "Video must be 50 MB or smaller on the current plan."; return }
+            if (videoSize > 2L * 1024 * 1024 * 1024) { status.text = "Selected video is too large to process on this device (maximum 2 GB)."; return }
             val posterType = contentResolver.getType(poster) ?: ""
             val videoType = video?.let { contentResolver.getType(it) } ?: ""
             if (posterType !in listOf("image/jpeg", "image/png", "image/webp")) { status.text = "Cover must be JPG, PNG or WebP."; return }
@@ -797,9 +867,13 @@ class MainActivity : Activity() {
                     if (posterCode !in 200..299) throw Exception("Cover upload failed: " + posterRaw.take(180))
                     var videoName: String? = null
                     if (video != null) {
-                        runOnUiThread { status.text = "Uploading video… keep the app open." }
-                        videoName = "video." + (contentResolver.getType(video) ?: "video/mp4").substringAfter("/").replace("quicktime", "mov")
-                        val (videoCode, videoRaw) = uploadStudioObject(video, "$basePath/$videoName")
+                        val uploadVideo = compressVideoForUpload(video, status)
+                        val wasCompressed = uploadVideo != video
+                        val uploadMime = if (wasCompressed) "video/mp4" else (contentResolver.getType(uploadVideo) ?: "video/mp4")
+                        runOnUiThread { status.text = "Uploading video (${"%.1f".format(fileSize(uploadVideo) / 1_000_000.0)} MB)… keep the app open." }
+                        videoName = "video." + uploadMime.substringAfter("/").replace("quicktime", "mov")
+                        val (videoCode, videoRaw) = uploadStudioObject(uploadVideo, "$basePath/$videoName", uploadMime)
+                        if (wasCompressed) uploadVideo.path?.let { File(it).delete() }
                         if (videoCode !in 200..299) throw Exception("Video upload failed: " + videoRaw.take(180))
                     }
                     val renditionJson = JSONArray()
@@ -807,7 +881,7 @@ class MainActivity : Activity() {
                     renditionUris.forEach { (quality, uri) ->
                         val height = quality.removeSuffix("p").toInt()
                         val mime = contentResolver.getType(uri) ?: "video/mp4"
-                        if (fileSize(uri) > 50L * 1024 * 1024) throw Exception("$quality video must be 50 MB or smaller.")
+                        if (fileSize(uri) > 45_000_000L) throw Exception("$quality video must be 45 MB or smaller.")
                         val name = "video-$quality." + mime.substringAfter("/").replace("quicktime", "mov")
                         runOnUiThread { status.text = "Uploading $quality version…" }
                         val (code, raw) = uploadStudioObject(uri, "$basePath/$name")
