@@ -527,9 +527,22 @@ class MainActivity : Activity() {
             else -> {
                 heading("Your Studio", "Notifications, app updates and account")
                 if (isSuperAdmin) {
-                    sectionLabel("Viewer community")
-                    actionTile("✦", "Creator applications", "Review requests to join OAFLIX as a creator", "Applications")
-                    actionTile("✉", "Viewer feedback", "Read suggestions, reports and viewer feedback", "Feedback")
+                    sectionLabel("Platform command tools")
+                    actionTile("◷", "Audience & views", "Real Viewer activity, audience reach and top titles", "Analytics")
+                    actionTile("▣", "Content library", "Manage published titles and catalogue metadata", "Library")
+                    actionTile("✓", "Review centre", "Process submissions and publishing decisions", "Reviews")
+                    actionTile("♙", "Creator network", "Manage active memberships and Studio access", "Creators")
+                    actionTile("✦", "Creator applications", "Review, verify and invite applicants", "Applications")
+                    actionTile("✉", "Viewer feedback", "Read suggestions, reports and viewer messages", "Feedback")
+                    actionTile("≡", "Genre management", "Maintain the catalogue's active genre list", "Genres")
+                } else if (isModerator) {
+                    sectionLabel("Review workspace")
+                    actionTile("✓", "Assigned review queue", "Continue with submissions assigned to you", "Reviews")
+                } else {
+                    sectionLabel("Creator toolkit")
+                    actionTile("▣", "My films", "Track drafts, submissions and published work", "Library")
+                    actionTile("＋", "Submit a film", "Prepare your next project for OAFLIX", "Submit")
+                    actionTile("✦", "OAFLIX Learn", "Explore courses and creative development", "Learn")
                 }
                 sectionLabel("Your inbox")
                 loadNotifications()
@@ -1089,9 +1102,20 @@ class MainActivity : Activity() {
                     for (i in 0 until rows.length()) {
                         val row = rows.getJSONObject(i); val id = row.optString("id")
                         val tile = column().apply { setPadding(dp(14), dp(12), dp(14), dp(12)); background = surface(panel) }
-                        tile.addView(text(row.optString("title", "Untitled"), 15f, white, true))
-                        tile.addView(text(row.optString("content_type", "movie").replace('_',' ').uppercase() + "  •  " + row.optString("producer"), 10f, muted))
-                        tile.addView(button("EDIT PUBLISHED TITLE", { showEditPublishedMovie(row) }, true))
+                        tile.addView(text("PUBLISHED TITLE", 9f, redSoft, true).apply { letterSpacing = .14f })
+                        tile.addView(text(row.optString("title", "Untitled"), 17f, white, true).apply { setPadding(0, dp(5), 0, dp(3)) })
+                        val meta = listOf(
+                            row.optString("content_type", "movie").replace('_',' ').uppercase(),
+                            row.optString("producer")
+                        ).filter { it.isNotBlank() }.joinToString("  •  ")
+                        tile.addView(text(meta, 10f, muted))
+                        val synopsis = row.optString("synopsis", "")
+                        if (synopsis.isNotBlank()) tile.addView(text(synopsis, 11f, Color.rgb(193, 198, 207)).apply {
+                            maxLines = 3; setPadding(0, dp(7), 0, dp(8))
+                        })
+                        val release = row.optString("release_date", "")
+                        if (release.isNotBlank() && release != "null") tile.addView(text("RELEASE DATE  •  " + release.take(10), 9f, muted, true))
+                        tile.addView(button("EDIT TITLE & METADATA", { showEditPublishedMovie(row) }, true))
                         tile.addView(button("PERMANENTLY DELETE", {
                             android.app.AlertDialog.Builder(this).setTitle("Delete this title permanently?")
                                 .setMessage("Only this selected video will be deleted. Related episodes and parent titles are protected; a series with episodes cannot be deleted until those episodes are removed individually.")
@@ -1264,9 +1288,20 @@ class MainActivity : Activity() {
                     for (i in 0 until rows.length()) {
                         val item = rows.getJSONObject(i)
                         val tile = column().apply { setPadding(dp(15), dp(13), dp(15), dp(13)); background = surface(panel) }
-                        tile.addView(text(item.optString("title", "Untitled"), 15f, white, true))
+                        tile.addView(text("YOUR PROJECT", 9f, redSoft, true).apply { letterSpacing = .14f })
+                        tile.addView(text(item.optString("title", "Untitled"), 16f, white, true).apply { setPadding(0, dp(5), 0, dp(3)) })
                         tile.addView(text(item.optString("producer", ""), 11f, muted))
-                        tile.addView(text(item.optString("status", "draft").uppercase(), 10f, redSoft, true))
+                        val submissionStatus = item.optString("status", "draft").replace('_',' ').uppercase()
+                        val statusTone = when (submissionStatus.lowercase()) {
+                            "approved", "published" -> Color.rgb(111, 220, 166)
+                            "rejected", "declined" -> Color.rgb(255, 125, 132)
+                            "pending", "reviewing" -> Color.rgb(255, 190, 130)
+                            else -> redSoft
+                        }
+                        tile.addView(text(submissionStatus, 9f, statusTone, true).apply {
+                            setPadding(dp(9), dp(6), dp(9), dp(6))
+                            background = surface(Color.rgb(39, 29, 32), Color.rgb(75, 53, 58))
+                        })
                         val requestedDate = item.optString("requested_release_at", "")
                         if (requestedDate.isNotBlank() && requestedDate != "null") tile.addView(text("PREFERRED RELEASE: " + requestedDate.replace("T", " ").take(16), 10f, muted))
                         content.addView(tile, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(9) })
@@ -1853,6 +1888,8 @@ class MainActivity : Activity() {
                 val dailyViews = linkedMapOf<String, Int>()
                 val movieViews = linkedMapOf<String, Int>()
                 var totalViews = 0
+                var observedViews = 0
+                var hasExactTotal = false
                 var start = 0
                 val pageSize = 1000
                 var pageCount: Int
@@ -1873,7 +1910,11 @@ class MainActivity : Activity() {
                     val range = connection.getHeaderField("Content-Range") ?: ""
                     val totalFromHeader = range.substringAfter('/').toIntOrNull()
                     val page = JSONArray(raw)
-                    if (start == 0) totalViews = totalFromHeader ?: page.length()
+                    if (start == 0 && totalFromHeader != null) {
+                        totalViews = totalFromHeader
+                        hasExactTotal = true
+                    }
+                    observedViews += page.length()
                     for (i in 0 until page.length()) {
                         val event = page.optJSONObject(i) ?: continue
                         val user = event.optString("user_id", "")
@@ -1886,7 +1927,8 @@ class MainActivity : Activity() {
                     connection.disconnect()
                     pageCount = page.length()
                     start += pageCount
-                } while (pageCount == pageSize && (totalViews == 0 || start < totalViews))
+                } while (pageCount == pageSize && (!hasExactTotal || start < totalViews))
+                if (!hasExactTotal) totalViews = observedViews
                 val audience = uniqueAudience.size
                 val repeatViews = (totalViews - audience).coerceAtLeast(0)
                 val movieTitles = linkedMapOf<String, String>()
@@ -1915,15 +1957,15 @@ class MainActivity : Activity() {
                     }
                     intro.addView(text("OAFLIX VIEWER  /  REAL ACTIVITY", 9f, redSoft, true).apply { letterSpacing = .15f })
                     intro.addView(text("Audience, not just plays.", 23f, white, true).apply { setPadding(0, dp(8), 0, dp(4)) })
-                    intro.addView(text("A unique audience member is counted once, while every recorded movie view contributes to total views.", 11f, Color.rgb(218, 202, 207)))
+                    intro.addView(text("Audience counts distinct signed-in Viewer accounts. Views counts recorded movie-view events, including additional plays by returning viewers.", 11f, Color.rgb(218, 202, 207)))
                     content.addView(intro, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
 
                     val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-                    top.addView(analyticsMetric("Unique audience", audience.toString(), "Distinct Viewer accounts"), LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(5) })
-                    top.addView(analyticsMetric("Total views", totalViews.toString(), "Recorded movie views"), LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(5) })
+                    top.addView(analyticsMetric("Unique audience", audience.toString(), "Distinct signed-in accounts"), LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(5) })
+                    top.addView(analyticsMetric("Total views", totalViews.toString(), "Recorded movie-view events"), LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(5) })
                     content.addView(top, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
                     val bottom = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-                    bottom.addView(analyticsMetric("Repeat views", repeatViews.toString(), "Views beyond first viewer count"), LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(5) })
+                    bottom.addView(analyticsMetric("Additional views", repeatViews.toString(), "Events beyond one per unique account"), LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(5) })
                     bottom.addView(analyticsMetric("Views / viewer", viewsPerViewer, "Average recorded views per person"), LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(5) })
                     content.addView(bottom, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
 
