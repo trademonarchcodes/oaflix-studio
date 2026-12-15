@@ -495,12 +495,14 @@ class MainActivity : Activity() {
                 content.addView(text(userEmail, 11f, muted).apply { setPadding(0, 0, 0, dp(18)) })
                 when {
                     isSuperAdmin -> {
-                        heroPanel("OAFLIX STUDIO  /  COMMAND CENTRE", "Stories move the world.", "Your creator network, content pipeline and platform pulse — all in one control room.", "REVIEW NEW SUBMISSIONS   →", "Reviews")
+                        heroPanel("OAFLIX STUDIO  /  COMMAND CENTRE", "Turn views into momentum.", "Your audience, content performance and creator operations — brought together in one control room.", "EXPLORE AUDIENCE INSIGHTS   →", "Analytics")
                         sectionLabel("Platform overview")
                         metricRow(Triple("Published titles", "…", "Live in the catalogue"), Triple("Pending reviews", "…", "Awaiting a decision"))
                         metricRow(Triple("Studio members", "…", "Active creator access"), Triple("Unread updates", "…", "Needs your attention"))
-                        sectionLabel("Audience intelligence")
-                        actionTile("◷", "Audience & views", "Unique viewers, total plays and repeat engagement", "Analytics")
+                        sectionLabel("Live audience  /  last 7 days")
+                        loadAdminAudienceSnapshot()
+                        sectionLabel("Content performance")
+                        loadAdminContentPerformance()
                         sectionLabel("Your command shortcuts")
                         actionTile("▣", "Content library", "Manage films, series, artwork and metadata", "Library")
                         actionTile("✓", "Review centre", "Approve, schedule or return submissions", "Reviews")
@@ -1290,14 +1292,26 @@ class MainActivity : Activity() {
                                                 val deleted = request("/rest/v1/rpc/studio_delete_movie_content", "POST", JSONObject().put("p_movie_id", id))
                                                 if (deleted.first !in 200..299) throw Exception(deleted.second)
                                                 val paths = JSONArray(deleted.second)
+                                                val storageFailures = mutableListOf<String>()
                                                 for (p in 0 until paths.length()) {
                                                     val objectPath = paths.optString(p)
+                                                    if (objectPath.isBlank()) continue
                                                     val encoded = objectPath.split("/").joinToString("/") { java.net.URLEncoder.encode(it, "UTF-8").replace("+", "%20") }
                                                     val conn = (URL("$base/storage/v1/object/oaflix-media/$encoded").openConnection() as HttpURLConnection)
-                                                    conn.requestMethod = "DELETE"; conn.setRequestProperty("apikey", key); conn.setRequestProperty("Authorization", "Bearer $token")
-                                                    runCatching { conn.responseCode }; conn.disconnect()
+                                                    conn.requestMethod = "DELETE"
+                                                    conn.connectTimeout = 15000; conn.readTimeout = 20000
+                                                    conn.setRequestProperty("apikey", key)
+                                                    conn.setRequestProperty("Authorization", "Bearer $token")
+                                                    val storageCode = conn.responseCode
+                                                    val storageMessage = (if (storageCode in 200..299) conn.inputStream else conn.errorStream)?.bufferedReader()?.use { it.readText() } ?: ""
+                                                    conn.disconnect()
+                                                    if (storageCode !in 200..299 && storageCode != 404) storageFailures.add("$objectPath (HTTP $storageCode: ${storageMessage.take(100)})")
                                                 }
-                                                runOnUiThread { Toast.makeText(this, "Content permanently deleted.", Toast.LENGTH_SHORT).show(); openTab("Library") }
+                                                runOnUiThread {
+                                                    if (storageFailures.isEmpty()) Toast.makeText(this, "Content and uploaded files permanently deleted.", Toast.LENGTH_SHORT).show()
+                                                    else Toast.makeText(this, "Catalogue entry deleted, but ${storageFailures.size} storage file(s) could not be removed. Ask an admin to clean up storage.", Toast.LENGTH_LONG).show()
+                                                    openTab("Library")
+                                                }
                                             } catch (e: Exception) { runOnUiThread { Toast.makeText(this, "Delete failed: " + (e.message ?: ""), Toast.LENGTH_LONG).show() } }
                                         }
                                     }.show()
@@ -2285,6 +2299,101 @@ class MainActivity : Activity() {
             }
         }
     }
+    private fun loadAdminAudienceSnapshot() {
+        val card = column().apply {
+            setPadding(dp(16), dp(15), dp(16), dp(15))
+            background = surface(panel, Color.rgb(66, 58, 62))
+        }
+        card.addView(text("LIVE AUDIENCE", 9f, redSoft, true).apply { letterSpacing = .16f })
+        card.addView(text("Loading Viewer activity…", 12f, muted))
+        content.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
+        thread {
+            try {
+                val since = java.time.LocalDate.now().minusDays(6).toString() + "T00:00:00"
+                val (code, raw) = request("/rest/v1/movie_views?select=user_id,created_at&created_at=gte.$since&order=created_at.asc&limit=5000")
+                if (code !in 200..299) throw Exception(raw.take(120))
+                val rows = JSONArray(raw)
+                val audience = linkedSetOf<String>()
+                val daily = linkedMapOf<String, Int>()
+                for (i in 0 until rows.length()) {
+                    val row = rows.optJSONObject(i) ?: continue
+                    val user = row.optString("user_id")
+                    if (user.isNotBlank() && user != "null") audience.add(user)
+                    val day = row.optString("created_at").take(10)
+                    if (day.length == 10) daily[day] = (daily[day] ?: 0) + 1
+                }
+                runOnUiThread {
+                    if (currentTab != "Overview") return@runOnUiThread
+                    card.removeAllViews()
+                    card.addView(text("LIVE AUDIENCE", 9f, redSoft, true).apply { letterSpacing = .16f })
+                    val summary = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+                    val left = column()
+                    left.addView(text(audience.size.toString(), 30f, white, true))
+                    left.addView(text("Distinct signed-in viewers", 10f, muted))
+                    summary.addView(left, LinearLayout.LayoutParams(0, -2, 1f))
+                    val right = column()
+                    right.addView(text(rows.length().toString(), 25f, white, true))
+                    right.addView(text("Recorded plays", 10f, muted))
+                    summary.addView(right, LinearLayout.LayoutParams(0, -2, 1f))
+                    card.addView(summary, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(9); bottomMargin = dp(12) })
+                    val maxPlays = (daily.values.maxOrNull() ?: 0).coerceAtLeast(1)
+                    for (dayOffset in 6 downTo 0) {
+                        val date = java.time.LocalDate.now().minusDays(dayOffset.toLong()).toString()
+                        val line = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+                        line.addView(text(date.substring(5), 9f, muted), LinearLayout.LayoutParams(dp(48), -2))
+                        val bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+                            max = maxPlays; progress = daily[date] ?: 0
+                            progressTintList = android.content.res.ColorStateList.valueOf(red)
+                            progressBackgroundTintList = android.content.res.ColorStateList.valueOf(Color.rgb(56, 48, 52))
+                        }
+                        line.addView(bar, LinearLayout.LayoutParams(0, dp(7), 1f).apply { leftMargin = dp(7); rightMargin = dp(8) })
+                        line.addView(text((daily[date] ?: 0).toString(), 9f, white, true), LinearLayout.LayoutParams(dp(28), -2))
+                        card.addView(line, LinearLayout.LayoutParams(-1, dp(19)))
+                    }
+                    card.addView(text("Activity reflects recorded movie-view events. Audience counts distinct signed-in accounts.", 9f, muted).apply { setPadding(0, dp(8), 0, 0) })
+                }
+            } catch (e: Exception) {
+                runOnUiThread { if (currentTab == "Overview") { card.removeAllViews(); card.addView(text("AUDIENCE DATA UNAVAILABLE", 9f, redSoft, true)); card.addView(text(e.message ?: "Could not load recent Viewer activity.", 11f, muted)) } }
+            }
+        }
+    }
+
+    private fun loadAdminContentPerformance() {
+        val loading = text("Loading top-performing titles…", 12f, muted)
+        content.addView(loading)
+        thread {
+            try {
+                val (code, raw) = request("/rest/v1/movies?select=id,title,content_type,views_count&is_published=eq.true&order=views_count.desc&limit=5")
+                if (code !in 200..299) throw Exception(raw.take(140))
+                val rows = JSONArray(raw)
+                runOnUiThread {
+                    if (currentTab != "Overview") return@runOnUiThread
+                    content.removeView(loading)
+                    if (rows.length() == 0) {
+                        content.addView(text("Published titles will appear here as soon as content goes live.", 11f, muted))
+                        return@runOnUiThread
+                    }
+                    for (i in 0 until rows.length()) {
+                        val item = rows.getJSONObject(i)
+                        val line = LinearLayout(this).apply {
+                            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                            setPadding(dp(13), dp(11), dp(13), dp(11))
+                            background = surface(panel, Color.rgb(54, 49, 53))
+                        }
+                        val details = column()
+                        details.addView(text(item.optString("title", "Untitled"), 12f, white, true))
+                        details.addView(text(item.optString("content_type", "movie").replace('_',' ').uppercase(), 9f, muted))
+                        line.addView(details, LinearLayout.LayoutParams(0, -2, 1f))
+                        line.addView(text(item.optLong("views_count").toString() + " views", 10f, redSoft, true))
+                        content.addView(line, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
+                    }
+                }
+            } catch (e: Exception) {
+                runOnUiThread { if (currentTab == "Overview") { content.removeView(loading); content.addView(text("Content performance unavailable: " + (e.message ?: ""), 11f, red)) } }
+            }
+        }
+    }
+
     private fun loadList(path: String, empty: String) {
         val loading = text("Loading secure Studio data…", 13f, muted)
         content.addView(loading)
