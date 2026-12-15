@@ -7,11 +7,6 @@ on:
         required: true
         default: "1.0.1"
         type: string
-      version_code:
-        description: "Android version code; must increase with every release"
-        required: true
-        default: "2"
-        type: string
   push:
     branches: [main]
     paths:
@@ -81,7 +76,7 @@ jobs:
           STUDIO_KEY_ALIAS: ${{ secrets.STUDIO_ANDROID_KEY_ALIAS }}
           STUDIO_KEY_PASSWORD: ${{ secrets.STUDIO_ANDROID_KEY_PASSWORD }}
           OAFLIX_STUDIO_VERSION_NAME: ${{ github.event.inputs.version_name || format('1.0.{0}', github.run_number) }}
-          OAFLIX_STUDIO_VERSION_CODE: ${{ github.event.inputs.version_code || github.run_number }}
+          OAFLIX_STUDIO_VERSION_CODE: ${{ github.run_number }}
         run: gradle --no-daemon assembleRelease
       - name: Verify APK signature and package
         run: |
@@ -100,7 +95,7 @@ jobs:
       - name: Publish official Studio release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: studio-android-build-${{ github.event.inputs.version_code || github.run_number }}
+          tag_name: studio-android-build-${{ github.run_number }}
           name: OAFLIX Studio ${{ github.event.inputs.version_name || format('1.0.{0}', github.run_number) }}
           prerelease: false
           generate_release_notes: true
