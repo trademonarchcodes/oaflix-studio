@@ -198,10 +198,36 @@ function safeFileExtension(file, fallback) {
 }
 
 async function loadUpload() {
+  const [{ data: seriesParents }, { data: movieParents }] = await Promise.all([
+    supabase.from("movies").select("id,title").eq("is_published", true).eq("content_type", "series").order("title"),
+    supabase.from("movies").select("id,title").eq("is_published", true).eq("content_type", "movie").order("title")
+  ]);
+  const seriesOptions = (seriesParents || []).map(x => `<option value="${x.id}">${escapeHtml(x.title)}</option>`).join("");
+  const movieOptions = (movieParents || []).map(x => `<option value="${x.id}">${escapeHtml(x.title)}</option>`).join("");
   setPageHtml("upload", notice("Private media uploads", "Uploads use the existing private OAFLIX Storage bucket. The free plan supports files up to 50 MB each; keep an eye on your shared storage and bandwidth allowance.") + `
     <form class="panel studio-form" id="submissionForm">
       <div class="form-grid">
+        <label>Content type<select name="content_type" id="contentType" required>
+          <option value="movie">Single movie</option><option value="series">Series (create a series page)</option>
+          <option value="episode">Series episode</option><option value="movie_part">Single movie with parts</option>
+          <option value="documentary">Documentary</option><option value="short_film">Short film</option>
+        </select></label>
         <label>Title<input name="title" required maxlength="160" placeholder="Film or programme title"></label>
+        <div class="wide" id="episodeFields" hidden>
+          <div class="form-grid">
+            <label>Parent series<select name="episode_parent" id="episodeParent"><option value="">Choose a published series</option>${seriesOptions}</select></label>
+            <label>Season number<input name="season_number" type="number" min="1" step="1" value="1"></label>
+            <label>Episode number<input name="episode_number" type="number" min="1" step="1" value="1"></label>
+            <label>Episode title<input name="episode_title" maxlength="160" placeholder="Optional episode name"></label>
+          </div>
+        </div>
+        <div class="wide" id="partFields" hidden>
+          <div class="form-grid">
+            <label>Parent single movie<select name="part_parent" id="partParent"><option value="">Choose a published movie</option>${movieOptions}</select></label>
+            <label>Part number<input name="part_number" type="number" min="1" step="1" value="1"></label>
+          </div>
+        </div>
+        <p class="form-hint wide" id="contentTypeHint">Choose the content type so OAFLIX can show the correct playback navigation.</p>
         <label>Producer<input name="producer" required maxlength="120" placeholder="Producer or studio"></label>
         <label>Director<input name="director" maxlength="120" placeholder="Director (optional)"></label>
         <label>Runtime (minutes)<input name="runtime_minutes" type="number" min="1" max="1000" placeholder="e.g. 95"></label>
@@ -209,7 +235,7 @@ async function loadUpload() {
         <label>Genres<input name="genres" placeholder="Drama, Comedy, Action"></label>
         <label>Content rating<input name="content_rating" maxlength="20" placeholder="e.g. 13+"></label>
         <label>Cover artwork<input name="poster" type="file" accept="image/jpeg,image/png,image/webp" required></label>
-        <label>Movie video (original)<input name="video" type="file" accept="video/mp4,video/webm,video/quicktime" required></label>
+        <label>Video file (original)<input name="video" type="file" accept="video/mp4,video/webm,video/quicktime"></label>
         <label>1080p version (optional)<input name="video_1080p" type="file" accept="video/mp4,video/webm"></label>
         <label>720p version (optional)<input name="video_720p" type="file" accept="video/mp4,video/webm"></label>
         <label>480p version (optional)<input name="video_480p" type="file" accept="video/mp4,video/webm"></label>
@@ -236,6 +262,8 @@ async function loadUpload() {
     const values = Object.fromEntries(new FormData(form).entries());
     const posterFile = form.elements.poster.files[0];
     const videoFile = form.elements.video.files[0];
+    const contentType = values.content_type || "movie";
+    const parentContentId = contentType === "episode" ? values.episode_parent : contentType === "movie_part" ? values.part_parent : null;
     const renditions = [1080,720,480,360].map(height => ({height,file:form.elements[`video_${height}p`].files[0]})).filter(x=>x.file);
     const subtitleFiles = [{language:"en",label:"English"},{language:"fr",label:"French"},{language:"yo",label:"Yoruba"},{language:"es",label:"Spanish"}].map(x=>({...x,file:form.elements[`subtitle_${x.language}`].files[0]})).filter(x=>x.file);
     const audioFiles = [{language:"en",label:"English"},{language:"fr",label:"French"},{language:"yo",label:"Yoruba"}].map(x=>({...x,file:form.elements[`audio_${x.language}`].files[0]})).filter(x=>x.file);
@@ -243,15 +271,22 @@ async function loadUpload() {
     const producer = values.producer.trim();
     if (!title || !producer) { document.querySelector("#submissionMessage").textContent = "Title and producer are required."; return; }
     if (status === "pending") {
-      if (!posterFile || !videoFile) { message.textContent = "Choose both a cover image and a movie video before submitting."; return; }
+      if (!posterFile || (contentType !== "series" && !videoFile)) { message.textContent = contentType === "series" ? "Choose a cover image for the series." : "Choose both a cover image and a video file."; return; }
+      if (contentType === "episode" && (!parentContentId || !values.season_number || !values.episode_number)) { message.textContent = "Choose a parent series and enter the season and episode numbers."; return; }
+      if (contentType === "movie_part" && (!parentContentId || !values.part_number)) { message.textContent = "Choose the parent movie and enter the part number."; return; }
       if (posterFile.size > 10 * 1024 * 1024) { message.textContent = "Cover artwork must be 10 MB or smaller."; return; }
-      if ([videoFile,...renditions.map(x=>x.file),...audioFiles.map(x=>x.file)].some(file=>file.size>50*1024*1024)) { message.textContent = "Each video version or alternate audio file must be 50 MB or smaller on the current Free plan."; return; }
+      if ([videoFile,...renditions.map(x=>x.file),...audioFiles.map(x=>x.file)].filter(Boolean).some(file=>file.size>50*1024*1024)) { message.textContent = "Each video version or alternate audio file must be 50 MB or smaller on the current Free plan."; return; }
       if (subtitleFiles.some(x=>x.file.size>2*1024*1024||!x.file.name.toLowerCase().endsWith(".vtt"))) { message.textContent = "Subtitle files must be WebVTT .vtt files no larger than 2 MB."; return; }
       if (!["image/jpeg","image/png","image/webp"].includes(posterFile.type)) { message.textContent = "Cover must be JPG, PNG or WebP."; return; }
-      if (!["video/mp4","video/webm","video/quicktime"].includes(videoFile.type)) { message.textContent = "Video must be MP4, WebM or MOV."; return; }
+      if (videoFile && !["video/mp4","video/webm","video/quicktime"].includes(videoFile.type)) { message.textContent = "Video must be MP4, WebM or MOV."; return; }
     }
     const payload = {
       publisher_id: studio.userId, title, producer, synopsis: values.synopsis || "",
+      content_type: contentType, parent_content_id: parentContentId || null,
+      season_number: contentType === "episode" ? Number(values.season_number) : null,
+      episode_number: contentType === "episode" ? Number(values.episode_number) : null,
+      part_number: contentType === "movie_part" ? Number(values.part_number) : null,
+      episode_title: contentType === "episode" ? (values.episode_title || null) : null,
       director: values.director || null,
       runtime_minutes: values.runtime_minutes ? Number(values.runtime_minutes) : null,
       genres: (values.genres || "").split(",").map(v => v.trim()).filter(Boolean),
@@ -278,9 +313,13 @@ async function loadUpload() {
         const posterPath = await uploadStudioFile(posterFile, `${base}/poster.${safeFileExtension(posterFile,"jpg")}`, percent => { message.textContent = `Uploading cover artwork… ${percent}%`; });
         uploadedPaths.push(posterPath);
         message.textContent = "Uploading original video… 0%";
-        const videoPath = await uploadStudioFile(videoFile, `${base}/video.${safeFileExtension(videoFile,"mp4")}`, percent => { message.textContent = `Uploading original video… ${percent}%`; });
-        uploadedPaths.push(videoPath);
-        const playbackSources = [{label:"Original",path:videoPath,default:true}];
+        let videoPath = null;
+        const playbackSources = [];
+        if (videoFile) {
+          videoPath = await uploadStudioFile(videoFile, `${base}/video.${safeFileExtension(videoFile,"mp4")}`, percent => { message.textContent = `Uploading original video… ${percent}%`; });
+          uploadedPaths.push(videoPath);
+          playbackSources.push({label:"Original",path:videoPath,default:true});
+        }
         for (const rendition of renditions) {
           const path = await uploadStudioFile(rendition.file, `${base}/video-${rendition.height}p.${safeFileExtension(rendition.file,"mp4")}`, percent => { message.textContent = `Uploading ${rendition.height}p… ${percent}%`; });
           uploadedPaths.push(path);
@@ -307,7 +346,7 @@ async function loadUpload() {
         if (uploadedPaths.length) await supabase.storage.from("oaflix-media").remove(uploadedPaths);
         throw uploadError;
       }
-      message.textContent = "Upload complete. Your movie has been submitted for review.";
+      message.textContent = contentType === "series" ? "Series page submitted for review. You can add episodes after it is approved." : "Upload complete. Your content has been submitted for review.";
       form.reset();
     } catch (error) {
       message.textContent = error.message || "Submission failed. Your metadata draft may still be saved.";
@@ -316,6 +355,26 @@ async function loadUpload() {
       draftButton.disabled = false;
     }
   }
+  const typeSelect = form.elements.content_type;
+  const videoInput = form.elements.video;
+  const episodeFields = document.querySelector("#episodeFields");
+  const partFields = document.querySelector("#partFields");
+  const typeHint = document.querySelector("#contentTypeHint");
+  function syncContentType() {
+    const type = typeSelect.value;
+    episodeFields.hidden = type !== "episode";
+    partFields.hidden = type !== "movie_part";
+    videoInput.required = type !== "series";
+    typeHint.textContent = type === "series"
+      ? "A series is a parent page. Submit it with artwork first, then add its episodes after approval."
+      : type === "episode"
+        ? "Episodes are grouped under the selected series. Viewers will see Previous / Next Episode navigation."
+        : type === "movie_part"
+          ? "Parts are grouped under the selected single movie. Viewers will see Previous / Next Part navigation."
+          : "This is a standalone title. No episode or part navigation will be shown.";
+  }
+  typeSelect.addEventListener("change", syncContentType);
+  syncContentType();
   form.querySelector("[data-save-draft]").addEventListener("click", () => saveSubmission("draft"));
   form.addEventListener("submit", event => { event.preventDefault(); saveSubmission("pending"); });
 }
