@@ -444,7 +444,17 @@ class MainActivity : Activity() {
                 sectionLabel("Your inbox")
                 loadNotifications()
                 sectionLabel("App & account")
-                content.addView(button("CHECK FOR APP UPDATES", { checkForUpdate() }, true))
+                val updateCard = column().apply {
+                    setPadding(dp(16), dp(16), dp(16), dp(16))
+                    background = surface(panel, Color.rgb(93, 38, 43))
+                }
+                updateCard.addView(text("OAFLIX STUDIO", 10f, redSoft, true))
+                updateCard.addView(text("Version ${BuildConfig.VERSION_NAME}", 20f, white, true).apply { setPadding(0, dp(5), 0, dp(3)) })
+                updateCard.addView(text("Installed build ${BuildConfig.VERSION_CODE} • Updates install securely through Android.", 10f, muted))
+                updateStatusText = text("Check for the latest Studio release.", 11f, muted).apply { setPadding(0, dp(10), 0, dp(8)) }
+                updateCard.addView(updateStatusText)
+                updateCard.addView(button("CHECK FOR UPDATES", { checkForUpdate() }, true), LinearLayout.LayoutParams(-1, dp(48)))
+                content.addView(updateCard, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
                 content.addView(button("SIGN OUT", {
                     token = ""; prefs.edit().clear().apply(); showLogin()
                 }))
