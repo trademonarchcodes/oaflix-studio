@@ -361,10 +361,10 @@ class MainActivity : Activity() {
         val bellWrap = android.widget.FrameLayout(this).apply {
             isClickable = true; isFocusable = true
             contentDescription = "Open notifications"
-            setOnClickListener { openTab("More") }
+            setOnClickListener { openTab("Notifications") }
         }
         val bell = TextView(this).apply {
-            text = "♧"; textSize = 27f; gravity = Gravity.CENTER
+            text = "🔔"; textSize = 23f; gravity = Gravity.CENTER
             setTextColor(white); contentDescription = "Notifications"
         }
         bellWrap.addView(bell, android.widget.FrameLayout.LayoutParams(dp(48), dp(48)))
@@ -461,11 +461,13 @@ class MainActivity : Activity() {
                 Triple("Creators", "👥", "Creators"),
                 Triple("Analytics", "📊", "Analytics"),
                 Triple("Genres", "🏷", "Genres"),
+                Triple("Notifications", "🔔", "Notifications"),
                 Triple("More", "•••", "More")
             )
             isModerator -> listOf(
                 Triple("Home", "🏠", "Overview"),
                 Triple("Assigned reviews", "✔", "Reviews"),
+                Triple("Notifications", "🔔", "Notifications"),
                 Triple("More", "•••", "More")
             )
             else -> listOf(
@@ -635,6 +637,10 @@ class MainActivity : Activity() {
                 heading("Approved titles", "Submissions that have passed review and are approved for the OAFLIX catalogue.")
                 loadApprovedQueue()
             }
+            "Notifications" -> {
+                heading("Notifications", "Your OAFLIX Studio updates, review decisions and account alerts.")
+                loadNotifications()
+            }
             "Creators" -> {
                 heading("Creator community", "Membership, roles and access controls")
                 if (isSuperAdmin) loadCreators() else content.addView(text("Only Super Admins can manage creator access.", 12f, muted))
@@ -672,7 +678,7 @@ class MainActivity : Activity() {
                 loadCourses()
             }
             else -> {
-                heading("Your Studio", "Notifications, app updates and account")
+                heading("Your Studio", "Studio tools, app updates and account")
                 if (isSuperAdmin) {
                     sectionLabel("Platform command tools")
                     actionTile("◷", "Audience & views", "Real Viewer activity, audience reach and top titles", "Analytics")
@@ -691,8 +697,6 @@ class MainActivity : Activity() {
                     actionTile("＋", "Submit a film", "Prepare your next project for OAFLIX", "Submit")
                     actionTile("✦", "OAFLIX Learn", "Explore courses and creative development", "Learn")
                 }
-                sectionLabel("Your inbox")
-                loadNotifications()
                 sectionLabel("App & account")
                 val updateCard = column().apply {
                     setPadding(dp(16), dp(16), dp(16), dp(16))
@@ -1879,7 +1883,7 @@ class MainActivity : Activity() {
                     }
                     filter = "&id=in.(" + ids.joinToString(",") + ")"
                 }
-                val (code, raw) = request("/rest/v1/movie_submissions?select=id,title,producer,status,content_type,created_at,poster_path,video_path,requested_release_at&order=created_at.desc&limit=50$filter")
+                val (code, raw) = request("/rest/v1/movie_submissions?select=id,title,producer,status,content_type,created_at,poster_path,video_path,parent_content_id,parent_submission_id,requested_release_at&status=in.(pending,rejected)&order=created_at.desc&limit=50$filter")
                 val rows = JSONArray(raw)
                 runOnUiThread {
                     content.removeView(loading)
@@ -1897,7 +1901,11 @@ class MainActivity : Activity() {
                     for (i in 0 until rows.length()) {
                         val item = rows.getJSONObject(i)
                         val id = item.optString("id")
-                        val mediaReady = !item.isNull("poster_path") && (!item.isNull("video_path") || item.optString("content_type") == "series")
+                        val contentType = item.optString("content_type", "movie")
+                        val mediaReady = !item.isNull("poster_path") && (!item.isNull("video_path") || contentType == "series")
+                        val needsParent = contentType == "episode" || contentType == "movie_part"
+                        val parentReady = !needsParent || !item.isNull("parent_content_id")
+                        val canApprove = mediaReady && parentReady && item.optString("status") in listOf("pending", "rejected")
                         val tile = column().apply {
                             setPadding(dp(16), dp(16), dp(16), dp(16))
                             background = surface(panel, Color.rgb(65, 42, 46))
@@ -1920,13 +1928,22 @@ class MainActivity : Activity() {
                         } else {
                             tile.addView(text("Publisher has not selected a preferred release date.", 10f, muted))
                         }
-                        if (role == "super_admin" && mediaReady && item.optString("status") in listOf("pending", "rejected")) {
+                        if (role == "super_admin" && canApprove) {
                             tile.addView(button("APPROVE & PUBLISH NOW", { reviewNativeSubmission(id, "approved", "now") }, true))
                             if (requestedDate.isNotBlank() && requestedDate != "null") tile.addView(button("APPROVE FOR PUBLISHER'S PREFERRED DATE", { reviewNativeSubmission(id, "approved", "requested", requestedDate) }))
                             tile.addView(button("APPROVE & SCHEDULE — 1 WEEK", { reviewNativeSubmission(id, "approved", "week") }))
                             tile.addView(button("REJECT", { reviewNativeSubmission(id, "rejected") }))
                         } else if (role == "super_admin" && !mediaReady) {
-                            tile.addView(text(if (item.optString("content_type") == "series") "Waiting for series cover artwork." else "Waiting for both video and cover artwork.", 10f, muted))
+                            tile.addView(text(if (contentType == "series") "Waiting for series cover artwork." else "Waiting for both video and cover artwork.", 10f, muted))
+                        } else if (role == "super_admin" && needsParent && !parentReady) {
+                            val parentMessage = if (!item.isNull("parent_submission_id")) {
+                                "This episode is linked to a series submission that must be approved first. Approve the parent series, then return to this episode."
+                            } else if (contentType == "episode") {
+                                "This episode has no parent series linked. The creator must edit the submission and select its series before it can be approved."
+                            } else {
+                                "This movie part has no published parent movie linked. The creator must attach it to its parent movie first."
+                            }
+                            tile.addView(text(parentMessage, 10f, Color.rgb(255, 190, 130)))
                         }
                         content.addView(tile, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(9) })
                     }
@@ -2546,9 +2563,9 @@ class MainActivity : Activity() {
     }
     private fun openTab(tab: String) {
         val allowed = when {
-            isSuperAdmin -> setOf("Overview", "Library", "Reviews", "Approved", "Creators", "Analytics", "Applications", "Feedback", "Genres", "Submit", "Learn", "More")
-            isModerator -> setOf("Overview", "Reviews", "More")
-            else -> setOf("Overview", "Library", "Submit", "Learn", "More")
+            isSuperAdmin -> setOf("Overview", "Library", "Reviews", "Approved", "Creators", "Analytics", "Applications", "Feedback", "Genres", "Submit", "Learn", "Notifications", "More")
+            isModerator -> setOf("Overview", "Reviews", "Notifications", "More")
+            else -> setOf("Overview", "Library", "Submit", "Learn", "Notifications", "More")
         }
         if (tab !in allowed) {
             Toast.makeText(this, "This section is not available for your Studio role.", Toast.LENGTH_SHORT).show()
@@ -2569,7 +2586,7 @@ class MainActivity : Activity() {
             specs["Approved"] = "/rest/v1/movie_submissions?select=id&status=in.(approved,published)"
             specs["Library"] = "/rest/v1/movies?select=id&is_published=eq.true"
             specs["Creators"] = "/rest/v1/studio_memberships?select=id&status=eq.active"
-            specs["More"] = "/rest/v1/studio_notifications?select=id&user_id=eq.$userId&read_at=is.null"
+            specs["Notifications"] = "/rest/v1/studio_notifications?select=id&user_id=eq.$userId&read_at=is.null"
         } else if (isModerator) {
             specs["Reviews"] = "/rest/v1/studio_submission_assignments?select=submission_id&moderator_id=eq.$userId"
             specs["More"] = "/rest/v1/studio_notifications?select=id&user_id=eq.$userId&read_at=is.null"
@@ -2601,7 +2618,7 @@ class MainActivity : Activity() {
                         visibility = if (value > 0) View.VISIBLE else View.GONE
                     }
                 }
-                unreadNotificationCount = tabCountValues["More"] ?: unreadNotificationCount
+                unreadNotificationCount = tabCountValues["Notifications"] ?: unreadNotificationCount
                 notificationBellBadge?.apply {
                     text = if (unreadNotificationCount > 9) "9+" else unreadNotificationCount.toString()
                     visibility = if (unreadNotificationCount > 0) View.VISIBLE else View.GONE
@@ -2801,10 +2818,10 @@ class MainActivity : Activity() {
         thread {
             try {
                 val result = request("/rest/v1/studio_notifications?select=id,title,body,notification_type,created_at,read_at&user_id=eq.$userId&order=created_at.desc&limit=50")
+                if (result.first !in 200..299) throw Exception("Notifications request failed (HTTP ${result.first}): " + result.second.take(180))
                 val rows = JSONArray(result.second)
                 runOnUiThread {
                     content.removeView(loading)
-                    if (result.first !in 200..299) { content.addView(text("Unable to load notifications.", 13f, red)); return@runOnUiThread }
                     val unread = (0 until rows.length()).count { rows.getJSONObject(it).isNull("read_at") }
                     content.addView(text(unread.toString() + " UNREAD  •  " + rows.length() + " TOTAL", 10f, red, true))
                     if (rows.length() == 0) content.addView(text("You're all caught up.", 14f, muted))
@@ -2984,7 +3001,13 @@ class MainActivity : Activity() {
                             text = if (unreadNotificationCount > 9) "9+" else unreadNotificationCount.toString()
                             visibility = if (unreadNotificationCount > 0) View.VISIBLE else View.GONE
                         }
+                        tabCountValues["Notifications"] = unreadNotificationCount
+                        notificationBellBadge?.apply {
+                            text = if (unreadNotificationCount > 9) "9+" else unreadNotificationCount.toString()
+                            visibility = if (unreadNotificationCount > 0) View.VISIBLE else View.GONE
+                        }
                         Toast.makeText(this, "Marked as read", Toast.LENGTH_SHORT).show()
+                        refreshTabCounters()
                     } else Toast.makeText(this, "Could not mark as read. Check permissions.", Toast.LENGTH_LONG).show()
                 }
             } catch (_: Exception) { runOnUiThread { Toast.makeText(this, "Could not update notification.", Toast.LENGTH_LONG).show() } }
