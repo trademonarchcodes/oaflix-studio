@@ -1,0 +1,48 @@
+# OAFLIX Creator Studio website and Android releases
+
+## Website
+
+The fresh static website lives in `website/` and is intentionally isolated from the Android project.
+
+Deploy it with Cloudflare Pages after the final public domain is chosen:
+- Framework preset: None
+- Root directory: `website`
+- Build command: leave empty
+- Build output directory: `.`
+
+Pages includes the landing page, separate Creator registration, Creator sign-in, registration success, and APK download page. The download page reads the latest non-prerelease GitHub release from this repository.
+
+After the final Pages URL exists, add that exact URL and its `/success.html` path to Supabase Authentication → URL Configuration → Redirect URLs. The registration page sends the email confirmation redirect to the deployed `/success.html` page.
+
+The website uses only the Supabase publishable key. Never place a service-role key in this folder.
+
+## Creator account flow
+
+1. The applicant first submits a Creator application from OAFLIX Viewer.
+2. A Super Admin reviews the portfolio and contacts the applicant.
+3. After verification, the Admin sends the website's registration URL.
+4. The applicant creates a new, separate Creator Auth account.
+5. The success page displays the new Creator account UUID. The applicant shares this UUID with the OAFLIX team.
+6. The Super Admin manually adds that UUID under Studio → Creators. Only then does the Creator account have Studio membership.
+7. The Creator installs the APK and signs in with the new Creator account.
+
+Application status changes do not create or activate memberships.
+
+## Production Android release signing
+
+The Studio app has its own signing identity. Do not reuse the OAFLIX Viewer keystore.
+
+Create a permanent Android upload/release keystore on a secure computer and keep an offline backup. Never commit the keystore or passwords to GitHub. Add these repository Actions secrets in Settings → Secrets and variables → Actions:
+
+- `STUDIO_ANDROID_KEYSTORE_BASE64`: base64-encoded contents of the Studio .jks file
+- `STUDIO_ANDROID_KEYSTORE_PASSWORD`
+- `STUDIO_ANDROID_KEY_ALIAS`
+- `STUDIO_ANDROID_KEY_PASSWORD`
+
+The workflow refuses to publish if any secret is missing. It builds a production APK with application ID `com.devlyon.oaflixstudio`, verifies the APK signature and package ID, then publishes an official release. The native app checks only non-prerelease releases and offers the APK through Android's installer.
+
+Important: a debug APK previously installed with the `.debug` application ID cannot be upgraded in place to the production package. Install the first production-signed APK once; subsequent releases can update over it as long as the Studio keystore is preserved.
+
+## Versioning
+
+Increase the Android version code for every release. Use the workflow's manual dispatch inputs for controlled releases. Do not rotate or replace the Studio signing key after production distribution.
