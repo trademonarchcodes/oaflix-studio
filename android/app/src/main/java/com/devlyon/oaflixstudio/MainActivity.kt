@@ -1308,7 +1308,17 @@ class MainActivity : Activity() {
                     val assigned = JSONArray(assignmentRaw)
                     val ids = (0 until assigned.length()).map { assigned.getJSONObject(it).optString("submission_id") }.filter { it.isNotBlank() }
                     if (ids.isEmpty()) {
-                        runOnUiThread { content.removeView(loading); content.addView(text("No submissions are assigned to your review queue.", 13f, muted)) }
+                        runOnUiThread {
+                            content.removeView(loading)
+                            val emptyState = column().apply {
+                                gravity = Gravity.CENTER; setPadding(dp(22), dp(30), dp(22), dp(30))
+                                background = surface(panel, Color.rgb(61, 43, 47))
+                            }
+                            emptyState.addView(text("✓", 28f, redSoft, true))
+                            emptyState.addView(text("YOU'RE ALL CAUGHT UP", 11f, white, true).apply { setPadding(0, dp(9), 0, dp(5)) })
+                            emptyState.addView(text("No submissions are assigned to your review queue right now.", 12f, muted).apply { gravity = Gravity.CENTER })
+                            content.addView(emptyState)
+                        }
                         return@thread
                     }
                     filter = "&id=in.(" + ids.joinToString(",") + ")"
@@ -1318,15 +1328,36 @@ class MainActivity : Activity() {
                 runOnUiThread {
                     content.removeView(loading)
                     if (code !in 200..299) { content.addView(text("Unable to load review queue.", 13f, red)); return@runOnUiThread }
-                    if (rows.length() == 0) content.addView(text("The review queue is clear.", 13f, muted))
+                    if (rows.length() == 0) {
+                        val clear = column().apply {
+                            gravity = Gravity.CENTER; setPadding(dp(22), dp(30), dp(22), dp(30))
+                            background = surface(panel, Color.rgb(61, 43, 47))
+                        }
+                        clear.addView(text("✓", 28f, redSoft, true))
+                        clear.addView(text("QUEUE CLEAR", 11f, white, true).apply { setPadding(0, dp(9), 0, dp(5)) })
+                        clear.addView(text("There are no submissions waiting for review.", 12f, muted))
+                        content.addView(clear)
+                    }
                     for (i in 0 until rows.length()) {
                         val item = rows.getJSONObject(i)
                         val id = item.optString("id")
                         val mediaReady = !item.isNull("poster_path") && (!item.isNull("video_path") || item.optString("content_type") == "series")
-                        val tile = column().apply { setPadding(dp(15), dp(13), dp(15), dp(13)); background = surface(panel) }
-                        tile.addView(text(item.optString("title", "Untitled"), 15f, white, true))
-                        tile.addView(text(item.optString("producer", ""), 11f, muted))
-                        tile.addView(text(item.optString("status", "pending").uppercase(), 10f, redSoft, true))
+                        val tile = column().apply {
+                            setPadding(dp(16), dp(16), dp(16), dp(16))
+                            background = surface(panel, Color.rgb(65, 42, 46))
+                        }
+                        tile.addView(text(if (isModerator) "ASSIGNED SUBMISSION" else "SUBMISSION FOR REVIEW", 9f, redSoft, true).apply {
+                            letterSpacing = .16f
+                        })
+                        tile.addView(text(item.optString("title", "Untitled"), 16f, white, true).apply {
+                            setPadding(0, dp(6), 0, dp(3))
+                        })
+                        tile.addView(text("BY  " + item.optString("producer", "Unknown creator"), 10f, muted))
+                        val statusLabel = text(item.optString("status", "pending").uppercase(), 9f, redSoft, true).apply {
+                            setPadding(dp(9), dp(6), dp(9), dp(6))
+                            background = surface(Color.rgb(47, 25, 30), Color.rgb(101, 43, 51))
+                        }
+                        tile.addView(statusLabel, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(10); bottomMargin = dp(5) })
                         val requestedDate = item.optString("requested_release_at", "")
                         if (requestedDate.isNotBlank() && requestedDate != "null") {
                             tile.addView(text("PUBLISHER'S PREFERRED DATE: " + requestedDate.replace("T", " ").take(16), 11f, Color.rgb(255, 190, 130), true))
