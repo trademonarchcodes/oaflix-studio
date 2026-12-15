@@ -1,6 +1,13 @@
 package com.devlyon.oaflixstudio
 
 import android.app.Activity
+import android.app.DownloadManager
+import android.content.BroadcastReceiver
+import android.content.IntentFilter
+import android.os.Build
+import android.os.Environment
+import android.provider.Settings
+import android.content.pm.PackageManager
 import android.os.Bundle
 import android.content.Context
 import android.content.Intent
@@ -37,6 +44,28 @@ class MainActivity : Activity() {
     private var currentTab = "Overview"
     private val metricValueViews = mutableMapOf<String, TextView>()
     private var selectedPosterUri: Uri? = null
+    private var studioDownloadManager: DownloadManager? = null
+    private var studioDownloadId: Long = -1L
+    private var latestStudioApkUrl: String = ""
+    private var latestStudioTag: String = ""
+    private var pendingStudioInstallUri: Uri? = null
+    private var updateStatusText: TextView? = null
+    private var updateActionButton: TextView? = null
+    private val studioDownloadReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1L) != studioDownloadId) return
+            val uri = studioDownloadManager?.getUriForDownloadedFile(studioDownloadId)
+            if (uri == null) {
+                runOnUiThread { updateStatusText?.text = "Download failed. Check your connection and try again." }
+                return
+            }
+            pendingStudioInstallUri = uri
+            runOnUiThread {
+                updateStatusText?.text = "Update downloaded. Preparing Android installer…"
+                installStudioUpdateIfAllowed()
+            }
+        }
+    }
     private var selectedVideoUri: Uri? = null
     private val renditionUris = linkedMapOf<String, Uri>()
     private val subtitleUris = linkedMapOf<String, Uri>()
@@ -66,6 +95,10 @@ class MainActivity : Activity() {
         window.navigationBarColor = bg
         window.decorView.systemUiVisibility = 0
         showIntro()
+        studioDownloadManager = getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+        val downloadFilter = IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE)
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(studioDownloadReceiver, downloadFilter, Context.RECEIVER_NOT_EXPORTED)
+        else @Suppress("DEPRECATION") registerReceiver(studioDownloadReceiver, downloadFilter)
         thread {
             Thread.sleep(2100)
             runOnUiThread {
@@ -87,11 +120,20 @@ class MainActivity : Activity() {
         TextView(this).apply {
             text = label; textSize = 14f; gravity = Gravity.CENTER
             setTextColor(white); setPadding(dp(16), dp(13), dp(16), dp(13))
-            setBackgroundColor(if (primary) red else Color.rgb(42, 42, 50))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(14).toFloat()
+                setColor(if (primary) red else Color.rgb(35, 29, 32))
+                setStroke(dp(1), if (primary) Color.rgb(255, 91, 101) else Color.rgb(78, 57, 62))
+            }
+            elevation = dp(if (primary) 3 else 1).toFloat()
+            isClickable = true; isFocusable = true
             setOnClickListener { action() }
         }
     private fun shell() {
-        root = column().apply { setBackgroundColor(bg) }
+        root = column().apply {
+            background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                intArrayOf(Color.rgb(9, 8, 10), Color.rgb(19, 10, 12), Color.rgb(11, 9, 12)))
+        }
         setContentView(root)
     }
     private fun showIntro() {
@@ -223,8 +265,10 @@ class MainActivity : Activity() {
             typeface = bodyFace
         }
         header.addView(rolePill)
+        header.background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+            intArrayOf(Color.rgb(21, 12, 15), Color.rgb(12, 10, 12)))
         root.addView(header)
-        root.addView(View(this).apply { setBackgroundColor(Color.rgb(55, 29, 30)) }, LinearLayout.LayoutParams(-1, dp(1)))
+        root.addView(View(this).apply { setBackgroundColor(Color.rgb(115, 31, 43)) }, LinearLayout.LayoutParams(-1, dp(1)))
         val scroller = ScrollView(this).apply { clipToPadding = false }
         content = column().apply { setPadding(dp(20), dp(22), dp(20), dp(30)) }
         scroller.addView(content)
@@ -232,7 +276,9 @@ class MainActivity : Activity() {
         nav = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            setBackgroundColor(Color.rgb(20, 10, 11))
+            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(Color.rgb(22, 12, 15), Color.rgb(10, 9, 11)))
+            setPadding(dp(8), dp(8), dp(8), dp(8))
             setPadding(dp(8), dp(8), dp(8), dp(8))
             elevation = dp(18).toFloat()
         }
@@ -1520,17 +1566,102 @@ class MainActivity : Activity() {
         }
     }
     private fun checkForUpdate() {
-        Toast.makeText(this, "Checking the OAFLIX Studio release channel…", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "Checking for OAFLIX Studio updates…", Toast.LENGTH_SHORT).show()
         thread {
             try {
-                val c = (URL("https://api.github.com/repos/trademonarchcodes/oaflix-studio/releases/latest").openConnection() as HttpURLConnection)
-                c.setRequestProperty("Accept", "application/vnd.github+json")
-                val raw = c.inputStream.bufferedReader().use { it.readText() }; c.disconnect()
-                val release = JSONObject(raw)
-                val tag = release.optString("tag_name", "latest")
-                runOnUiThread { Toast.makeText(this, "Latest release: $tag. APK installation is offered when a signed release is published.", Toast.LENGTH_LONG).show() }
-            } catch (_: Exception) { runOnUiThread { Toast.makeText(this, "No published Android release was found yet.", Toast.LENGTH_LONG).show() } }
+                val connection = (URL("https://api.github.com/repos/trademonarchcodes/oaflix-studio/releases?per_page=30").openConnection() as HttpURLConnection)
+                connection.connectTimeout = 15000; connection.readTimeout = 20000
+                connection.setRequestProperty("Accept", "application/vnd.github+json")
+                connection.setRequestProperty("User-Agent", "OAFLIX-Studio-Android")
+                val status = connection.responseCode
+                val raw = (if (status in 200..299) connection.inputStream else connection.errorStream)?.bufferedReader()?.use { it.readText() } ?: "[]"
+                connection.disconnect()
+                if (status !in 200..299) throw Exception("Update service returned HTTP $status")
+                val releases = JSONArray(raw)
+                var bestBuild = -1
+                var bestTag = ""
+                var bestUrl = ""
+                for (i in 0 until releases.length()) {
+                    val release = releases.optJSONObject(i) ?: continue
+                    val tag = release.optString("tag_name")
+                    val build = Regex("studio-android-build-(\\d+)").find(tag)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: continue
+                    if (release.optBoolean("draft", false)) continue
+                    val assets = release.optJSONArray("assets") ?: continue
+                    for (a in 0 until assets.length()) {
+                        val asset = assets.optJSONObject(a) ?: continue
+                        if (!asset.optString("name").endsWith(".apk", true)) continue
+                        val url = asset.optString("browser_download_url")
+                        if (url.startsWith("https://github.com/trademonarchcodes/oaflix-studio/releases/download/" ) && build > bestBuild) {
+                            bestBuild = build; bestTag = tag; bestUrl = url
+                        }
+                    }
+                }
+                if (bestUrl.isBlank()) throw Exception("No installable Studio APK release was found.")
+                latestStudioApkUrl = bestUrl; latestStudioTag = bestTag
+                runOnUiThread { showStudioUpdateDialog(bestBuild) }
+            } catch (e: Exception) {
+                runOnUiThread { AlertDialog.Builder(this).setTitle("Update check failed")
+                    .setMessage(e.message ?: "Could not check for Studio updates.")
+                    .setPositiveButton("OK", null).show() }
+            }
         }
+    }
+
+    private fun showStudioUpdateDialog(latestBuild: Int) {
+        val installed = BuildConfig.VERSION_CODE
+        val available = latestBuild > installed
+        AlertDialog.Builder(this)
+            .setTitle(if (available) "OAFLIX Studio update available" else "OAFLIX Studio is up to date")
+            .setMessage("Installed build: $installed\\nLatest build: $latestBuild\\n\\n" +
+                if (available) "Download the latest Studio APK. Android will ask you to confirm installation." else "You already have the latest published Studio build.")
+            .setNegativeButton("CLOSE", null)
+            .setPositiveButton(if (available) "DOWNLOAD UPDATE" else "CHECK AGAIN") { _, _ ->
+                if (available) downloadStudioUpdate() else checkForUpdate()
+            }.show()
+    }
+
+    private fun downloadStudioUpdate() {
+        try {
+            if (latestStudioApkUrl.isBlank()) { checkForUpdate(); return }
+            val request = DownloadManager.Request(Uri.parse(latestStudioApkUrl))
+                .setTitle("OAFLIX Studio update")
+                .setDescription("Downloading $latestStudioTag")
+                .setMimeType("application/vnd.android.package-archive")
+                .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                .setAllowedOverMetered(true).setAllowedOverRoaming(false)
+                .setDestinationInExternalFilesDir(this, Environment.DIRECTORY_DOWNLOADS, "OAFLIX-Studio-update.apk")
+            studioDownloadId = studioDownloadManager?.enqueue(request) ?: -1L
+            if (studioDownloadId < 0) throw Exception("Android could not start the APK download.")
+            updateStatusText?.text = "Downloading $latestStudioTag… Check your notifications for progress."
+            Toast.makeText(this, "Studio update download started.", Toast.LENGTH_LONG).show()
+        } catch (e: Exception) {
+            Toast.makeText(this, e.message ?: "Could not download the update.", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun installStudioUpdateIfAllowed() {
+        val uri = pendingStudioInstallUri ?: return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !packageManager.canRequestPackageInstalls()) {
+            Toast.makeText(this, "Allow OAFLIX Studio to install updates, then return here.", Toast.LENGTH_LONG).show()
+            startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
+            return
+        }
+        val install = Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        startActivity(install)
+        pendingStudioInstallUri = null
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (pendingStudioInstallUri != null && (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || packageManager.canRequestPackageInstalls())) {
+            installStudioUpdateIfAllowed()
+        }
+    }
+
+    override fun onDestroy() {
+        runCatching { unregisterReceiver(studioDownloadReceiver) }
+        super.onDestroy()
     }
     override fun onBackPressed() {
         if (::content.isInitialized && currentTab != "Overview") openTab("Overview") else super.onBackPressed()
