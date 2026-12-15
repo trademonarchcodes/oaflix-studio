@@ -446,12 +446,51 @@ class MainActivity : Activity() {
         val synopsisInput = field("Synopsis", true)
         val genresInput = field("Genres separated by commas")
         val ratingInput = field("Content rating (e.g. 13+)")
+        val contentType = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item,
+                listOf("Single movie" to "movie", "Series" to "series", "Episode" to "episode",
+                    "Documentary" to "documentary", "Short film" to "short_film", "Movie part" to "movie_part"))
+        }
+        val parentTitle = Spinner(this)
+        val seasonInput = field("Season number").apply { inputType = 2 }
+        val episodeInput = field("Episode number").apply { inputType = 2 }
+        val partInput = field("Part number").apply { inputType = 2 }
+        val episodeTitleInput = field("Episode / part title (optional)")
+        val parentTitles = mutableListOf<Pair<String,String>>()
         var requestedReleaseAt: String? = null
         val releaseDateStatus = text("No preferred release date selected", 11f, muted)
         form.addView(text("NEW SUBMISSION", 11f, redSoft, true))
+        form.addView(text("CONTENT TYPE", 9f, redSoft, true).apply { setPadding(0, dp(12), 0, dp(4)) })
+        form.addView(contentType, LinearLayout.LayoutParams(-1, dp(52)))
+        form.addView(parentTitle, LinearLayout.LayoutParams(-1, dp(52)))
+        listOf(seasonInput, episodeInput, partInput, episodeTitleInput).forEach { form.addView(it, LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(7) }) }
+        fun syncTypeFields() {
+            val type = (contentType.selectedItem as? Pair<*, *>)?.second?.toString() ?: "movie"
+            parentTitle.visibility = if (type == "episode" || type == "movie_part") View.VISIBLE else View.GONE
+            seasonInput.visibility = if (type == "episode") View.VISIBLE else View.GONE
+            episodeInput.visibility = if (type == "episode") View.VISIBLE else View.GONE
+            partInput.visibility = if (type == "movie_part") View.VISIBLE else View.GONE
+            episodeTitleInput.visibility = if (type == "episode" || type == "movie_part") View.VISIBLE else View.GONE
+        }
+        contentType.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+            override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
+            override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) = syncTypeFields()
+        }
+        thread {
+            try {
+                val (_, raw) = request("/rest/v1/movies?select=id,title,content_type&is_published=eq.true&content_type=in.(movie,series)&order=title.asc&limit=500")
+                val rows = JSONArray(raw)
+                for (i in 0 until rows.length()) { val row = rows.getJSONObject(i); parentTitles.add(row.optString("id") to row.optString("title")) }
+                runOnUiThread {
+                    val labels = listOf("Choose parent title") + parentTitles.map { it.second }
+                    parentTitle.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, labels)
+                }
+            } catch (_: Exception) {}
+        }
         listOf(titleInput, producerInput, directorInput, runtimeInput, synopsisInput, genresInput, ratingInput).forEach { input ->
             form.addView(input, LinearLayout.LayoutParams(-1, if (input === synopsisInput) dp(110) else dp(52)).apply { topMargin = dp(9) })
         }
+        syncTypeFields()
         posterFileStatus = text("No cover artwork selected", 11f, muted)
         videoFileStatus = text("No video selected", 11f, muted)
         form.addView(text("PREFERRED RELEASE DATE", 9f, redSoft, true).apply { setPadding(0, dp(14), 0, dp(3)) })
@@ -504,10 +543,10 @@ class MainActivity : Activity() {
         val status = text("", 12f, red)
         form.addView(status)
         form.addView(button("SAVE METADATA DRAFT", {
-            saveNativeSubmission(titleInput, producerInput, directorInput, runtimeInput, synopsisInput, genresInput, ratingInput, status, false, requestedReleaseAt)
+            saveNativeSubmission(titleInput, producerInput, directorInput, runtimeInput, synopsisInput, genresInput, ratingInput, status, false, requestedReleaseAt, contentType, parentTitle, parentTitles, seasonInput, episodeInput, partInput, episodeTitleInput)
         }))
         form.addView(button("UPLOAD & SUBMIT FOR REVIEW", {
-            saveNativeSubmission(titleInput, producerInput, directorInput, runtimeInput, synopsisInput, genresInput, ratingInput, status, true, requestedReleaseAt)
+            saveNativeSubmission(titleInput, producerInput, directorInput, runtimeInput, synopsisInput, genresInput, ratingInput, status, true, requestedReleaseAt, contentType, parentTitle, parentTitles, seasonInput, episodeInput, partInput, episodeTitleInput)
         }, true))
         content.addView(form)
     }
@@ -598,10 +637,18 @@ class MainActivity : Activity() {
     private fun saveNativeSubmission(
         titleInput: EditText, producerInput: EditText, directorInput: EditText,
         runtimeInput: EditText, synopsisInput: EditText, genresInput: EditText,
-        ratingInput: EditText, status: TextView, upload: Boolean, requestedReleaseAt: String?
+        ratingInput: EditText, status: TextView, upload: Boolean, requestedReleaseAt: String?, contentType: Spinner, parentTitle: Spinner, parentTitles: List<Pair<String,String>>, seasonInput: EditText, episodeInput: EditText, partInput: EditText, episodeTitleInput: EditText
     ) {
         val titleValue = titleInput.text.toString().trim()
         val producerValue = producerInput.text.toString().trim()
+        val type = (contentType.selectedItem as? Pair<*, *>)?.second?.toString() ?: "movie"
+        val parentId = parentTitles.getOrNull(parentTitle.selectedItemPosition - 1)?.first
+        val seasonNo = seasonInput.text.toString().toIntOrNull()
+        val episodeNo = episodeInput.text.toString().toIntOrNull()
+        val partNo = partInput.text.toString().toIntOrNull()
+        if (type == "episode" && (parentId == null || seasonNo == null || episodeNo == null)) { status.text = "Choose a series and enter season and episode numbers."; return }
+        if (type == "movie_part" && (parentId == null || partNo == null)) { status.text = "Choose a movie and enter the part number."; return }
+        if (type == "series" && upload) { status.text = "Save the series first, then submit its episodes separately."; return }
         if (titleValue.isBlank() || producerValue.isBlank()) {
             status.text = "Film title and producer are required."; return
         }
@@ -642,6 +689,9 @@ class MainActivity : Activity() {
                     .put("runtime_minutes", runtimeInput.text.toString().trim().toIntOrNull() ?: JSONObject.NULL)
                     .put("genres", JSONArray(genresInput.text.toString().split(",").map { it.trim() }.filter { it.isNotBlank() }))
                     .put("content_rating", ratingInput.text.toString().trim().ifBlank { JSONObject.NULL })
+                    .put("content_type", type).put("parent_content_id", parentId ?: JSONObject.NULL)
+                    .put("season_number", seasonNo ?: JSONObject.NULL).put("episode_number", episodeNo ?: JSONObject.NULL)
+                    .put("part_number", partNo ?: JSONObject.NULL).put("episode_title", episodeTitleInput.text.toString().trim().ifBlank { JSONObject.NULL })
                     .put("requested_release_at", requestedReleaseAt ?: JSONObject.NULL)
                     .put("playback_sources", JSONArray())
                     .put("subtitle_tracks", JSONArray())
