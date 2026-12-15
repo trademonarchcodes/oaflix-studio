@@ -221,10 +221,34 @@ class MainActivity : Activity() {
         val pass = EditText(this).apply {
             hint = "Password"; setTextColor(white); setHintTextColor(muted)
             setSingleLine(); setPadding(dp(14), dp(14), dp(14), dp(14))
-            setBackgroundColor(panel); inputType = 129
+            setBackgroundColor(panel); inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+        }
+        var passwordVisible = false
+        val passwordRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = surface(panel, Color.rgb(75, 37, 40))
+            addView(pass, LinearLayout.LayoutParams(0, dp(54), 1f))
+            val eye = TextView(this@MainActivity).apply {
+                text = "👀"; textSize = 20f; gravity = Gravity.CENTER
+                setTextColor(white); setPadding(dp(12), 0, dp(14), 0)
+                contentDescription = "Show password"
+                isClickable = true; isFocusable = true
+                setOnClickListener {
+                    passwordVisible = !passwordVisible
+                    val cursor = pass.selectionStart.coerceAtLeast(0)
+                    pass.inputType = if (passwordVisible)
+                        android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+                    else android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+                    pass.setSelection(cursor.coerceAtMost(pass.text.length))
+                    text = if (passwordVisible) "🙈" else "👀"
+                    contentDescription = if (passwordVisible) "Hide password" else "Show password"
+                }
+            }
+            addView(eye, LinearLayout.LayoutParams(dp(52), -1))
         }
         wrap.addView(email, LinearLayout.LayoutParams(-1, dp(54)).apply { topMargin = dp(30) })
-        wrap.addView(pass, LinearLayout.LayoutParams(-1, dp(54)).apply { topMargin = dp(14) })
+        wrap.addView(passwordRow, LinearLayout.LayoutParams(-1, dp(54)).apply { topMargin = dp(14) })
         val status = text(message, 13f, red)
         wrap.addView(status)
         wrap.addView(button("SIGN IN TO STUDIO", {
