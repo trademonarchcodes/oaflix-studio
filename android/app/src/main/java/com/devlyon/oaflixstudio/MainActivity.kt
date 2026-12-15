@@ -2035,11 +2035,17 @@ class MainActivity : Activity() {
                     if (applicantId.isBlank()) throw IllegalStateException("The applicant account could not be identified.")
                     val existing = request("/rest/v1/studio_memberships?select=user_id,role,status&user_id=eq.$applicantId")
                     if (existing.first !in 200..299) throw IllegalStateException("Could not verify existing Studio access.")
-                    if (JSONArray(existing.second).length() == 0) {
+                    val existingMemberships = JSONArray(existing.second)
+                    if (existingMemberships.length() == 0) {
                         val membership = JSONObject().put("user_id", applicantId).put("role", "creator")
                             .put("status", "active").put("created_by", userId)
                         val granted = request("/rest/v1/studio_memberships", "POST", membership)
                         if (granted.first !in 200..299) throw IllegalStateException("Creator access could not be granted: " + granted.second.take(140))
+                    } else {
+                        val current = existingMemberships.getJSONObject(0)
+                        if (current.optString("role") == "creator" && current.optString("status") == "suspended") {
+                            throw IllegalStateException("This account already has suspended Creator access. Restore it from Creator management before approving this request.")
+                        }
                     }
                 }
                 val body = JSONObject().put("status", status)
@@ -2048,7 +2054,7 @@ class MainActivity : Activity() {
                 val result = request("/rest/v1/$table?id=eq.$id", "PATCH", body)
                 runOnUiThread {
                     if (result.first in 200..299) {
-                        Toast.makeText(this, if (table == "creator_applications" && status == "approved") "Application approved. Creator access granted." else "Updated: " + status.replace('_',' '), Toast.LENGTH_LONG).show()
+                        Toast.makeText(this, if (table == "creator_applications" && status == "approved") "Application approved. Existing Studio access was preserved or Creator access was granted." else "Updated: " + status.replace('_',' '), Toast.LENGTH_LONG).show()
                         renderTab(currentTab)
                     } else Toast.makeText(this, "Could not update status. Check database permissions.", Toast.LENGTH_LONG).show()
                 }
