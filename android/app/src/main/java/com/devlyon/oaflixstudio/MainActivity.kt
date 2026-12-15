@@ -28,11 +28,17 @@ class MainActivity : Activity() {
     private lateinit var content: LinearLayout
     private lateinit var nav: LinearLayout
     private var currentTab = "Overview"
-    private val bg = Color.rgb(9, 9, 12)
-    private val panel = Color.rgb(22, 22, 28)
-    private val red = Color.rgb(231, 36, 57)
-    private val muted = Color.rgb(157, 159, 170)
-    private val white = Color.WHITE
+    // OAFLIX Viewer visual language: cinematic black, oxblood surfaces and signal red.
+    private val bg = Color.rgb(16, 8, 8)
+    private val panel = Color.rgb(29, 17, 17)
+    private val panelRaised = Color.rgb(39, 20, 22)
+    private val red = Color.rgb(229, 9, 20)
+    private val redSoft = Color.rgb(255, 104, 112)
+    private val muted = Color.rgb(184, 166, 166)
+    private val white = Color.rgb(255, 245, 245)
+    private val displayFace = Typeface.create("sans-serif-black", Typeface.NORMAL)
+    private val bodyFace = Typeface.create("sans-serif", Typeface.NORMAL)
+    private val isAdmin: Boolean get() = role == "super_admin" || role == "moderator"
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -54,7 +60,7 @@ class MainActivity : Activity() {
     private fun text(value: String, size: Float, color: Int = white, bold: Boolean = false): TextView =
         TextView(this).apply {
             text = value; textSize = size; setTextColor(color)
-            if (bold) setTypeface(Typeface.create("sans-serif-bold", Typeface.NORMAL))
+            setTypeface(if (bold) displayFace else bodyFace)
             setPadding(0, dp(4), 0, dp(4))
         }
     private fun button(label: String, action: () -> Unit, primary: Boolean = false): TextView =
@@ -167,121 +173,231 @@ class MainActivity : Activity() {
         c.addView(text(note, 11f, muted))
         content.addView(c, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
     }
+    private fun surface(color: Int = panel, stroke: Int = Color.rgb(75, 37, 40)): GradientDrawable =
+        GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dp(20).toFloat()
+            setColor(color)
+            setStroke(dp(1), stroke)
+        }
+
     private fun showDashboard() {
         shell()
         val header = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(20), dp(15), dp(20), dp(15))
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(22), dp(16), dp(22), dp(13))
+            setBackgroundColor(bg)
         }
         val brand = column()
-        brand.addView(text("OAFLIX", 19f, white, true))
-        brand.addView(text("STUDIO", 9f, red, true))
+        brand.addView(text("OAFLIX", 21f, white, true).apply { letterSpacing = .08f })
+        brand.addView(text(if (isAdmin) "STUDIO  /  COMMAND" else "STUDIO  /  CREATOR", 9f, redSoft, true).apply { letterSpacing = .14f })
         header.addView(brand, LinearLayout.LayoutParams(0, -2, 1f))
-        header.addView(text("●  SECURE", 10f, Color.rgb(105, 207, 142), true))
+        val rolePill = TextView(this).apply {
+            text = if (isAdmin) "●  " + role.replace('_',' ').uppercase() else "●  CREATOR"
+            textSize = 9f; setTextColor(redSoft); gravity = Gravity.CENTER
+            setPadding(dp(12), dp(8), dp(12), dp(8)); background = surface(panelRaised, Color.rgb(93, 38, 43))
+            typeface = bodyFace
+        }
+        header.addView(rolePill)
         root.addView(header)
-        val scroller = ScrollView(this)
-        content = column().apply { setPadding(dp(20), dp(14), dp(20), dp(24)) }
+        root.addView(View(this).apply { setBackgroundColor(Color.rgb(55, 29, 30)) }, LinearLayout.LayoutParams(-1, dp(1)))
+        val scroller = ScrollView(this).apply { clipToPadding = false }
+        content = column().apply { setPadding(dp(20), dp(22), dp(20), dp(30)) }
         scroller.addView(content)
         root.addView(scroller, LinearLayout.LayoutParams(-1, 0, 1f))
         nav = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            setBackgroundColor(Color.rgb(15, 15, 20))
+            setBackgroundColor(Color.rgb(20, 10, 11))
             setPadding(dp(8), dp(8), dp(8), dp(8))
-            elevation = dp(12).toFloat()
+            elevation = dp(18).toFloat()
         }
-        root.addView(nav, LinearLayout.LayoutParams(-1, dp(82)))
-        renderTab("Overview")
+        root.addView(nav, LinearLayout.LayoutParams(-1, dp(78)))
+        currentTab = "Overview"
+        renderTab(currentTab)
         buildNav()
         loadOverview()
     }
+
     private fun buildNav() {
         nav.removeAllViews()
-        val items = listOf(
+        val items = if (isAdmin) listOf(
             Triple("Home", "⌂", "Overview"),
             Triple("Library", "▣", "Library"),
             Triple("Reviews", "✓", "Reviews"),
+            Triple("Creators", "♙", "Creators"),
+            Triple("More", "•••", "More")
+        ) else listOf(
+            Triple("Home", "⌂", "Overview"),
+            Triple("My Films", "▣", "Library"),
+            Triple("Submit", "＋", "Submit"),
             Triple("Learn", "✦", "Learn"),
-            Triple("More", "☰", "More")
+            Triple("More", "•••", "More")
         )
         items.forEach { (item, symbol, destination) ->
-            val selected = (item == "Home" && currentTab == "Overview") || item == currentTab
+            val selected = currentTab == destination
             val tile = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER
-                setPadding(dp(3), dp(5), dp(3), dp(5))
-                background = GradientDrawable().apply {
-                    shape = GradientDrawable.RECTANGLE
-                    cornerRadius = dp(15).toFloat()
-                    setColor(if (selected) Color.rgb(61, 20, 30) else Color.TRANSPARENT)
-                    if (selected) setStroke(dp(1), Color.rgb(112, 31, 49))
-                }
-                isClickable = true
-                isFocusable = true
-                setOnClickListener { currentTab = destination; renderTab(currentTab); buildNav() }
+                setPadding(dp(2), dp(5), dp(2), dp(5))
+                background = if (selected) surface(Color.rgb(55, 20, 25), Color.rgb(117, 37, 47))
+                    else GradientDrawable().apply { setColor(Color.TRANSPARENT); cornerRadius = dp(15).toFloat() }
+                isClickable = true; isFocusable = true
+                setOnClickListener { openTab(destination) }
             }
             val icon = TextView(this).apply {
-                text = symbol; textSize = 24f; gravity = Gravity.CENTER
-                setTextColor(if (selected) Color.rgb(255, 83, 105) else Color.rgb(177, 179, 190))
-                setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL))
+                text = symbol; textSize = 22f; gravity = Gravity.CENTER
+                setTextColor(if (selected) redSoft else Color.rgb(185, 163, 163))
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
                 includeFontPadding = false
             }
             val label = TextView(this).apply {
-                text = item; textSize = 10.5f; gravity = Gravity.CENTER
+                text = item; textSize = 9.5f; gravity = Gravity.CENTER
                 setTextColor(if (selected) white else muted)
-                setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL))
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
                 includeFontPadding = false
-                setPadding(0, dp(3), 0, 0)
+                setPadding(0, dp(4), 0, 0)
             }
             tile.addView(icon); tile.addView(label)
             nav.addView(tile, LinearLayout.LayoutParams(0, -1, 1f).apply { setMargins(dp(3), 0, dp(3), 0) })
         }
     }
+
+    private fun sectionLabel(value: String) {
+        content.addView(text(value.uppercase(), 9f, redSoft, true).apply {
+            letterSpacing = .18f; setPadding(0, dp(20), 0, dp(10))
+        })
+    }
+
+    private fun heroPanel(kicker: String, title: String, copy: String, action: String, destination: String) {
+        val box = column().apply {
+            setPadding(dp(20), dp(20), dp(20), dp(20))
+            background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                intArrayOf(Color.rgb(76, 20, 28), Color.rgb(37, 15, 18), Color.rgb(27, 15, 16))).apply {
+                cornerRadius = dp(22).toFloat()
+                setStroke(dp(1), Color.rgb(112, 43, 49))
+            }
+        }
+        box.addView(text(kicker.uppercase(), 9f, Color.rgb(255, 164, 164), true).apply { letterSpacing = .18f })
+        box.addView(text(title, 27f, white, true).apply { setPadding(0, dp(11), 0, dp(6)) })
+        box.addView(text(copy, 12f, Color.rgb(220, 194, 194)).apply { setPadding(0, 0, 0, dp(16)) })
+        box.addView(button(action, { openTab(destination) }, true).apply {
+            background = GradientDrawable().apply { cornerRadius = dp(10).toFloat(); setColor(red) }
+            gravity = Gravity.CENTER; setPadding(dp(16), dp(13), dp(16), dp(13))
+        }, LinearLayout.LayoutParams(-1, dp(48)))
+        content.addView(box, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
+    }
+
+    private fun metricCard(title: String, value: String, note: String): LinearLayout {
+        val c = column().apply {
+            setPadding(dp(15), dp(14), dp(15), dp(14))
+            background = surface(panel, Color.rgb(66, 37, 39))
+        }
+        c.addView(text(title.uppercase(), 8.5f, muted, true).apply { letterSpacing = .08f })
+        c.addView(text(value, 25f, white, true).apply { setPadding(0, dp(8), 0, dp(2)) })
+        c.addView(text(note, 10f, muted))
+        return c
+    }
+
+    private fun metricRow(a: Triple<String,String,String>, b: Triple<String,String,String>) {
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        row.addView(metricCard(a.first, a.second, a.third), LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(5) })
+        row.addView(metricCard(b.first, b.second, b.third), LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(5) })
+        content.addView(row, LinearLayout.LayoutParams(-1, -2))
+    }
+
     private fun renderTab(tab: String) {
         content.removeAllViews()
         when (tab) {
             "Overview" -> {
-                content.addView(text("YOUR CONTROL ROOM", 10f, red, true))
-                content.addView(text("Good to see you.", 29f, white, true))
-                content.addView(text("$userEmail  •  ${role.replace('_',' ').uppercase()}", 12f, muted))
-                content.addView(text("Your OAFLIX workspace, at a glance.", 14f, muted).apply { setPadding(0, dp(4), 0, dp(20)) })
-                card("Published titles", "…", "Loading catalogue")
-                card("Pending reviews", "…", "Submission queue")
-                card("Studio members", "…", "Active workspace access")
-                card("Notifications", "…", "Unread updates")
-                content.addView(text("QUICK ACTIONS", 10f, red, true).apply { setPadding(0, dp(18), 0, dp(10)) })
-                content.addView(button("＋  Upload content", { openTab("Library") }, true))
-                content.addView(button("Review submissions", { openTab("Reviews") }).apply { setPadding(0, dp(16), 0, dp(16)) })
-                content.addView(button("View notifications", { openTab("More") }).apply { setPadding(0, dp(16), 0, dp(16)) })
+                content.addView(text(if (isAdmin) "THE STUDIO AT A GLANCE" else "YOUR CREATOR SPACE", 9f, redSoft, true).apply { letterSpacing = .2f })
+                content.addView(text(if (isAdmin) "Command centre." else "Create something unforgettable.", if (isAdmin) 31f else 28f, white, true).apply { setPadding(0, dp(8), 0, dp(5)) })
+                content.addView(text(userEmail, 11f, muted).apply { setPadding(0, 0, 0, dp(18)) })
+                if (isAdmin) {
+                    heroPanel("OAFLIX STUDIO", "Your platform.\nYour vision.", "Oversee the catalogue, review new submissions and keep the creator community moving.", "OPEN REVIEW QUEUE   →", "Reviews")
+                    sectionLabel("Platform pulse")
+                    metricRow(Triple("Published titles", "…", "Catalogue"), Triple("Pending reviews", "…", "Needs attention"))
+                    metricRow(Triple("Studio members", "…", "Active access"), Triple("Unread updates", "…", "Your inbox"))
+                    sectionLabel("Management shortcuts")
+                    actionTile("▣", "Manage catalogue", "Films, artwork and metadata", "Library")
+                    actionTile("✓", "Moderate submissions", "Review and make publishing decisions", "Reviews")
+                    actionTile("♙", "Creator access", "Memberships and invitations", "Creators")
+                } else {
+                    heroPanel("YOUR NEXT STORY STARTS HERE", "Make it.\nShare it.\nOwn the moment.", "Your workspace for building films, tracking submissions and growing your craft.", "START A SUBMISSION   →", "Submit")
+                    sectionLabel("Your workspace")
+                    metricRow(Triple("My submissions", "—", "Your projects"), Triple("Learning", "→", "Build your skills"))
+                    sectionLabel("Keep creating")
+                    actionTile("▣", "My films", "Your content and submission history", "Library")
+                    actionTile("＋", "Submit a film", "Send your next project to OAFLIX", "Submit")
+                    actionTile("✦", "OAFLIX LEARN", "Courses and creative development", "Learn")
+                }
             }
             "Library" -> {
-                heading("Content Library", "Your catalogue and media workspace")
-                loadList("/rest/v1/movies?select=*&order=created_at.desc&limit=30", "No titles are available yet.")
-                content.addView(button("Open Studio web uploader", { Toast.makeText(this, "Native upload workflow is being added; existing secure web uploader remains available in your browser.", Toast.LENGTH_LONG).show() }))
+                heading(if (isAdmin) "The catalogue" else "My films", if (isAdmin) "The complete OAFLIX content library" else "Your creator content workspace")
+                if (isAdmin) {
+                    loadList("/rest/v1/movies?select=*&order=created_at.desc&limit=30", "The catalogue is waiting for its next title.")
+                } else {
+                    loadList("/rest/v1/movie_submissions?select=*&created_by=eq.$userId&order=created_at.desc&limit=30", "Your submissions will appear here.")
+                }
+                if (isAdmin) content.addView(button("＋  OPEN CONTENT WORKSPACE", { Toast.makeText(this, "The secure full uploader is available in OAFLIX Studio web; native upload is being built.", Toast.LENGTH_LONG).show() }, true))
             }
             "Reviews" -> {
-                heading("Submission Reviews", "Creator submissions awaiting moderation")
-                loadList("/rest/v1/movie_submissions?select=*&order=created_at.desc&limit=30", "There are no submissions to show.")
+                heading("Review queue", "Creator submissions awaiting moderation")
+                loadList("/rest/v1/movie_submissions?select=*&order=created_at.desc&limit=30", "The review queue is clear.")
+            }
+            "Creators" -> {
+                heading("Creator community", "Membership and access overview")
+                loadList("/rest/v1/studio_memberships?select=*&order=created_at.desc&limit=30", "No creator memberships were returned.")
+            }
+            "Submit" -> {
+                heading("Submit a film", "Send your work to the OAFLIX editorial team")
+                heroPanel("CREATOR SUBMISSIONS", "Your story deserves a screen.", "Prepare your film and submit it through the secure Studio upload workflow. Your submission will be reviewed by the OAFLIX team.", "OPEN SUBMISSION WORKSPACE", "Library")
+                content.addView(text("Your submissions and their review status will appear under My Films.", 12f, muted))
             }
             "Learn" -> {
-                heading("OAFLIX LEARN", "Courses, lessons and learning activity")
+                heading("OAFLIX LEARN", "Courses and creative development")
                 if (role == "creator" || role == "super_admin") {
                     content.addView(button("＋  CREATE COURSE", { showCreateCourse() }, true), LinearLayout.LayoutParams(-1, dp(50)).apply { bottomMargin = dp(14) })
                 }
-                loadList("/rest/v1/studio_courses?select=*&order=created_at.desc&limit=30", "No courses have been created yet.")
+                loadList("/rest/v1/studio_courses?select=*&order=created_at.desc&limit=30", "New courses are coming soon.")
             }
             else -> {
-                heading("More", "Your Studio tools and account")
-                content.addView(text("NOTIFICATIONS", 10f, red, true))
+                heading("Your Studio", "Notifications, app updates and account")
+                sectionLabel("Your inbox")
                 loadNotifications()
-                content.addView(button("Check for app updates", { checkForUpdate() }, true))
-                content.addView(button("Sign out", {
+                sectionLabel("App & account")
+                content.addView(button("CHECK FOR APP UPDATES", { checkForUpdate() }, true))
+                content.addView(button("SIGN OUT", {
                     token = ""; prefs.edit().clear().apply(); showLogin()
                 }))
-                content.addView(text("OAFLIX Studio for Android • Native app preview", 10f, muted))
+                content.addView(text("OAFLIX Studio • Designed for the people behind the stories.", 10f, muted).apply { setPadding(0, dp(16), 0, 0) })
             }
         }
     }
+
+    private fun actionTile(symbol: String, title: String, subtitle: String, destination: String) {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(15), dp(13), dp(15), dp(13))
+            background = surface(panel, Color.rgb(65, 36, 38))
+            isClickable = true; isFocusable = true
+            setOnClickListener { openTab(destination) }
+        }
+        val icon = TextView(this).apply {
+            text = symbol; textSize = 20f; gravity = Gravity.CENTER
+            setTextColor(redSoft); background = surface(panelRaised, Color.rgb(90, 39, 44))
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+        }
+        row.addView(icon)
+        val words = column().apply { setPadding(dp(13), 0, 0, 0) }
+        words.addView(text(title, 14f, white, true))
+        words.addView(text(subtitle, 10f, muted))
+        row.addView(words, LinearLayout.LayoutParams(0, -2, 1f))
+        row.addView(text("›", 25f, redSoft, true))
+        content.addView(row, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(9) })
+    }
+
     private fun showCreateCourse() {
         val form = column().apply { setPadding(dp(20), dp(18), dp(20), dp(18)); setBackgroundColor(panel) }
         val titleInput = EditText(this).apply {
@@ -336,9 +452,9 @@ class MainActivity : Activity() {
         content.addView(form, 0)
     }
     private fun heading(title: String, subtitle: String) {
-        content.addView(text("OAFLIX STUDIO", 10f, red, true))
-        content.addView(text(title, 27f, white, true))
-        content.addView(text(subtitle, 13f, muted).apply { setPadding(0, 0, 0, dp(18)) })
+        content.addView(text("OAFLIX  /  STUDIO", 9f, redSoft, true).apply { letterSpacing = .16f })
+        content.addView(text(title, 29f, white, true).apply { setPadding(0, dp(7), 0, dp(4)) })
+        content.addView(text(subtitle, 12f, muted).apply { setPadding(0, 0, 0, dp(18)) })
     }
     private fun openTab(tab: String) { currentTab = tab; renderTab(tab); buildNav() }
     private fun loadOverview() {
