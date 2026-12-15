@@ -1592,6 +1592,7 @@ class MainActivity : Activity() {
         val synopsis=field(item.optString("synopsis"),"Synopsis",true)
         val posterLabel=text("No replacement artwork selected",10f,muted)
         val videoLabel=text("No replacement video selected",10f,muted)
+        val progress=text("Saving your changes…",11f,muted)
         wrap.addView(text("Edit your own unapproved submission. Saving does not approve or publish it.",11f,muted))
         listOf(title,producer,synopsis).forEach { wrap.addView(it,LinearLayout.LayoutParams(-1,if(it===synopsis)dp(100) else dp(50)).apply{bottomMargin=dp(8)}) }
         wrap.addView(button("CHOOSE REPLACEMENT COVER",{chooseSubmissionFile(posterPickerCode,"image/*");posterLabel.text="Choose artwork in the file picker."}))
