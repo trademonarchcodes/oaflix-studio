@@ -448,8 +448,7 @@ class MainActivity : Activity() {
         val ratingInput = field("Content rating (e.g. 13+)")
         val contentType = Spinner(this).apply {
             adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item,
-                listOf("Single movie" to "movie", "Series" to "series", "Episode" to "episode",
-                    "Documentary" to "documentary", "Short film" to "short_film", "Movie part" to "movie_part"))
+                listOf("Single movie", "Series", "Episode", "Documentary", "Short film", "Movie part"))
         }
         val parentTitle = Spinner(this)
         val seasonInput = field("Season number").apply { inputType = 2 }
@@ -465,7 +464,7 @@ class MainActivity : Activity() {
         form.addView(parentTitle, LinearLayout.LayoutParams(-1, dp(52)))
         listOf(seasonInput, episodeInput, partInput, episodeTitleInput).forEach { form.addView(it, LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(7) }) }
         fun syncTypeFields() {
-            val type = (contentType.selectedItem as? Pair<*, *>)?.second?.toString() ?: "movie"
+            val type = listOf("movie", "series", "episode", "documentary", "short_film", "movie_part").getOrNull(contentType.selectedItemPosition) ?: "movie"
             parentTitle.visibility = if (type == "episode" || type == "movie_part") View.VISIBLE else View.GONE
             seasonInput.visibility = if (type == "episode") View.VISIBLE else View.GONE
             episodeInput.visibility = if (type == "episode") View.VISIBLE else View.GONE
