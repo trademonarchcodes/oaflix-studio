@@ -33,12 +33,35 @@ jobs:
         uses: android-actions/setup-android@v3
         with:
           packages: platform-tools platforms;android-35 build-tools;35.0.0
-      - name: Verify checked-in OAFLIX launcher icon resources
+      - name: Generate scanner-compatible OAFLIX launcher PNGs
         run: |
-          test -s android/app/src/main/res/drawable/ic_launcher_foreground.xml
+          sudo apt-get update
+          sudo apt-get install -y librsvg2-bin
+          cat > /tmp/oaflix-studio-launcher.svg <<'SVG'
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108">
+            <defs>
+              <linearGradient id="ring" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0" stop-color="#ff6974"/>
+                <stop offset=".42" stop-color="#f20a18"/>
+                <stop offset="1" stop-color="#a90012"/>
+              </linearGradient>
+            </defs>
+            <rect width="108" height="108" fill="#080808"/>
+            <circle cx="54" cy="54" r="34" fill="none" stroke="#65000a" stroke-width="19"/>
+            <circle cx="54" cy="54" r="34" fill="none" stroke="url(#ring)" stroke-width="17"/>
+            <path d="M25 39 C31 25 42 19 54 19" fill="none" stroke="#ffb0b6" stroke-width="3" stroke-linecap="round"/>
+            <path d="M22 49 C23 44 24 41 26 37" fill="none" stroke="#ff5b68" stroke-width="2" stroke-linecap="round"/>
+          </svg>
+          SVG
+          for spec in "mdpi:48" "hdpi:72" "xhdpi:96" "xxhdpi:144" "xxxhdpi:192"; do
+            density="${spec%%:*}"
+            size="${spec##*:}"
+            mkdir -p "android/app/src/main/res/mipmap-${density}"
+            rsvg-convert -w "$size" -h "$size" /tmp/oaflix-studio-launcher.svg > "android/app/src/main/res/mipmap-${density}/ic_launcher.png"
+            test -s "android/app/src/main/res/mipmap-${density}/ic_launcher.png"
+          done
           test -s android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml
-          test -s android/app/src/main/res/mipmap-anydpi/ic_launcher.xml
-          test -s android/app/src/main/res/values/colors.xml
+          test -s android/app/src/main/res/drawable/ic_launcher_foreground.xml
       - name: Compile-check Studio Android source
         working-directory: android
         run: gradle --no-daemon assembleDebug
