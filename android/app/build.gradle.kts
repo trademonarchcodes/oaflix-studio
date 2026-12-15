@@ -9,8 +9,8 @@ android {
         applicationId = "com.devlyon.oaflixstudio"
         minSdk = 23
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = System.getenv("OAFLIX_STUDIO_VERSION_CODE")?.toIntOrNull() ?: 1
+        versionName = System.getenv("OAFLIX_STUDIO_VERSION_NAME") ?: "1.0.0"
     }
     buildTypes {
         debug { applicationIdSuffix = ".debug"; versionNameSuffix = "-debug" }
