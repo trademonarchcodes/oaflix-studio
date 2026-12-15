@@ -75,7 +75,6 @@ class MainActivity : Activity() {
     private var updateActionButton: TextView? = null
     private var notificationBellBadge: TextView? = null
     private var unreadNotificationCount = 0
-    private val navCounters = mutableMapOf<String, Int>()
     private val tabCountBadges = mutableMapOf<String, TextView>()
     private val tabCountValues = mutableMapOf<String, Int>()
     private val studioDownloadReceiver = object : BroadcastReceiver() {
@@ -378,7 +377,6 @@ class MainActivity : Activity() {
         notificationBellBadge = bellBadge
         bellWrap.addView(bellBadge, android.widget.FrameLayout.LayoutParams(dp(19), dp(19), Gravity.TOP or Gravity.END))
         header.addView(bellWrap, LinearLayout.LayoutParams(dp(48), dp(48)).apply { leftMargin = dp(8) })
-        refreshNavCounters()
         workspace.addView(header)
         workspace.addView(View(this).apply { setBackgroundColor(Color.rgb(115, 31, 43)) }, LinearLayout.LayoutParams(-1, dp(1)))
         val scroller = ScrollView(this).apply { clipToPadding = false; isFillViewport = true }
@@ -425,38 +423,6 @@ class MainActivity : Activity() {
     private fun toggleAdminDrawer(show: Boolean) {
         nav.visibility = if (show) View.VISIBLE else View.GONE
         drawerScrim?.visibility = if (show) View.VISIBLE else View.GONE
-    }
-
-    private fun refreshNavCounters() {
-        val targets = mutableListOf<Pair<String, String>>()
-        when {
-            isSuperAdmin -> {
-                targets.add("Reviews" to "/rest/v1/movie_submissions?select=id&status=in.(pending,rejected)")
-                targets.add("Approved" to "/rest/v1/movie_submissions?select=id&status=in.(approved,published)")
-                targets.add("Creators" to "/rest/v1/studio_memberships?select=id&status=eq.active")
-            }
-            isModerator -> targets.add("Reviews" to "/rest/v1/studio_submission_assignments?select=submission_id&moderator_id=eq.$userId")
-            isCreator -> targets.add("Library" to "/rest/v1/movie_submissions?select=id&publisher_id=eq.$userId")
-        }
-        targets.add("notifications" to "/rest/v1/studio_notifications?select=id&user_id=eq.$userId&read_at=is.null")
-        thread {
-            val fresh = mutableMapOf<String, Int>()
-            targets.forEach { (tab, path) ->
-                try {
-                    val result = request(path)
-                    if (result.first in 200..299) fresh[tab] = JSONArray(result.second).length()
-                } catch (_: Exception) { }
-            }
-            runOnUiThread {
-                navCounters.putAll(fresh)
-                unreadNotificationCount = fresh["notifications"] ?: unreadNotificationCount
-                notificationBellBadge?.apply {
-                    text = if (unreadNotificationCount > 9) "9+" else unreadNotificationCount.toString()
-                    visibility = if (unreadNotificationCount > 0) View.VISIBLE else View.GONE
-                }
-                buildNav()
-            }
-        }
     }
 
     private fun buildNav() {
@@ -540,20 +506,8 @@ class MainActivity : Activity() {
                 includeFontPadding = false
                 setPadding(if (useSidebar) dp(11) else 0, if (useSidebar) 0 else dp(4), 0, 0)
             }
-            val count = navCounters[destination] ?: 0
             tile.addView(icon, LinearLayout.LayoutParams(dp(42), if (useSidebar) dp(42) else dp(29)))
             tile.addView(label, if (useSidebar) LinearLayout.LayoutParams(0, -2, 1f) else LinearLayout.LayoutParams(-2, -2))
-            if (count > 0) {
-                val countBadge = TextView(this).apply {
-                    text = if (count > 99) "99+" else count.toString()
-                    textSize = if (useSidebar) 10f else 8f
-                    gravity = Gravity.CENTER
-                    setTextColor(white); setPadding(dp(6), dp(3), dp(6), dp(3))
-                    background = GradientDrawable().apply { cornerRadius = dp(20).toFloat(); setColor(red) }
-                    visibility = if (useSidebar && !sidebarExpanded) View.GONE else View.VISIBLE
-                }
-                tile.addView(countBadge, LinearLayout.LayoutParams(-2, -2).apply { if (!useSidebar) topMargin = dp(2) })
-            }
             val badge = TextView(this).apply {
                 text = tabCountValues[destination]?.let { if (it > 99) "99+" else it.toString() } ?: ""
                 textSize = 9f; gravity = Gravity.CENTER; setTextColor(white)
@@ -2645,6 +2599,11 @@ class MainActivity : Activity() {
                         text = if (value > 99) "99+" else value.toString()
                         visibility = if (value > 0) View.VISIBLE else View.GONE
                     }
+                }
+                unreadNotificationCount = tabCountValues["More"] ?: unreadNotificationCount
+                notificationBellBadge?.apply {
+                    text = if (unreadNotificationCount > 9) "9+" else unreadNotificationCount.toString()
+                    visibility = if (unreadNotificationCount > 0) View.VISIBLE else View.GONE
                 }
             }
         }
