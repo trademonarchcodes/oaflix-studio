@@ -363,8 +363,8 @@ class MainActivity : Activity() {
                 loadReviewQueue()
             }
             "Creators" -> {
-                heading("Creator community", "Membership and access overview")
-                loadList("/rest/v1/studio_memberships?select=*&order=created_at.desc&limit=30", "No creator memberships were returned.")
+                heading("Creator community", "Membership, roles and access controls")
+                loadCreators()
             }
             "Submit" -> {
                 heading("Submit a film", "Prepare your title and send it securely for review")
@@ -754,6 +754,129 @@ class MainActivity : Activity() {
         }, true), LinearLayout.LayoutParams(-1, dp(50)).apply { topMargin = dp(14) })
         content.addView(form, 0)
     }
+
+    private fun loadCreators() {
+        if (role != "super_admin") {
+            content.addView(text("Creator membership management is reserved for Super Admins.", 13f, muted))
+            return
+        }
+        content.addView(button("＋  ADD EXISTING OAFLIX ACCOUNT", { showAddCreator() }, true),
+            LinearLayout.LayoutParams(-1, dp(50)).apply { bottomMargin = dp(14) })
+        val loading = text("Loading creator access…", 13f, muted)
+        content.addView(loading)
+        thread {
+            try {
+                val result = request("/rest/v1/studio_memberships?select=user_id,role,status,created_at&order=created_at.desc&limit=100")
+                val rows = JSONArray(result.second)
+                runOnUiThread {
+                    content.removeView(loading)
+                    if (result.first !in 200..299) {
+                        content.addView(text("Unable to load memberships: " + result.second.take(180), 12f, red))
+                        return@runOnUiThread
+                    }
+                    if (rows.length() == 0) content.addView(text("No Studio memberships yet.", 13f, muted))
+                    for (i in 0 until rows.length()) {
+                        val row = rows.getJSONObject(i)
+                        val id = row.optString("user_id")
+                        val currentRole = row.optString("role", "creator")
+                        val currentStatus = row.optString("status", "active")
+                        val tile = column().apply {
+                            setPadding(dp(14), dp(13), dp(14), dp(13))
+                            background = surface(panel, Color.rgb(65, 36, 38))
+                        }
+                        tile.addView(text(if (id == userId) "YOUR ADMIN ACCOUNT" else "STUDIO MEMBER", 9f, redSoft, true))
+                        tile.addView(text(id, 11f, white, true).apply { setPadding(0, dp(5), 0, dp(8)) })
+                        val rolePicker = Spinner(this).apply {
+                            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item,
+                                listOf("creator", "moderator", "super_admin"))
+                            setSelection(listOf("creator", "moderator", "super_admin").indexOf(currentRole).coerceAtLeast(0))
+                            isEnabled = id != userId
+                        }
+                        val statusPicker = Spinner(this).apply {
+                            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item,
+                                listOf("active", "suspended"))
+                            setSelection(if (currentStatus == "suspended") 1 else 0)
+                            isEnabled = id != userId
+                        }
+                        tile.addView(text("ROLE", 9f, muted, true))
+                        tile.addView(rolePicker)
+                        tile.addView(text("ACCESS STATUS", 9f, muted, true).apply { setPadding(0, dp(7), 0, 0) })
+                        tile.addView(statusPicker)
+                        if (id != userId) {
+                            tile.addView(button("SAVE ACCESS CHANGES", {
+                                val update = JSONObject()
+                                    .put("role", rolePicker.selectedItem.toString())
+                                    .put("status", statusPicker.selectedItem.toString())
+                                thread {
+                                    val changed = request("/rest/v1/studio_memberships?user_id=eq.$id", "PATCH", update)
+                                    runOnUiThread {
+                                        if (changed.first in 200..299) {
+                                            Toast.makeText(this, "Membership updated.", Toast.LENGTH_SHORT).show()
+                                            openTab("Creators")
+                                        } else Toast.makeText(this, "Update failed: " + changed.second.take(160), Toast.LENGTH_LONG).show()
+                                    }
+                                }
+                            }, true), LinearLayout.LayoutParams(-1, dp(46)).apply { topMargin = dp(10) })
+                        } else {
+                            tile.addView(text("Your own administrator access is protected in this screen.", 10f, muted))
+                        }
+                        content.addView(tile, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
+                    }
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    content.removeView(loading)
+                    content.addView(text(e.message ?: "Creator access could not be loaded.", 12f, red))
+                }
+            }
+        }
+    }
+
+    private fun showAddCreator() {
+        if (role != "super_admin") return
+        val field = EditText(this).apply {
+            hint = "Existing OAFLIX user UUID"
+            setTextColor(white); setHintTextColor(muted)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+        }
+        val rolePicker = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item,
+                listOf("creator", "moderator"))
+        }
+        val wrap = column().apply {
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+            addView(field, LinearLayout.LayoutParams(-1, dp(54)))
+            addView(text("Studio role", 10f, muted, true))
+            addView(rolePicker)
+            addView(text("This adds an existing authenticated OAFLIX account. It does not create an account or send an email invitation.", 11f, muted))
+        }
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Add Studio member")
+            .setView(wrap)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Add member") { _, _ ->
+                val id = field.text.toString().trim()
+                if (!id.matches(Regex("^[0-9a-fA-F-]{36}$"))) {
+                    Toast.makeText(this, "Enter a valid existing user UUID.", Toast.LENGTH_LONG).show()
+                    return@setPositiveButton
+                }
+                val payload = JSONObject()
+                    .put("user_id", id)
+                    .put("role", rolePicker.selectedItem.toString())
+                    .put("status", "active")
+                    .put("created_by", userId)
+                thread {
+                    val result = request("/rest/v1/studio_memberships", "POST", payload)
+                    runOnUiThread {
+                        if (result.first in 200..299) {
+                            Toast.makeText(this, "Studio access added.", Toast.LENGTH_SHORT).show()
+                            openTab("Creators")
+                        } else Toast.makeText(this, "Could not add member: " + result.second.take(180), Toast.LENGTH_LONG).show()
+                    }
+                }
+            }.show()
+    }
+
     private fun heading(title: String, subtitle: String) {
         content.addView(text("OAFLIX  /  STUDIO", 9f, redSoft, true).apply { letterSpacing = .16f })
         content.addView(text(title, 29f, white, true).apply { setPadding(0, dp(7), 0, dp(4)) })
