@@ -209,10 +209,23 @@ async function loadUpload() {
         <label>Genres<input name="genres" placeholder="Drama, Comedy, Action"></label>
         <label>Content rating<input name="content_rating" maxlength="20" placeholder="e.g. 13+"></label>
         <label>Cover artwork<input name="poster" type="file" accept="image/jpeg,image/png,image/webp" required></label>
-        <label>Movie video<input name="video" type="file" accept="video/mp4,video/webm,video/quicktime" required></label>
+        <label>Movie video (original)<input name="video" type="file" accept="video/mp4,video/webm,video/quicktime" required></label>
+        <label>1080p version (optional)<input name="video_1080p" type="file" accept="video/mp4,video/webm"></label>
+        <label>720p version (optional)<input name="video_720p" type="file" accept="video/mp4,video/webm"></label>
+        <label>480p version (optional)<input name="video_480p" type="file" accept="video/mp4,video/webm"></label>
+        <label>360p version (optional)<input name="video_360p" type="file" accept="video/mp4,video/webm"></label>
+        <label>English subtitles (.vtt)<input name="subtitle_en" type="file" accept=".vtt,text/vtt"></label>
+        <label>French subtitles (.vtt)<input name="subtitle_fr" type="file" accept=".vtt,text/vtt"></label>
+        <label>Yoruba subtitles (.vtt)<input name="subtitle_yo" type="file" accept=".vtt,text/vtt"></label>
+        <label>Spanish subtitles (.vtt)<input name="subtitle_es" type="file" accept=".vtt,text/vtt"></label>
+        <label>Alternate English audio (video file)<input name="audio_en" type="file" accept="video/mp4,video/webm"></label>
+        <label>Alternate French audio (video file)<input name="audio_fr" type="file" accept="video/mp4,video/webm"></label>
+        <label>Alternate Yoruba audio (video file)<input name="audio_yo" type="file" accept="video/mp4,video/webm"></label>
+        <label>Intro start (seconds)<input name="intro_start_seconds" type="number" min="0" placeholder="Optional"></label>
+        <label>Intro end (seconds)<input name="intro_end_seconds" type="number" min="1" placeholder="Optional"></label>
       </div>
       <div class="form-actions"><button class="button button-secondary" type="button" data-save-draft>Save metadata draft</button><button class="button button-primary" type="submit">Upload & submit for review</button></div>
-      <p class="form-hint">Maximum 10 MB for artwork and 50 MB for video per file on the Free plan. Large video uploads are resumable and show live progress. Existing Viewer media is not changed.</p>
+      <p class="form-hint">Maximum 10 MB for artwork and 50 MB per video file on the Free plan. Add optional resolution versions, WebVTT subtitles and alternate audio. Quality options only appear when that version is uploaded. Full-length high-bitrate films need a higher storage plan or external video processing.</p>
       <p class="auth-message" id="submissionMessage" role="status"></p>
     </form>`);
   const form = document.querySelector("#submissionForm");
@@ -223,13 +236,17 @@ async function loadUpload() {
     const values = Object.fromEntries(new FormData(form).entries());
     const posterFile = form.elements.poster.files[0];
     const videoFile = form.elements.video.files[0];
+    const renditions = [1080,720,480,360].map(height => ({height,file:form.elements[`video_${height}p`].files[0]})).filter(x=>x.file);
+    const subtitleFiles = [{language:"en",label:"English"},{language:"fr",label:"French"},{language:"yo",label:"Yoruba"},{language:"es",label:"Spanish"}].map(x=>({...x,file:form.elements[`subtitle_${x.language}`].files[0]})).filter(x=>x.file);
+    const audioFiles = [{language:"en",label:"English"},{language:"fr",label:"French"},{language:"yo",label:"Yoruba"}].map(x=>({...x,file:form.elements[`audio_${x.language}`].files[0]})).filter(x=>x.file);
     const title = values.title.trim();
     const producer = values.producer.trim();
     if (!title || !producer) { document.querySelector("#submissionMessage").textContent = "Title and producer are required."; return; }
     if (status === "pending") {
       if (!posterFile || !videoFile) { message.textContent = "Choose both a cover image and a movie video before submitting."; return; }
       if (posterFile.size > 10 * 1024 * 1024) { message.textContent = "Cover artwork must be 10 MB or smaller."; return; }
-      if (videoFile.size > 50 * 1024 * 1024) { message.textContent = "This project’s Free-plan upload ceiling is 50 MB per file. Compress the video or use a smaller preview file."; return; }
+      if ([videoFile,...renditions.map(x=>x.file),...audioFiles.map(x=>x.file)].some(file=>file.size>50*1024*1024)) { message.textContent = "Each video version or alternate audio file must be 50 MB or smaller on the current Free plan."; return; }
+      if (subtitleFiles.some(x=>x.file.size>2*1024*1024||!x.file.name.toLowerCase().endsWith(".vtt"))) { message.textContent = "Subtitle files must be WebVTT .vtt files no larger than 2 MB."; return; }
       if (!["image/jpeg","image/png","image/webp"].includes(posterFile.type)) { message.textContent = "Cover must be JPG, PNG or WebP."; return; }
       if (!["video/mp4","video/webm","video/quicktime"].includes(videoFile.type)) { message.textContent = "Video must be MP4, WebM or MOV."; return; }
     }
@@ -239,7 +256,10 @@ async function loadUpload() {
       runtime_minutes: values.runtime_minutes ? Number(values.runtime_minutes) : null,
       genres: (values.genres || "").split(",").map(v => v.trim()).filter(Boolean),
       content_rating: values.content_rating || null,
-      status: status === "pending" ? "draft" : status
+      status: status === "pending" ? "draft" : status,
+      playback_sources: [], subtitle_tracks: [], audio_tracks: [],
+      intro_start_seconds: values.intro_start_seconds ? Number(values.intro_start_seconds) : null,
+      intro_end_seconds: values.intro_end_seconds ? Number(values.intro_end_seconds) : null
     };
     submitButton.disabled = true;
     draftButton.disabled = true;
@@ -252,24 +272,38 @@ async function loadUpload() {
         return;
       }
       const base = `${studio.userId}/studio/${submission.id}`;
-      let posterPath = null;
-      let videoPath = null;
+      const uploadedPaths = [];
       try {
         message.textContent = "Uploading cover artwork… 0%";
-        posterPath = await uploadStudioFile(posterFile, `${base}/poster.${safeFileExtension(posterFile,"jpg")}`, percent => {
-          message.textContent = `Uploading cover artwork… ${percent}%`;
-        });
-        message.textContent = "Uploading movie video… 0%";
-        videoPath = await uploadStudioFile(videoFile, `${base}/video.${safeFileExtension(videoFile,"mp4")}`, percent => {
-          message.textContent = `Uploading movie video… ${percent}%`;
-        });
+        const posterPath = await uploadStudioFile(posterFile, `${base}/poster.${safeFileExtension(posterFile,"jpg")}`, percent => { message.textContent = `Uploading cover artwork… ${percent}%`; });
+        uploadedPaths.push(posterPath);
+        message.textContent = "Uploading original video… 0%";
+        const videoPath = await uploadStudioFile(videoFile, `${base}/video.${safeFileExtension(videoFile,"mp4")}`, percent => { message.textContent = `Uploading original video… ${percent}%`; });
+        uploadedPaths.push(videoPath);
+        const playbackSources = [{label:"Original",path:videoPath,default:true}];
+        for (const rendition of renditions) {
+          const path = await uploadStudioFile(rendition.file, `${base}/video-${rendition.height}p.${safeFileExtension(rendition.file,"mp4")}`, percent => { message.textContent = `Uploading ${rendition.height}p… ${percent}%`; });
+          uploadedPaths.push(path);
+          playbackSources.push({label:`${rendition.height}p`,height:rendition.height,path,default:false});
+        }
+        const subtitleTracks = [];
+        for (const track of subtitleFiles) {
+          const path = await uploadStudioFile(track.file, `${base}/subtitles-${track.language}.vtt`, percent => { message.textContent = `Uploading ${track.label} subtitles… ${percent}%`; });
+          uploadedPaths.push(path);
+          subtitleTracks.push({label:track.label,language:track.language,path,kind:"subtitles"});
+        }
+        const audioTracks = [];
+        for (const track of audioFiles) {
+          const path = await uploadStudioFile(track.file, `${base}/audio-${track.language}.${safeFileExtension(track.file,"mp4")}`, percent => { message.textContent = `Uploading ${track.label} audio… ${percent}%`; });
+          uploadedPaths.push(path);
+          audioTracks.push({label:track.label,language:track.language,path});
+        }
         const { error: updateError } = await supabase.from("movie_submissions")
-          .update({ poster_path: posterPath, video_path: videoPath, status: "pending" })
+          .update({ poster_path: posterPath, video_path: videoPath, playback_sources: playbackSources, subtitle_tracks: subtitleTracks, audio_tracks: audioTracks, status: "pending" })
           .eq("id", submission.id);
         if (updateError) throw updateError;
       } catch (uploadError) {
-        const paths = [posterPath, videoPath].filter(Boolean);
-        if (paths.length) await supabase.storage.from("oaflix-media").remove(paths);
+        if (uploadedPaths.length) await supabase.storage.from("oaflix-media").remove(uploadedPaths);
         throw uploadError;
       }
       message.textContent = "Upload complete. Your movie has been submitted for review.";
