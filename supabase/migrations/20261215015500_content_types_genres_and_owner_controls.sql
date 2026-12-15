@@ -35,6 +35,8 @@ alter table public.movie_submissions add constraint movie_submissions_part_numbe
 create index if not exists movies_parent_content_order_idx on public.movies(parent_content_id,season_number,episode_number,part_number);
 create index if not exists movies_content_type_published_idx on public.movies(content_type,is_published);
 create index if not exists movie_submissions_parent_content_idx on public.movie_submissions(parent_content_id);
+create unique index if not exists movies_episode_sequence_unique on public.movies(parent_content_id,season_number,episode_number) where content_type='episode';
+create unique index if not exists movies_part_sequence_unique on public.movies(parent_content_id,part_number) where content_type='movie_part';
 
 create table if not exists public.content_genres (
   id uuid primary key default gen_random_uuid(),
