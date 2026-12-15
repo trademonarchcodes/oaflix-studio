@@ -7,7 +7,7 @@ on:
       - "android/**"
       - ".github/workflows/android-apk.yml"
 permissions:
-  contents: read
+  contents: write
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -39,3 +39,15 @@ jobs:
           path: OAFLIX-Studio-Android.apk
           if-no-files-found: error
           retention-days: 30
+
+      - name: Publish direct APK download
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: studio-android-build-${{ github.run_number }}
+          name: OAFLIX Studio Android build ${{ github.run_number }}
+          prerelease: true
+          generate_release_notes: false
+          files: OAFLIX-Studio-Android.apk
+          body: |
+            Installable OAFLIX Studio Android debug build.
+            This build is not production-signed. Install only if you trust this source.
