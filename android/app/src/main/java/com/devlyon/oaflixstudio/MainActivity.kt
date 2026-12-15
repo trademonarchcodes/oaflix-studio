@@ -449,6 +449,8 @@ class MainActivity : Activity() {
         val directorInput = field("Director (optional)")
         val runtimeInput = field("Runtime in minutes (optional)")
         runtimeInput.inputType = 2
+        val introStartInput = field("Intro start time in seconds (optional)").apply { inputType = 2 }
+        val introEndInput = field("Intro end time in seconds (optional)").apply { inputType = 2 }
         val synopsisInput = field("Synopsis", true)
         val genresInput = field("Choose genres from the admin-managed list").apply { isFocusable = false; isClickable = true }
         genresInput.setOnClickListener {
@@ -510,7 +512,7 @@ class MainActivity : Activity() {
                 }
             } catch (_: Exception) {}
         }
-        listOf(titleInput, producerInput, directorInput, runtimeInput, synopsisInput, genresInput, ratingInput).forEach { input ->
+        listOf(titleInput, producerInput, directorInput, runtimeInput, introStartInput, introEndInput, synopsisInput, genresInput, ratingInput).forEach { input ->
             form.addView(input, LinearLayout.LayoutParams(-1, if (input === synopsisInput) dp(110) else dp(52)).apply { topMargin = dp(9) })
         }
         syncTypeFields()
@@ -566,10 +568,10 @@ class MainActivity : Activity() {
         val status = text("", 12f, red)
         form.addView(status)
         form.addView(button("SAVE METADATA DRAFT", {
-            saveNativeSubmission(titleInput, producerInput, directorInput, runtimeInput, synopsisInput, genresInput, ratingInput, status, false, requestedReleaseAt, contentType, parentTitle, parentTitles, seasonInput, episodeInput, partInput, episodeTitleInput)
+            saveNativeSubmission(titleInput, producerInput, directorInput, runtimeInput, introStartInput, introEndInput, synopsisInput, genresInput, ratingInput, status, false, requestedReleaseAt, contentType, parentTitle, parentTitles, seasonInput, episodeInput, partInput, episodeTitleInput)
         }))
         form.addView(button("UPLOAD & SUBMIT FOR REVIEW", {
-            saveNativeSubmission(titleInput, producerInput, directorInput, runtimeInput, synopsisInput, genresInput, ratingInput, status, true, requestedReleaseAt, contentType, parentTitle, parentTitles, seasonInput, episodeInput, partInput, episodeTitleInput)
+            saveNativeSubmission(titleInput, producerInput, directorInput, runtimeInput, introStartInput, introEndInput, synopsisInput, genresInput, ratingInput, status, true, requestedReleaseAt, contentType, parentTitle, parentTitles, seasonInput, episodeInput, partInput, episodeTitleInput)
         }, true))
         content.addView(form)
     }
@@ -659,7 +661,7 @@ class MainActivity : Activity() {
 
     private fun saveNativeSubmission(
         titleInput: EditText, producerInput: EditText, directorInput: EditText,
-        runtimeInput: EditText, synopsisInput: EditText, genresInput: EditText,
+        runtimeInput: EditText, introStartInput: EditText, introEndInput: EditText, synopsisInput: EditText, genresInput: EditText,
         ratingInput: EditText, status: TextView, upload: Boolean, requestedReleaseAt: String?, contentType: Spinner, parentTitle: Spinner, parentTitles: List<Pair<String,String>>, seasonInput: EditText, episodeInput: EditText, partInput: EditText, episodeTitleInput: EditText
     ) {
         val titleValue = titleInput.text.toString().trim()
@@ -710,6 +712,8 @@ class MainActivity : Activity() {
                     .put("synopsis", synopsisInput.text.toString().trim())
                     .put("director", directorInput.text.toString().trim().ifBlank { JSONObject.NULL })
                     .put("runtime_minutes", runtimeInput.text.toString().trim().toIntOrNull() ?: JSONObject.NULL)
+                    .put("intro_start_seconds", introStartInput.text.toString().trim().toIntOrNull() ?: JSONObject.NULL)
+                    .put("intro_end_seconds", introEndInput.text.toString().trim().toIntOrNull() ?: JSONObject.NULL)
                     .put("genres", JSONArray(genresInput.text.toString().split(",").map { it.trim() }.filter { it.isNotBlank() }))
                     .put("content_rating", ratingInput.text.toString().trim().ifBlank { JSONObject.NULL })
                     .put("content_type", type).put("parent_content_id", parentId ?: JSONObject.NULL)
