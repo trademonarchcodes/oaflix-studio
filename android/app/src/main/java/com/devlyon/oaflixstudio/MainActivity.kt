@@ -1979,7 +1979,7 @@ class MainActivity : Activity() {
         content.addView(loading)
         thread {
             try {
-                val fields = if (isApplications) "id,user_id,applicant_name,whatsapp_number,phone_number,email,introduction,status,created_at" else "id,category,subject,message,status,created_at"
+                val fields = if (isApplications) "id,user_id,applicant_name,whatsapp_number,phone_number,email,introduction,creator_type,portfolio_url,status,created_at" else "id,category,subject,message,status,created_at"
                 val result = request("/rest/v1/$table?select=$fields&order=created_at.desc&limit=100")
                 val rows = JSONArray(result.second)
                 runOnUiThread {
@@ -1999,18 +1999,34 @@ class MainActivity : Activity() {
                         item.addView(text(title, 15f, white, true))
                         item.addView(text(status.replace('_',' ').uppercase() + "  •  " + row.optString("created_at").take(10), 9f, redSoft, true))
                         if (isApplications) {
-                            listOf("WhatsApp" to row.optString("whatsapp_number"), "Call" to row.optString("phone_number"), "Email" to row.optString("email"))
-                                .filter { it.second.isNotBlank() }.forEach { item.addView(text(it.first + ": " + it.second, 12f, muted)) }
+                            val whatsapp = row.optString("whatsapp_number")
+                            val phone = row.optString("phone_number")
+                            val email = row.optString("email")
+                            val creatorType = row.optString("creator_type")
+                            val portfolio = row.optString("portfolio_url")
+                            if (creatorType.isNotBlank()) item.addView(text("CREATES  •  " + creatorType.replace('_',' ').uppercase(), 10f, redSoft, true))
+                            if (whatsapp.isNotBlank()) item.addView(button("OPEN WHATSAPP  •  $whatsapp", {
+                                val digits = whatsapp.filter { it.isDigit() }.let { if (it.startsWith("0")) "234" + it.drop(1) else it }
+                                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$digits")))
+                            }))
+                            if (phone.isNotBlank()) item.addView(button("CALL  •  $phone", {
+                                startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + Uri.encode(phone))))
+                            }))
+                            if (email.isNotBlank()) item.addView(button("EMAIL  •  $email", {
+                                startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:" + Uri.encode(email))))
+                            }))
+                            if (portfolio.isNotBlank()) item.addView(button("VIEW PORTFOLIO / SAMPLE WORK", { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(portfolio))) }))
                             val intro = row.optString("introduction")
                             if (intro.isNotBlank()) item.addView(text(intro, 12f, white))
+                            if (status == "verified") item.addView(button("SEND CREATOR REGISTRATION INVITATION", { sendCreatorInvitation(row) }, true))
                         } else {
                             item.addView(text("CATEGORY  •  " + row.optString("category").uppercase(), 9f, muted, true))
                             item.addView(text(row.optString("message"), 12f, white))
                         }
                         val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-                        val choices = if (isApplications) listOf("reviewing", "approved", "declined") else listOf("reviewed", "resolved", "closed")
+                        val choices = if (isApplications) listOf("reviewing", "verified", "declined") else listOf("reviewed", "resolved", "closed")
                         choices.forEach { next ->
-                            actions.addView(button(if (isApplications && next == "approved") "APPROVE + GRANT ACCESS" else next.uppercase(), { updateAdminQueueStatus(table, id, next) }, next == (if (isApplications) "approved" else "resolved")),
+                            actions.addView(button(if (isApplications && next == "verified") "MARK VERIFIED" else next.replace('_',' ').uppercase(), { updateAdminQueueStatus(table, id, next) }, next == (if (isApplications) "verified" else "resolved")),
                                 LinearLayout.LayoutParams(0, dp(42), 1f).apply { rightMargin = dp(5); topMargin = dp(10) })
                         }
                         item.addView(actions)
@@ -2025,36 +2041,16 @@ class MainActivity : Activity() {
 
     private fun updateAdminQueueStatus(table: String, id: String, status: String) {
         if (!isSuperAdmin) return
+        // Reviewing an application changes only its review status. It never creates or changes a Studio membership.
         thread {
             try {
-                if (table == "creator_applications" && status == "approved") {
-                    val application = request("/rest/v1/creator_applications?select=user_id&id=eq.$id")
-                    if (application.first !in 200..299) throw IllegalStateException("Could not load the applicant account.")
-                    val rows = JSONArray(application.second)
-                    val applicantId = rows.optJSONObject(0)?.optString("user_id").orEmpty()
-                    if (applicantId.isBlank()) throw IllegalStateException("The applicant account could not be identified.")
-                    val existing = request("/rest/v1/studio_memberships?select=user_id,role,status&user_id=eq.$applicantId")
-                    if (existing.first !in 200..299) throw IllegalStateException("Could not verify existing Studio access.")
-                    val existingMemberships = JSONArray(existing.second)
-                    if (existingMemberships.length() == 0) {
-                        val membership = JSONObject().put("user_id", applicantId).put("role", "creator")
-                            .put("status", "active").put("created_by", userId)
-                        val granted = request("/rest/v1/studio_memberships", "POST", membership)
-                        if (granted.first !in 200..299) throw IllegalStateException("Creator access could not be granted: " + granted.second.take(140))
-                    } else {
-                        val current = existingMemberships.getJSONObject(0)
-                        if (current.optString("role") == "creator" && current.optString("status") == "suspended") {
-                            throw IllegalStateException("This account already has suspended Creator access. Restore it from Creator management before approving this request.")
-                        }
-                    }
-                }
                 val body = JSONObject().put("status", status)
                     .put("reviewed_at", java.time.Instant.now().toString())
                     .put("reviewed_by", userId)
                 val result = request("/rest/v1/$table?id=eq.$id", "PATCH", body)
                 runOnUiThread {
                     if (result.first in 200..299) {
-                        Toast.makeText(this, if (table == "creator_applications" && status == "approved") "Application approved. Existing Studio access was preserved or Creator access was granted." else "Updated: " + status.replace('_',' '), Toast.LENGTH_LONG).show()
+                        Toast.makeText(this, "Application status updated: " + status.replace('_',' '), Toast.LENGTH_LONG).show()
                         renderTab(currentTab)
                     } else Toast.makeText(this, "Could not update status. Check database permissions.", Toast.LENGTH_LONG).show()
                 }
@@ -2062,6 +2058,49 @@ class MainActivity : Activity() {
                 runOnUiThread { Toast.makeText(this, e.message ?: "Could not update this record.", Toast.LENGTH_LONG).show() }
             }
         }
+    }
+
+    private fun sendCreatorInvitation(application: JSONObject) {
+        if (!isSuperAdmin || application.optString("status") != "verified") return
+        val linkField = EditText(this).apply {
+            hint = "Paste the deployed Creator registration URL"
+            setTextColor(white); setHintTextColor(muted)
+            setSingleLine(true)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Invite verified Creator")
+            .setMessage("Paste the real, deployed Creator Studio registration link. This does not grant membership; the applicant must register a separate Creator account first.")
+            .setView(linkField)
+            .setNegativeButton("CANCEL", null)
+            .setPositiveButton("CONTINUE") { _, _ ->
+                val link = linkField.text.toString().trim()
+                if (!link.startsWith("https://")) {
+                    Toast.makeText(this, "Enter a valid HTTPS registration link.", Toast.LENGTH_LONG).show()
+                    return@setPositiveButton
+                }
+                val name = application.optString("applicant_name", "there")
+                val message = "Hello $name! We have reviewed and verified your OAFLIX Creator application. Please create your separate Creator Studio account using this link: $link. After registration, download the OAFLIX Creator Studio app from the download page and sign in with that new Creator account. Your Studio access will be activated after our team confirms your registration."
+                val whatsapp = application.optString("whatsapp_number")
+                val email = application.optString("email")
+                try {
+                    if (whatsapp.isNotBlank()) {
+                        val digits = whatsapp.filter { it.isDigit() }.let { if (it.startsWith("0")) "234" + it.drop(1) else it }
+                        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$digits?text=" + Uri.encode(message))))
+                    } else if (email.isNotBlank()) {
+                        startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:" + Uri.encode(email) + "?subject=" + Uri.encode("Your OAFLIX Creator invitation") + "&body=" + Uri.encode(message))))
+                    } else {
+                        Toast.makeText(this, "No WhatsApp number or email is available for this applicant.", Toast.LENGTH_LONG).show()
+                    }
+                } catch (_: Exception) {
+                    Toast.makeText(this, "No app is available to send this invitation.", Toast.LENGTH_LONG).show()
+                }
+                thread {
+                    val changed = request("/rest/v1/creator_applications?id=eq." + application.optString("id"), "PATCH",
+                        JSONObject().put("status", "invited").put("reviewed_at", java.time.Instant.now().toString()).put("reviewed_by", userId))
+                    runOnUiThread { if (changed.first in 200..299) renderTab("Applications") }
+                }
+            }.show()
     }
 
     private fun markNotificationRead(id: String, item: LinearLayout) {
