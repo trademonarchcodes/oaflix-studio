@@ -1125,7 +1125,7 @@ class MainActivity : Activity() {
                     }
                     filter = "&id=in.(" + ids.joinToString(",") + ")"
                 }
-                val (code, raw) = request("/rest/v1/movie_submissions?select=id,title,producer,status,created_at,poster_path,video_path,requested_release_at&order=created_at.desc&limit=50$filter")
+                val (code, raw) = request("/rest/v1/movie_submissions?select=id,title,producer,status,content_type,created_at,poster_path,video_path,requested_release_at&order=created_at.desc&limit=50$filter")
                 val rows = JSONArray(raw)
                 runOnUiThread {
                     content.removeView(loading)
@@ -1134,7 +1134,7 @@ class MainActivity : Activity() {
                     for (i in 0 until rows.length()) {
                         val item = rows.getJSONObject(i)
                         val id = item.optString("id")
-                        val mediaReady = !item.isNull("poster_path") && !item.isNull("video_path")
+                        val mediaReady = !item.isNull("poster_path") && (!item.isNull("video_path") || item.optString("content_type") == "series")
                         val tile = column().apply { setPadding(dp(15), dp(13), dp(15), dp(13)); background = surface(panel) }
                         tile.addView(text(item.optString("title", "Untitled"), 15f, white, true))
                         tile.addView(text(item.optString("producer", ""), 11f, muted))
@@ -1151,7 +1151,7 @@ class MainActivity : Activity() {
                             tile.addView(button("APPROVE & SCHEDULE — 1 WEEK", { reviewNativeSubmission(id, "approved", "week") }))
                             tile.addView(button("REJECT", { reviewNativeSubmission(id, "rejected") }))
                         } else if (role == "super_admin" && !mediaReady) {
-                            tile.addView(text("Waiting for both video and cover artwork.", 10f, muted))
+                            tile.addView(text(if (item.optString("content_type") == "series") "Waiting for series cover artwork." else "Waiting for both video and cover artwork.", 10f, muted))
                         }
                         content.addView(tile, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(9) })
                     }
