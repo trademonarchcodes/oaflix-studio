@@ -133,8 +133,9 @@ jobs:
             "apkUrl": "https://github.com/trademonarchcodes/oaflix-studio/releases/download/studio-android-build-${STUDIO_BUILD}/OAFLIX-Studio-Android.apk"
           }
           EOF
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add update.json
-          git commit -m "Update Studio release manifest for build ${STUDIO_BUILD}" || echo "Manifest unchanged"
-          git push
+          CONTENT="$(base64 -w0 update.json)"
+          SHA="$(gh api "repos/trademonarchcodes/oaflix-studio/contents/update.json" --jq .sha)"
+          gh api --method PUT "repos/trademonarchcodes/oaflix-studio/contents/update.json" \
+            -f message="Update Studio release manifest for build ${STUDIO_BUILD}" \
+            -f content="$CONTENT" \
+            -f sha="$SHA"
