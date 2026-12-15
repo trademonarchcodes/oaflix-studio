@@ -2558,9 +2558,9 @@ class MainActivity : Activity() {
         currentTab = tab
         renderTab(tab)
         buildNav()
-        // Keep the admin navigation drawer open after a section is selected.
-        // Rebuilding the nav refreshes the active state and counters; it must not dismiss the drawer.
-        if (useSidebar) toggleAdminDrawer(true)
+        // On compact layouts, selecting a destination dismisses the drawer.
+        // The hamburger button can reopen it whenever the user needs another section.
+        if (useSidebar) toggleAdminDrawer(false)
         refreshNavCounters()
         refreshTabCounters()
     }
