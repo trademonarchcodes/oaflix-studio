@@ -110,6 +110,10 @@ begin
     select content_type into parent_type from public.movies where id=s.parent_content_id and is_published=true;
     if s.content_type='episode' and parent_type is distinct from 'series' then raise exception 'Episodes must belong to a published series.'; end if;
     if s.content_type='movie_part' and parent_type is distinct from 'movie' then raise exception 'Movie parts must belong to a published single movie.'; end if;
+    if not exists(select 1 from public.user_roles ur where ur.user_id=s.publisher_id and ur.role='admin')
+       and not exists(select 1 from public.studio_memberships sm where sm.user_id=s.publisher_id and sm.role='super_admin')
+       and not exists(select 1 from public.movies parent join public.movie_submissions parent_submission on parent_submission.id=parent.submission_id where parent.id=s.parent_content_id and parent_submission.publisher_id=s.publisher_id)
+    then raise exception 'Publishers can only attach episodes or parts to their own parent titles.'; end if;
   elsif s.parent_content_id is not null then raise exception 'Only episodes and movie parts can have a parent title.'; end if;
   if s.content_type='episode' and (s.season_number is null or s.episode_number is null) then raise exception 'Season and episode numbers are required.'; end if;
   if s.content_type='movie_part' and s.part_number is null then raise exception 'Part number is required.'; end if;
