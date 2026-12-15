@@ -12,6 +12,7 @@ android {
         versionCode = System.getenv("OAFLIX_STUDIO_VERSION_CODE")?.toIntOrNull() ?: 1
         versionName = System.getenv("OAFLIX_STUDIO_VERSION_NAME") ?: "1.0.0"
     }
+    buildFeatures { buildConfig = true }
     buildTypes {
         debug { applicationIdSuffix = ".debug"; versionNameSuffix = "-debug" }
         release { isMinifyEnabled = false }
