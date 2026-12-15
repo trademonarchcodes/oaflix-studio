@@ -157,7 +157,7 @@ begin
     union all select x->>'path' from jsonb_array_elements(coalesce(r.subtitle_tracks,'[]'::jsonb)) x
     union all select x->>'path' from jsonb_array_elements(coalesce(r.audio_tracks,'[]'::jsonb)) x
   ) asset;
-  update public.movie_submissions s set movie_id=null,status='rejected',rejection_reason='Content permanently deleted by its owner or administrator.',updated_at=now()
+  update public.movie_submissions s set movie_id=null,status='rejected',rejection_reason='Content permanently deleted by its owner or administrator.',poster_path=null,video_path=null,trailer_path=null,playback_sources='[]'::jsonb,subtitle_tracks='[]'::jsonb,audio_tracks='[]'::jsonb,updated_at=now()
   where s.id in (with recursive ids(id) as (select p_movie_id union all select m.id from public.movies m join ids i on m.parent_content_id=i.id)
     select submission_id from public.movies where id in (select id from ids) and submission_id is not null);
   delete from public.movies where id=p_movie_id or parent_content_id=p_movie_id;
