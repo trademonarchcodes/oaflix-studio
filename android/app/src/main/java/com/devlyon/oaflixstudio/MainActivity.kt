@@ -1979,7 +1979,7 @@ class MainActivity : Activity() {
         content.addView(loading)
         thread {
             try {
-                val fields = if (isApplications) "id,applicant_name,whatsapp_number,phone_number,email,introduction,status,created_at" else "id,category,subject,message,status,created_at"
+                val fields = if (isApplications) "id,user_id,applicant_name,whatsapp_number,phone_number,email,introduction,status,created_at" else "id,category,subject,message,status,created_at"
                 val result = request("/rest/v1/$table?select=$fields&order=created_at.desc&limit=100")
                 val rows = JSONArray(result.second)
                 runOnUiThread {
@@ -2010,7 +2010,7 @@ class MainActivity : Activity() {
                         val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
                         val choices = if (isApplications) listOf("reviewing", "approved", "declined") else listOf("reviewed", "resolved", "closed")
                         choices.forEach { next ->
-                            actions.addView(button(next.uppercase(), { updateAdminQueueStatus(table, id, next) }, next == (if (isApplications) "approved" else "resolved")),
+                            actions.addView(button(if (isApplications && next == "approved") "APPROVE + GRANT ACCESS" else next.uppercase(), { updateAdminQueueStatus(table, id, next) }, next == (if (isApplications) "approved" else "resolved")),
                                 LinearLayout.LayoutParams(0, dp(42), 1f).apply { rightMargin = dp(5); topMargin = dp(10) })
                         }
                         item.addView(actions)
@@ -2027,16 +2027,33 @@ class MainActivity : Activity() {
         if (!isSuperAdmin) return
         thread {
             try {
-                val body = JSONObject().put("status", status).put("reviewed_at", java.time.Instant.now().toString()).put("reviewed_by", userId)
+                if (table == "creator_applications" && status == "approved") {
+                    val application = request("/rest/v1/creator_applications?select=user_id&id=eq.$id")
+                    if (application.first !in 200..299) throw IllegalStateException("Could not load the applicant account.")
+                    val rows = JSONArray(application.second)
+                    val applicantId = rows.optJSONObject(0)?.optString("user_id").orEmpty()
+                    if (applicantId.isBlank()) throw IllegalStateException("The applicant account could not be identified.")
+                    val existing = request("/rest/v1/studio_memberships?select=user_id,role,status&user_id=eq.$applicantId")
+                    if (existing.first !in 200..299) throw IllegalStateException("Could not verify existing Studio access.")
+                    if (JSONArray(existing.second).length() == 0) {
+                        val membership = JSONObject().put("user_id", applicantId).put("role", "creator")
+                            .put("status", "active").put("created_by", userId)
+                        val granted = request("/rest/v1/studio_memberships", "POST", membership)
+                        if (granted.first !in 200..299) throw IllegalStateException("Creator access could not be granted: " + granted.second.take(140))
+                    }
+                }
+                val body = JSONObject().put("status", status)
+                    .put("reviewed_at", java.time.Instant.now().toString())
+                    .put("reviewed_by", userId)
                 val result = request("/rest/v1/$table?id=eq.$id", "PATCH", body)
                 runOnUiThread {
                     if (result.first in 200..299) {
-                        Toast.makeText(this, "Updated: " + status.replace('_',' '), Toast.LENGTH_SHORT).show()
+                        Toast.makeText(this, if (table == "creator_applications" && status == "approved") "Application approved. Creator access granted." else "Updated: " + status.replace('_',' '), Toast.LENGTH_LONG).show()
                         renderTab(currentTab)
                     } else Toast.makeText(this, "Could not update status. Check database permissions.", Toast.LENGTH_LONG).show()
                 }
-            } catch (_: Exception) {
-                runOnUiThread { Toast.makeText(this, "Could not update this record.", Toast.LENGTH_LONG).show() }
+            } catch (e: Exception) {
+                runOnUiThread { Toast.makeText(this, e.message ?: "Could not update this record.", Toast.LENGTH_LONG).show() }
             }
         }
     }
