@@ -798,10 +798,8 @@ class MainActivity : Activity() {
         val loading = text("Loading published content…", 12f, muted); content.addView(loading)
         thread {
             try {
-                val path = if (isAdmin)
-                    "/rest/v1/movies?select=id,title,synopsis,content_type,producer,submission_id,release_date&is_published=eq.true&order=created_at.desc&limit=100"
-                else
-                    "/rest/v1/movies?select=id,title,synopsis,content_type,producer,submission_id,release_date,movie_submissions!inner(publisher_id)&movie_submissions.publisher_id=eq.$userId&is_published=eq.true&order=created_at.desc&limit=100"
+                // RLS limits creator/publisher results to their own approved titles.
+                val path = "/rest/v1/movies?select=id,title,synopsis,content_type,producer,submission_id,release_date&is_published=eq.true&order=created_at.desc&limit=100"
                 val result = request(path)
                 if (result.first !in 200..299) throw Exception(result.second)
                 val rows = JSONArray(result.second)
