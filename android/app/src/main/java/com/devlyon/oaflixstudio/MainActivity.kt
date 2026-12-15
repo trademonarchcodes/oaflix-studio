@@ -475,6 +475,7 @@ class MainActivity : Activity() {
                 Triple("My Films", "🎬", "Library"),
                 Triple("Submit", "✚", "Submit"),
                 Triple("Learn", "★", "Learn"),
+                Triple("Notifications", "🔔", "Notifications"),
                 Triple("More", "•••", "More")
             )
         }
@@ -1884,10 +1885,10 @@ class MainActivity : Activity() {
                     filter = "&id=in.(" + ids.joinToString(",") + ")"
                 }
                 val (code, raw) = request("/rest/v1/movie_submissions?select=id,title,producer,status,content_type,created_at,poster_path,video_path,parent_content_id,parent_submission_id,requested_release_at&status=in.(pending,rejected)&order=created_at.desc&limit=50$filter")
+                if (code !in 200..299) throw Exception("Review queue request failed (HTTP $code): " + raw.take(220))
                 val rows = JSONArray(raw)
                 runOnUiThread {
                     content.removeView(loading)
-                    if (code !in 200..299) { content.addView(text("Unable to load review queue.", 13f, red)); return@runOnUiThread }
                     if (rows.length() == 0) {
                         val clear = column().apply {
                             gravity = Gravity.CENTER; setPadding(dp(22), dp(30), dp(22), dp(30))
@@ -1902,9 +1903,14 @@ class MainActivity : Activity() {
                         val item = rows.getJSONObject(i)
                         val id = item.optString("id")
                         val contentType = item.optString("content_type", "movie")
-                        val mediaReady = !item.isNull("poster_path") && (!item.isNull("video_path") || contentType == "series")
+                        val hasPoster = item.optString("poster_path").isNotBlank() && item.optString("poster_path") != "null"
+                        val hasVideo = item.optString("video_path").isNotBlank() && item.optString("video_path") != "null"
+                        val mediaReady = hasPoster && (hasVideo || contentType == "series")
                         val needsParent = contentType == "episode" || contentType == "movie_part"
-                        val parentReady = !needsParent || !item.isNull("parent_content_id")
+                        val hasParentContent = item.optString("parent_content_id").isNotBlank() && item.optString("parent_content_id") != "null"
+                        val hasParentSubmission = item.optString("parent_submission_id").isNotBlank() && item.optString("parent_submission_id") != "null"
+                        // Episodes can resolve a linked parent submission inside the approval RPC once the series is approved.
+                        val parentReady = !needsParent || hasParentContent || (contentType == "episode" && hasParentSubmission)
                         val canApprove = mediaReady && parentReady && item.optString("status") in listOf("pending", "rejected")
                         val tile = column().apply {
                             setPadding(dp(16), dp(16), dp(16), dp(16))
@@ -1934,14 +1940,13 @@ class MainActivity : Activity() {
                             tile.addView(button("APPROVE & SCHEDULE — 1 WEEK", { reviewNativeSubmission(id, "approved", "week") }))
                             tile.addView(button("REJECT", { reviewNativeSubmission(id, "rejected") }))
                         } else if (role == "super_admin" && !mediaReady) {
-                            tile.addView(text(if (contentType == "series") "Waiting for series cover artwork." else "Waiting for both video and cover artwork.", 10f, muted))
+                            if (!hasPoster) tile.addView(text("BLOCKED: Add the cover artwork before approval.", 10f, Color.rgb(255, 190, 130)))
+                            if (contentType != "series" && !hasVideo) tile.addView(text("BLOCKED: Upload the video file before approval.", 10f, Color.rgb(255, 190, 130)))
                         } else if (role == "super_admin" && needsParent && !parentReady) {
-                            val parentMessage = if (!item.isNull("parent_submission_id")) {
-                                "This episode is linked to a series submission that must be approved first. Approve the parent series, then return to this episode."
-                            } else if (contentType == "episode") {
-                                "This episode has no parent series linked. The creator must edit the submission and select its series before it can be approved."
+                            val parentMessage = if (contentType == "episode") {
+                                "BLOCKED: Link this episode to its parent series. The series must be approved before this episode can go live."
                             } else {
-                                "This movie part has no published parent movie linked. The creator must attach it to its parent movie first."
+                                "BLOCKED: Link this movie part to its published parent movie first."
                             }
                             tile.addView(text(parentMessage, 10f, Color.rgb(255, 190, 130)))
                         }
@@ -1987,8 +1992,22 @@ class MainActivity : Activity() {
                             .put("p_admin_notes", notes.ifBlank { JSONObject.NULL })
                         val (code, raw) = request("/rest/v1/rpc/admin_review_movie_submission", "POST", payload)
                         runOnUiThread {
-                            if (code in 200..299) { Toast.makeText(this, "Review decision saved.", Toast.LENGTH_SHORT).show(); openTab("Reviews") }
-                            else Toast.makeText(this, "Review failed: " + raw.take(180), Toast.LENGTH_LONG).show()
+                            if (code in 200..299) {
+                                Toast.makeText(this, if (decision == "approved") "Approved and published successfully." else "Submission rejected.", Toast.LENGTH_SHORT).show()
+                                openTab(if (decision == "approved") "Approved" else "Reviews")
+                            } else {
+                                val detail = try {
+                                    val error = JSONObject(raw)
+                                    listOf(error.optString("message"), error.optString("details"), error.optString("hint"))
+                                        .filter { it.isNotBlank() && it != "null" }.joinToString("\n")
+                                        .ifBlank { raw.take(500) }
+                                } catch (_: Exception) { raw.take(500) }
+                                android.app.AlertDialog.Builder(this)
+                                    .setTitle("Could not complete review")
+                                    .setMessage(detail)
+                                    .setPositiveButton("OK", null)
+                                    .show()
+                            }
                         }
                     } catch (e: Exception) { runOnUiThread { Toast.makeText(this, e.message ?: "Review failed.", Toast.LENGTH_LONG).show() } }
                 }
@@ -2589,11 +2608,11 @@ class MainActivity : Activity() {
             specs["Notifications"] = "/rest/v1/studio_notifications?select=id&user_id=eq.$userId&read_at=is.null"
         } else if (isModerator) {
             specs["Reviews"] = "/rest/v1/studio_submission_assignments?select=submission_id&moderator_id=eq.$userId"
-            specs["More"] = "/rest/v1/studio_notifications?select=id&user_id=eq.$userId&read_at=is.null"
+            specs["Notifications"] = "/rest/v1/studio_notifications?select=id&user_id=eq.$userId&read_at=is.null"
         } else {
             specs["Library"] = "/rest/v1/movie_submissions?select=id&publisher_id=eq.$userId"
             specs["Learn"] = "/rest/v1/studio_courses?select=id&status=eq.published"
-            specs["More"] = "/rest/v1/studio_notifications?select=id&user_id=eq.$userId&read_at=is.null"
+            specs["Notifications"] = "/rest/v1/studio_notifications?select=id&user_id=eq.$userId&read_at=is.null"
         }
         thread {
             val counts = specs.mapValues { (_, path) ->
@@ -3002,10 +3021,6 @@ class MainActivity : Activity() {
                             visibility = if (unreadNotificationCount > 0) View.VISIBLE else View.GONE
                         }
                         tabCountValues["Notifications"] = unreadNotificationCount
-                        notificationBellBadge?.apply {
-                            text = if (unreadNotificationCount > 9) "9+" else unreadNotificationCount.toString()
-                            visibility = if (unreadNotificationCount > 0) View.VISIBLE else View.GONE
-                        }
                         Toast.makeText(this, "Marked as read", Toast.LENGTH_SHORT).show()
                         refreshTabCounters()
                     } else Toast.makeText(this, "Could not mark as read. Check permissions.", Toast.LENGTH_LONG).show()
