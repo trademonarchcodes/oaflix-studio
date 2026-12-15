@@ -26,7 +26,7 @@ drop policy if exists "Studio Super Admins can review viewer feedback" on public
 create policy "Studio Super Admins can review viewer feedback" on public.viewer_feedback
   for all to authenticated
   using (studio_private.has_studio_role('super_admin'))
-  with check (public.has_studio_role('super_admin'));
+  with check (studio_private.has_studio_role('super_admin'));
 grant update (status, reviewed_at, reviewed_by) on public.viewer_feedback to authenticated;
 
 create table if not exists public.creator_applications (
@@ -61,13 +61,13 @@ create policy "Viewers can read their own creator applications" on public.creato
 drop policy if exists "Studio Super Admins can review creator applications" on public.creator_applications;
 create policy "Studio Super Admins can review creator applications" on public.creator_applications
   for all to authenticated
-  using (public.has_studio_role('super_admin'))
-  with check (public.has_studio_role('super_admin'));
+  using (studio_private.has_studio_role('super_admin'))
+  with check (studio_private.has_studio_role('super_admin'));
 grant update (status, reviewed_at, reviewed_by) on public.creator_applications to authenticated;
 
 create schema if not exists studio_private;
 
-create or replace function studio_private.notify_studio_super_admins_of_viewer_submission()
+create or replace function studio_studio_private.notify_studio_super_admins_of_viewer_submission()
 returns trigger
 language plpgsql
 security definer
@@ -107,12 +107,12 @@ $function$;
 drop trigger if exists notify_super_admins_creator_application on public.creator_applications;
 create trigger notify_super_admins_creator_application
   after insert on public.creator_applications
-  for each row execute function private.notify_studio_super_admins_of_viewer_submission();
+  for each row execute function studio_private.notify_studio_super_admins_of_viewer_submission();
 
 drop trigger if exists notify_super_admins_viewer_feedback on public.viewer_feedback;
 create trigger notify_super_admins_viewer_feedback
   after insert on public.viewer_feedback
-  for each row execute function public.notify_studio_super_admins_of_viewer_submission();
+  for each row execute function studio_private.notify_studio_super_admins_of_viewer_submission();
 
 revoke all on schema studio_private from public, anon, authenticated;
-revoke all on function private.notify_studio_super_admins_of_viewer_submission() from public, anon, authenticated;
+revoke all on function studio_private.notify_studio_super_admins_of_viewer_submission() from public, anon, authenticated;
