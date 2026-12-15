@@ -653,8 +653,8 @@ class MainActivity : Activity() {
         }
         val poster = selectedPosterUri
         val video = selectedVideoUri
-        if (upload && (poster == null || video == null)) {
-            status.text = "Choose both cover artwork and a video before submitting."; return
+        if (upload && (poster == null || (video == null && type != "series"))) {
+            status.text = if (type == "series") "Choose cover artwork for the series." else "Choose both cover artwork and a video before submitting."; return
         }
         if (upload && requestedReleaseAt.isNullOrBlank()) {
             status.text = "Choose your preferred release date before submitting."; return
@@ -667,13 +667,13 @@ class MainActivity : Activity() {
         }
         if (upload) {
             val posterSize = fileSize(poster!!)
-            val videoSize = fileSize(video!!)
+            val videoSize = video?.let { fileSize(it) } ?: 0L
             if (posterSize > 10L * 1024 * 1024) { status.text = "Cover artwork must be 10 MB or smaller."; return }
             if (videoSize > 50L * 1024 * 1024) { status.text = "Video must be 50 MB or smaller on the current plan."; return }
             val posterType = contentResolver.getType(poster) ?: ""
-            val videoType = contentResolver.getType(video) ?: ""
+            val videoType = video?.let { contentResolver.getType(it) } ?: ""
             if (posterType !in listOf("image/jpeg", "image/png", "image/webp")) { status.text = "Cover must be JPG, PNG or WebP."; return }
-            if (videoType !in listOf("video/mp4", "video/webm", "video/quicktime")) { status.text = "Video must be MP4, WebM or MOV."; return }
+            if (type != "series" && videoType !in listOf("video/mp4", "video/webm", "video/quicktime")) { status.text = "Video must be MP4, WebM or MOV."; return }
         }
         status.setTextColor(muted)
         status.text = if (upload) "Preparing your submission…" else "Saving draft…"
@@ -744,7 +744,7 @@ class MainActivity : Activity() {
                         audioJson.put(JSONObject().put("label", language).put("language", language.lowercase()).put("path", "$basePath/$name"))
                     }
                     val update = JSONObject().put("poster_path", "$basePath/$posterName")
-                        .put("video_path", "$basePath/$videoName").put("playback_sources", renditionJson)
+                        .put("video_path", videoName?.let { "$basePath/$it" } ?: JSONObject.NULL).put("playback_sources", renditionJson)
                         .put("subtitle_tracks", subtitleJson).put("audio_tracks", audioJson).put("status", "pending")
                     val (updateCode, updateRaw) = request("/rest/v1/movie_submissions?id=eq.$submissionId", "PATCH", update)
                     if (updateCode !in 200..299) throw Exception("Files uploaded but submission could not enter review: " + updateRaw.take(180))
