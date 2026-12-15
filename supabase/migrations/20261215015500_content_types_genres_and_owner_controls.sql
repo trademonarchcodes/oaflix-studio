@@ -166,3 +166,11 @@ end;
 $function$;
 revoke all on function public.studio_delete_movie_content(uuid) from public,anon;
 grant execute on function public.studio_delete_movie_content(uuid) to authenticated;
+
+-- Allow legacy OAFLIX admins to replace or permanently remove media in the Studio namespace.
+drop policy if exists "OAFLIX admins delete all Studio media" on storage.objects;
+create policy "OAFLIX admins delete all Studio media" on storage.objects
+  for delete to authenticated using (bucket_id='oaflix-media' and (storage.foldername(name))[2]='studio' and has_role('admin'));
+drop policy if exists "OAFLIX admins upload Studio media" on storage.objects;
+create policy "OAFLIX admins upload Studio media" on storage.objects
+  for insert to authenticated with check (bucket_id='oaflix-media' and (storage.foldername(name))[2]='studio' and has_role('admin'));
