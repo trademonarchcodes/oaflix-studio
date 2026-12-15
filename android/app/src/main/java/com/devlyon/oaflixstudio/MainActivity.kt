@@ -105,7 +105,10 @@ class MainActivity : Activity() {
     private val white = Color.rgb(255, 245, 245)
     private val displayFace = Typeface.create("sans-serif-black", Typeface.NORMAL)
     private val bodyFace = Typeface.create("sans-serif", Typeface.NORMAL)
-    private val isAdmin: Boolean get() = role == "super_admin" || role == "moderator"
+    private val isSuperAdmin: Boolean get() = role == "super_admin"
+    private val isModerator: Boolean get() = role == "moderator"
+    private val isCreator: Boolean get() = role == "creator"
+    // Kept for legacy data-loading paths; role-specific screens use explicit checks.
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -278,10 +281,10 @@ class MainActivity : Activity() {
         }
         val brand = column()
         brand.addView(text("OAFLIX", 21f, white, true).apply { letterSpacing = .08f })
-        brand.addView(text(if (isAdmin) "STUDIO  /  COMMAND" else "STUDIO  /  CREATOR", 9f, redSoft, true).apply { letterSpacing = .14f })
+        brand.addView(text(when { isSuperAdmin -> "STUDIO  /  ADMIN COMMAND"; isModerator -> "STUDIO  /  REVIEW DESK"; else -> "STUDIO  /  CREATOR WORKSPACE" }, 9f, redSoft, true).apply { letterSpacing = .12f })
         header.addView(brand, LinearLayout.LayoutParams(0, -2, 1f))
         val rolePill = TextView(this).apply {
-            text = if (isAdmin) "●  " + role.replace('_',' ').uppercase() else "●  CREATOR"
+            text = "●  " + role.replace('_',' ').uppercase()
             textSize = 9f; setTextColor(redSoft); gravity = Gravity.CENTER
             setPadding(dp(12), dp(8), dp(12), dp(8)); background = surface(panelRaised, Color.rgb(93, 38, 43))
             typeface = bodyFace
@@ -313,20 +316,28 @@ class MainActivity : Activity() {
 
     private fun buildNav() {
         nav.removeAllViews()
-        val items = if (isAdmin) listOfNotNull(
-            Triple("Home", "⌂", "Overview"),
-            Triple("Library", "▣", "Library"),
-            Triple("Reviews", "✓", "Reviews"),
-            Triple("Creators", "♙", "Creators"),
-            if (role == "super_admin") Triple("Genres", "≡", "Genres") else null,
-            Triple("More", "•••", "More")
-        ) else listOf(
-            Triple("Home", "⌂", "Overview"),
-            Triple("My Films", "▣", "Library"),
-            Triple("Submit", "＋", "Submit"),
-            Triple("Learn", "✦", "Learn"),
-            Triple("More", "•••", "More")
-        )
+        val items = when {
+            isSuperAdmin -> listOf(
+                Triple("Home", "⌂", "Overview"),
+                Triple("Library", "▣", "Library"),
+                Triple("Reviews", "✓", "Reviews"),
+                Triple("Creators", "♙", "Creators"),
+                Triple("Genres", "≡", "Genres"),
+                Triple("More", "•••", "More")
+            )
+            isModerator -> listOf(
+                Triple("Home", "⌂", "Overview"),
+                Triple("Assigned", "✓", "Reviews"),
+                Triple("More", "•••", "More")
+            )
+            else -> listOf(
+                Triple("Home", "⌂", "Overview"),
+                Triple("My Films", "▣", "Library"),
+                Triple("Submit", "＋", "Submit"),
+                Triple("Learn", "✦", "Learn"),
+                Triple("More", "•••", "More")
+            )
+        }
         items.forEach { (item, symbol, destination) ->
             val selected = currentTab == destination
             val tile = LinearLayout(this).apply {
@@ -406,36 +417,49 @@ class MainActivity : Activity() {
         content.removeAllViews()
         when (tab) {
             "Overview" -> {
-                content.addView(text(if (isAdmin) "THE STUDIO AT A GLANCE" else "YOUR CREATOR SPACE", 9f, redSoft, true).apply { letterSpacing = .2f })
-                content.addView(text(if (isAdmin) "Command centre." else "Create something unforgettable.", if (isAdmin) 31f else 28f, white, true).apply { setPadding(0, dp(8), 0, dp(5)) })
+                content.addView(text(when { isSuperAdmin -> "THE STUDIO AT A GLANCE"; isModerator -> "YOUR ASSIGNED REVIEW DESK"; else -> "YOUR CREATOR SPACE" }, 9f, redSoft, true).apply { letterSpacing = .2f })
+                content.addView(text(when { isSuperAdmin -> "Command centre."; isModerator -> "Review with confidence."; else -> "Create something unforgettable." }, if (isSuperAdmin) 31f else 28f, white, true).apply { setPadding(0, dp(8), 0, dp(5)) })
                 content.addView(text(userEmail, 11f, muted).apply { setPadding(0, 0, 0, dp(18)) })
-                if (isAdmin) {
-                    heroPanel("OAFLIX STUDIO", "Your platform.\nYour vision.", "Oversee the catalogue, review new submissions and keep the creator community moving.", "OPEN REVIEW QUEUE   →", "Reviews")
-                    sectionLabel("Platform pulse")
-                    metricRow(Triple("Published titles", "…", "Catalogue"), Triple("Pending reviews", "…", "Needs attention"))
-                    metricRow(Triple("Studio members", "…", "Active access"), Triple("Unread updates", "…", "Your inbox"))
-                    sectionLabel("Management shortcuts")
-                    actionTile("▣", "Manage catalogue", "Films, artwork and metadata", "Library")
-                    actionTile("✓", "Moderate submissions", "Review and make publishing decisions", "Reviews")
-                    actionTile("♙", "Creator access", "Memberships and invitations", "Creators")
-                } else {
-                    heroPanel("YOUR NEXT STORY STARTS HERE", "Make it.\nShare it.\nOwn the moment.", "Your workspace for building films, tracking submissions and growing your craft.", "START A SUBMISSION   →", "Submit")
-                    sectionLabel("Your workspace")
-                    metricRow(Triple("My submissions", "—", "Your projects"), Triple("Learning", "→", "Build your skills"))
-                    sectionLabel("Keep creating")
-                    actionTile("▣", "My films", "Your content and submission history", "Library")
-                    actionTile("＋", "Submit a film", "Send your next project to OAFLIX", "Submit")
-                    actionTile("✦", "OAFLIX LEARN", "Courses and creative development", "Learn")
+                when {
+                    isSuperAdmin -> {
+                        heroPanel("OAFLIX STUDIO", "Your platform.\nYour vision.", "Oversee the catalogue, review new submissions and keep the creator community moving.", "OPEN REVIEW QUEUE   →", "Reviews")
+                        sectionLabel("Platform pulse")
+                        metricRow(Triple("Published titles", "…", "Catalogue"), Triple("Pending reviews", "…", "Needs attention"))
+                        metricRow(Triple("Studio members", "…", "Active access"), Triple("Unread updates", "…", "Your inbox"))
+                        sectionLabel("Management shortcuts")
+                        actionTile("▣", "Manage catalogue", "Films, artwork and metadata", "Library")
+                        actionTile("✓", "Moderate submissions", "Review and make publishing decisions", "Reviews")
+                        actionTile("♙", "Creator access", "Memberships and invitations", "Creators")
+                    }
+                    isModerator -> {
+                        heroPanel("MODERATION WORKSPACE", "Your reviews.\nYour focus.", "Work through submissions assigned to you. Administrative publishing controls remain with Super Admins.", "OPEN ASSIGNED QUEUE   →", "Reviews")
+                        sectionLabel("Your review desk")
+                        metricRow(Triple("Assigned reviews", "…", "Awaiting your review"), Triple("Unread updates", "…", "Your inbox"))
+                        sectionLabel("Quick access")
+                        actionTile("✓", "Open assigned reviews", "Review only submissions assigned to you", "Reviews")
+                    }
+                    else -> {
+                        heroPanel("YOUR NEXT STORY STARTS HERE", "Make it.\nShare it.\nOwn the moment.", "Your workspace for building films, tracking submissions and growing your craft.", "START A SUBMISSION   →", "Submit")
+                        sectionLabel("Your workspace")
+                        metricRow(Triple("My submissions", "—", "Your projects"), Triple("Learning", "→", "Build your skills"))
+                        sectionLabel("Keep creating")
+                        actionTile("▣", "My films", "Your content and submission history", "Library")
+                        actionTile("＋", "Submit a film", "Send your next project to OAFLIX", "Submit")
+                        actionTile("✦", "OAFLIX LEARN", "Courses and creative development", "Learn")
+                    }
                 }
             }
             "Library" -> {
-                heading(if (isAdmin) "The catalogue" else "My films", if (isAdmin) "The complete OAFLIX content library" else "Your creator content workspace")
-                if (isAdmin) {
+                if (isSuperAdmin) {
+                    heading("The catalogue", "The complete OAFLIX content library")
                     loadPublishedMovies()
                     content.addView(button("＋  CREATE A SUBMISSION", { openTab("Submit") }, true))
-                } else {
+                } else if (isCreator) {
+                    heading("My films", "Your creator content workspace")
                     loadCreatorSubmissions()
                     loadPublishedMovies()
+                } else {
+                    heading("Restricted section", "Your role does not include catalogue management.")
                 }
             }
             "Reviews" -> {
@@ -444,11 +468,11 @@ class MainActivity : Activity() {
             }
             "Creators" -> {
                 heading("Creator community", "Membership, roles and access controls")
-                loadCreators()
+                if (isSuperAdmin) loadCreators() else content.addView(text("Only Super Admins can manage creator access.", 12f, muted))
             }
             "Genres" -> {
                 heading("Genre management", "Manage the categories publishers can assign to titles")
-                if (role == "super_admin") loadGenres() else content.addView(text("Only administrators can manage genres.", 12f, muted))
+                if (isSuperAdmin) loadGenres() else content.addView(text("Only Super Admins can manage genres.", 12f, muted))
             }
             "Submit" -> {
                 heading("Submit a film", "Prepare your title and send it securely for review")
@@ -1729,11 +1753,24 @@ class MainActivity : Activity() {
         content.addView(text(subtitle, 12f, muted).apply { setPadding(0, 0, 0, dp(20)) })
         content.addView(View(this).apply { background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(red, Color.TRANSPARENT)) }, LinearLayout.LayoutParams(dp(76), dp(3)).apply { bottomMargin = dp(16) })
     }
-    private fun openTab(tab: String) { currentTab = tab; renderTab(tab); buildNav() }
+    private fun openTab(tab: String) {
+        val allowed = when {
+            isSuperAdmin -> setOf("Overview", "Library", "Reviews", "Creators", "Genres", "Submit", "Learn", "More")
+            isModerator -> setOf("Overview", "Reviews", "More")
+            else -> setOf("Overview", "Library", "Submit", "Learn", "More")
+        }
+        if (tab !in allowed) {
+            Toast.makeText(this, "This section is not available for your Studio role.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        currentTab = tab
+        renderTab(tab)
+        buildNav()
+    }
     private fun loadOverview() {
         val paths: List<String>
         val labels: List<String>
-        if (isAdmin) {
+        if (isSuperAdmin) {
             paths = listOf(
                 "/rest/v1/movies?select=id&is_published=eq.true",
                 "/rest/v1/movie_submissions?select=id&status=eq.pending",
@@ -1741,6 +1778,12 @@ class MainActivity : Activity() {
                 "/rest/v1/studio_notifications?select=id&user_id=eq.$userId&read_at=is.null"
             )
             labels = listOf("Published titles", "Pending reviews", "Studio members", "Unread updates")
+        } else if (isModerator) {
+            paths = listOf(
+                "/rest/v1/studio_submission_assignments?select=submission_id&moderator_id=eq.$userId",
+                "/rest/v1/studio_notifications?select=id&user_id=eq.$userId&read_at=is.null"
+            )
+            labels = listOf("Assigned reviews", "Unread updates")
         } else {
             paths = listOf(
                 "/rest/v1/movie_submissions?select=id&publisher_id=eq.$userId",
