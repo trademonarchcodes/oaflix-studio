@@ -62,6 +62,7 @@ class MainActivity : Activity() {
     private var currentTab = "Overview"
     private var isWideLayout = false
     private val useSidebar: Boolean get() = isWideLayout || isSuperAdmin || isModerator
+    private var sidebarExpanded = true
     private val metricValueViews = mutableMapOf<String, TextView>()
     private var selectedPosterUri: Uri? = null
     private var studioDownloadManager: DownloadManager? = null
@@ -355,7 +356,8 @@ class MainActivity : Activity() {
             elevation = dp(18).toFloat()
         }
         if (useSidebar) {
-            root.addView(nav, LinearLayout.LayoutParams(if (isWideLayout) dp(224) else dp(76), -1))
+            sidebarExpanded = isWideLayout
+            root.addView(nav, LinearLayout.LayoutParams(if (sidebarExpanded) dp(232) else dp(76), -1))
             root.addView(workspace, LinearLayout.LayoutParams(0, -1, 1f))
         } else {
             workspace.addView(nav, LinearLayout.LayoutParams(-1, dp(76)))
@@ -369,7 +371,30 @@ class MainActivity : Activity() {
 
     private fun buildNav() {
         nav.removeAllViews()
-        if (isWideLayout) {
+        if (useSidebar) {
+            val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(8), dp(8), dp(8), dp(16)) }
+            val brand = column()
+            if (sidebarExpanded) {
+                brand.addView(text("OAFLIX", 21f, white, true).apply { letterSpacing = .08f })
+                brand.addView(text("STUDIO", 9f, redSoft, true).apply { letterSpacing = .24f })
+            } else brand.addView(text("O", 21f, redSoft, true), LinearLayout.LayoutParams(-1, dp(42)))
+            top.addView(brand, LinearLayout.LayoutParams(0, -2, 1f))
+            val toggle = TextView(this).apply {
+                text = if (sidebarExpanded) "❮" else "❯"
+                textSize = 19f; gravity = Gravity.CENTER; setTextColor(white)
+                typeface = Typeface.create("sans-serif-black", Typeface.BOLD)
+                background = GradientDrawable().apply { cornerRadius = dp(11).toFloat(); setColor(Color.rgb(48, 49, 56)); setStroke(dp(1), Color.rgb(83, 84, 94)) }
+                isClickable = true; isFocusable = true; contentDescription = if (sidebarExpanded) "Collapse sidebar" else "Expand sidebar"
+                setOnClickListener {
+                    sidebarExpanded = !sidebarExpanded
+                    (nav.layoutParams as? LinearLayout.LayoutParams)?.let { lp -> lp.width = dp(if (sidebarExpanded) 232 else 76); nav.layoutParams = lp }
+                    buildNav()
+                }
+            }
+            top.addView(toggle, LinearLayout.LayoutParams(dp(40), dp(40)))
+            nav.addView(top, LinearLayout.LayoutParams(-1, -2))
+            nav.addView(View(this).apply { setBackgroundColor(Color.rgb(86, 34, 41)) }, LinearLayout.LayoutParams(-1, dp(1)).apply { bottomMargin = dp(14) })
+        } else if (isWideLayout) {
             val brand = column().apply { setPadding(dp(12), dp(8), dp(8), dp(24)) }
             brand.addView(text("OAFLIX", 22f, white, true).apply { letterSpacing = .1f })
             brand.addView(text("STUDIO", 9f, redSoft, true).apply { letterSpacing = .28f })
@@ -379,24 +404,24 @@ class MainActivity : Activity() {
         }
         val items = when {
             isSuperAdmin -> listOf(
-                Triple("Home", "⌂", "Overview"),
-                Triple("Library", "▣", "Library"),
-                Triple("Reviews", "✓", "Reviews"),
-                Triple("Creators", "♙", "Creators"),
-                Triple("Analytics", "◷", "Analytics"),
-                Triple("Genres", "≡", "Genres"),
+                Triple("Home", "🏠", "Overview"),
+                Triple("Library", "🎬", "Library"),
+                Triple("Reviews", "✔", "Reviews"),
+                Triple("Creators", "👥", "Creators"),
+                Triple("Analytics", "📊", "Analytics"),
+                Triple("Genres", "🏷", "Genres"),
                 Triple("More", "•••", "More")
             )
             isModerator -> listOf(
-                Triple("Home", "⌂", "Overview"),
-                Triple("Assigned reviews", "✓", "Reviews"),
+                Triple("Home", "🏠", "Overview"),
+                Triple("Assigned reviews", "✔", "Reviews"),
                 Triple("More", "•••", "More")
             )
             else -> listOf(
-                Triple("Home", "⌂", "Overview"),
-                Triple("My Films", "▣", "Library"),
-                Triple("Submit", "＋", "Submit"),
-                Triple("Learn", "✦", "Learn"),
+                Triple("Home", "🏠", "Overview"),
+                Triple("My Films", "🎬", "Library"),
+                Triple("Submit", "✚", "Submit"),
+                Triple("Learn", "★", "Learn"),
                 Triple("More", "•••", "More")
             )
         }
@@ -405,7 +430,7 @@ class MainActivity : Activity() {
             val tile = LinearLayout(this).apply {
                 orientation = if (useSidebar) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
                 gravity = if (useSidebar) Gravity.CENTER_VERTICAL else Gravity.CENTER
-                setPadding(if (useSidebar) dp(10) else dp(4), if (useSidebar) dp(8) else dp(7), if (useSidebar) dp(8) else dp(4), if (useSidebar) dp(8) else dp(7))
+                setPadding(if (useSidebar) dp(7) else dp(4), if (useSidebar) dp(7) else dp(7), if (useSidebar) dp(8) else dp(4), if (useSidebar) dp(7) else dp(7))
                 background = if (selected) GradientDrawable().apply {
                     cornerRadius = dp(if (useSidebar) 15 else 34).toFloat()
                     setColor(if (useSidebar) Color.rgb(57, 22, 29) else Color.rgb(63, 63, 68))
@@ -415,24 +440,24 @@ class MainActivity : Activity() {
                 setOnClickListener { openTab(destination) }
             }
             val icon = TextView(this).apply {
-                text = symbol; textSize = if (useSidebar) 22f else 23f; gravity = Gravity.CENTER
-                setTextColor(if (selected) white else Color.rgb(185, 185, 190))
-                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                text = symbol; textSize = if (useSidebar) 23f else 25f; gravity = Gravity.CENTER
+                setTextColor(if (selected) white else Color.rgb(205, 205, 212))
+                typeface = Typeface.create("sans-serif-black", Typeface.BOLD)
                 includeFontPadding = false
             }
             val label = TextView(this).apply {
                 text = item; textSize = if (useSidebar) 11.5f else 9.5f
                 gravity = if (useSidebar) Gravity.CENTER_VERTICAL or Gravity.START else Gravity.CENTER
-                visibility = if (useSidebar && !isWideLayout) View.GONE else View.VISIBLE
+                visibility = if (useSidebar && !sidebarExpanded) View.GONE else View.VISIBLE
                 setTextColor(if (selected) white else muted)
                 typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
                 includeFontPadding = false
                 setPadding(if (useSidebar) dp(11) else 0, if (useSidebar) 0 else dp(4), 0, 0)
             }
-            tile.addView(icon)
-            tile.addView(label, if (isWideLayout) LinearLayout.LayoutParams(0, -2, 1f) else LinearLayout.LayoutParams(-2, -2))
+            tile.addView(icon, LinearLayout.LayoutParams(if (useSidebar) dp(42) else dp(42), if (useSidebar) dp(42) else dp(29)))
+            tile.addView(label, if (useSidebar) LinearLayout.LayoutParams(0, -2, 1f) else LinearLayout.LayoutParams(-2, -2))
             nav.addView(tile, if (useSidebar) {
-                LinearLayout.LayoutParams(-1, dp(if (isWideLayout) 50 else 54)).apply { bottomMargin = dp(6) }
+                LinearLayout.LayoutParams(-1, dp(if (sidebarExpanded) 52 else 54)).apply { bottomMargin = dp(7) }
             } else {
                 LinearLayout.LayoutParams(0, -1, 1f).apply { setMargins(dp(3), 0, dp(3), 0) }
             })
