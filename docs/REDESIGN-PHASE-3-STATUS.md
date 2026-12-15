@@ -1,46 +1,41 @@
-# OAFLIX Studio redesign — Phase 3 implementation status
+# OAFLIX Studio dashboard redesign — implementation status
 
 Branch: `main`
 
-The redesign is being implemented incrementally on `main`. The current work is still an early implementation slice, not a completed redesign or tested release. It is not a completed redesign or a tested release.
+The Studio-only redesign is actively being implemented in place. This is a progress record, not a claim that every screen or regression check is complete.
 
-## Implemented in source
+## Implemented
 
-- Reworked the Super Admin overview into a creator-platform command centre with clearer platform pulse, review, catalogue, creator-network and audience-intelligence entry points.
-- Added a Super Admin-only Audience & Views analytics destination backed by the existing `movie_views` events written by OAFLIX Viewer; it distinguishes unique signed-in audience from total view events and calculates repeat views and average views per viewer.
-- Added a seven-day recorded-view trend and most-viewed title ranking, using the existing Viewer event table and movie catalogue. No synthetic analytics or new database tables were introduced.
+- Reworked the Super Admin overview into an OAFLIX creator-platform command centre.
+- Added Super Admin-only Audience & Views analytics using existing `movie_views` events written by OAFLIX Viewer.
+- Analytics distinguishes distinct signed-in Viewer accounts from total recorded movie-view events, includes average views per viewer, a seven-day trend and top-viewed titles.
+- Improved analytics pagination so datasets larger than one page are read even when an exact count header is unavailable.
+- Added role-specific overview content for Super Admins, Moderators and Creators.
+- Kept responsive navigation: a left sidebar on wide layouts and bottom navigation on phones.
+- Added a complete set of role-aware quick destinations inside the More screen, so phone users can reach Analytics, Catalogue, Reviews, Creator Management, Applications, Feedback and Genres without needing a wide-screen sidebar.
+- Added a searchable published-content catalogue with live filtering by title, producer, format and synopsis.
+- Enriched published-title cards with synopsis, format, producer, release date and direct metadata-edit controls.
+- Improved Creator submission cards with clearer project hierarchy and status treatment.
+- Retained existing review, upload, course/learning, notification, creator membership, app-update and authentication operations.
 
-- Introduced explicit role predicates for `super_admin`, `moderator`, and `creator`.
-- Updated the header subtitle and role badge to identify the actual membership role.
-- Added distinct navigation destinations for Super Admin, Moderator, and Creator.
-- Added a Moderator-specific overview focused on assigned reviews.
-- Added role-aware navigation destination checks to prevent accidental navigation into unrelated screens.
-- Restricted the catalogue and Creator membership/genre management presentation to Super Admin.
-- Added Moderator-specific dashboard count queries for assigned reviews and unread notifications.
-- Added a responsive navigation shell: phones retain bottom navigation; screens at least 600dp wide use a left sidebar.
-- Refined the Studio palette to charcoal surfaces, OAFLIX red accents, and neutral high-contrast text.
-- Switched the Android theme to a dark Material base so native dialogs and platform controls align with the Studio visual system.
+## Architecture and safety boundaries
 
-## Preservation notes
+- These changes are limited to `trademonarchcodes/oaflix-studio`.
+- OAFLIX Viewer source and release pipeline have not been modified.
+- No Supabase schema, tables, columns, policies, storage buckets or records were changed for this UI work.
+- No synthetic community activity, audience numbers, posts or testimonials were introduced. The current schema does not expose a creator social-feed data source, so a live social feed must not be fabricated.
+- Creator applications remain separate from Studio memberships. Verifying an application does not create or activate a Creator account; the separate Creator registration and manual membership activation flow remains intact.
+- Existing upload and review backend operations have been retained.
 
-- No Supabase tables, columns, RPCs, policies, storage buckets, or records were changed.
-- No authentication or upload API code was intentionally changed.
-- Existing submission forms, Media3 video processing, Supabase Storage upload paths, review operations, notifications, learning, and app update code remain in the same source file.
-- The existing `isAdmin` presentation shortcut was removed from the UI decisions; backend authorization remains authoritative.
+## Remaining work before calling the redesign complete
 
-## Remaining redesign work
+- Continue the visual pass over the submission form, media selection/progress states, review queue, Creator Management, Genres, Learning, Notifications and app-update screens.
+- Improve creator and moderator list/detail experiences while preserving existing role permissions.
+- Finish tablet/wide-screen spacing and accessibility checks.
+- Run the latest Android compile and production-signed release workflow, then inspect its result.
+- Perform role-by-role navigation and data-access regression checks.
 
-- Complete Super Admin command-centre visual composition and analytics cards.
-- Complete Creator dashboard and content workspace styling.
-- Refine Moderator assigned-review list/detail styling (queue cards and empty states now have role-aware visual hierarchy).
-- Improve creator submission form hierarchy with clearer numbered stages for content structure, title details, and release/media selection, without changing submission behavior.
-- Restyle submission forms, media selectors, progress/error states, content library rows, Creator management, genre management, Learning, Notifications and update screens.
-- Polish reusable section headers, dashboard action tiles, generic list cards, and secure-data loading/error/empty states with consistent cards, clearer hierarchy, and dedicated empty/error treatments.
-- Refine tablet content grids and wide-screen spacing.
-- Review role-specific reachability of secondary modules without removing existing functionality.
+## Build status
 
-## Testing status
-
-- A production build is running for the UI and analytics changes. The full regression suite remains outstanding; do not distribute this build until the signed APK and role/data-access checks are verified.
-
-Per the owner's preferred delivery workflow, comprehensive testing is deferred until the complete redesign is implemented. No claim is made that this branch has passed a build or end-to-end regression test yet.
+- The previous analytics-only source revision passed compile, signing verification and official release publication.
+- Newer dashboard/catalogue commits are queued or running through the production build workflow. They must pass compile and signing verification before their APK is distributed.
