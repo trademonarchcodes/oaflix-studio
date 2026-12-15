@@ -338,6 +338,7 @@ class MainActivity : Activity() {
                 Triple("Library", "▣", "Library"),
                 Triple("Reviews", "✓", "Reviews"),
                 Triple("Creators", "♙", "Creators"),
+                Triple("Analytics", "◷", "Analytics"),
                 Triple("Genres", "≡", "Genres"),
                 Triple("More", "•••", "More")
             )
@@ -445,14 +446,16 @@ class MainActivity : Activity() {
                 content.addView(text(userEmail, 11f, muted).apply { setPadding(0, 0, 0, dp(18)) })
                 when {
                     isSuperAdmin -> {
-                        heroPanel("OAFLIX STUDIO", "Your platform.\nYour vision.", "Oversee the catalogue, review new submissions and keep the creator community moving.", "OPEN REVIEW QUEUE   →", "Reviews")
-                        sectionLabel("Platform pulse")
-                        metricRow(Triple("Published titles", "…", "Catalogue"), Triple("Pending reviews", "…", "Needs attention"))
-                        metricRow(Triple("Studio members", "…", "Active access"), Triple("Unread updates", "…", "Your inbox"))
-                        sectionLabel("Management shortcuts")
-                        actionTile("▣", "Manage catalogue", "Films, artwork and metadata", "Library")
-                        actionTile("✓", "Moderate submissions", "Review and make publishing decisions", "Reviews")
-                        actionTile("♙", "Creator access", "Memberships and invitations", "Creators")
+                        heroPanel("OAFLIX STUDIO  /  COMMAND CENTRE", "Stories move the world.", "Your creator network, content pipeline and platform pulse — all in one control room.", "REVIEW NEW SUBMISSIONS   →", "Reviews")
+                        sectionLabel("Platform overview")
+                        metricRow(Triple("Published titles", "…", "Live in the catalogue"), Triple("Pending reviews", "…", "Awaiting a decision"))
+                        metricRow(Triple("Studio members", "…", "Active creator access"), Triple("Unread updates", "…", "Needs your attention"))
+                        sectionLabel("Audience intelligence")
+                        actionTile("◷", "Audience & views", "Unique viewers, total plays and repeat engagement", "Analytics")
+                        sectionLabel("Your command shortcuts")
+                        actionTile("▣", "Content library", "Manage films, series, artwork and metadata", "Library")
+                        actionTile("✓", "Review centre", "Approve, schedule or return submissions", "Reviews")
+                        actionTile("♙", "Creator network", "Memberships, applications and access", "Creators")
                     }
                     isModerator -> {
                         heroPanel("MODERATION WORKSPACE", "Your reviews.\nYour focus.", "Work through submissions assigned to you. Administrative publishing controls remain with Super Admins.", "OPEN ASSIGNED QUEUE   →", "Reviews")
@@ -500,6 +503,11 @@ class MainActivity : Activity() {
             "Feedback" -> {
                 heading("Viewer feedback", "Suggestions, reports and feedback submitted from OAFLIX Viewer")
                 if (isSuperAdmin) loadAdminQueue("viewer_feedback") else content.addView(text("Only Super Admins can review viewer feedback.", 12f, muted))
+            }
+            "Analytics" -> {
+                heading("Audience intelligence", "Understand unique viewers, total plays and repeat engagement across OAFLIX.")
+                if (isSuperAdmin) loadAudienceAnalytics()
+                else content.addView(text("Audience analytics are reserved for Super Admins.", 12f, muted))
             }
             "Genres" -> {
                 heading("Genre management", "Manage the categories publishers can assign to titles")
@@ -1824,6 +1832,103 @@ class MainActivity : Activity() {
             }.show()
     }
 
+    private fun analyticsMetric(title: String, value: String, note: String): LinearLayout {
+        val box = column().apply {
+            setPadding(dp(15), dp(15), dp(15), dp(15))
+            background = surface(panel, Color.rgb(62, 48, 53))
+        }
+        box.addView(text(title.uppercase(), 8.5f, muted, true).apply { letterSpacing = .08f })
+        box.addView(text(value, 25f, white, true).apply { setPadding(0, dp(8), 0, dp(2)) })
+        box.addView(text(note, 10f, muted))
+        return box
+    }
+
+    private fun loadAudienceAnalytics() {
+        if (role != "super_admin") return
+        val loading = text("Loading audience intelligence from Viewer activity…", 12f, muted)
+        content.addView(loading)
+        thread {
+            try {
+                val uniqueAudience = linkedSetOf<String>()
+                var totalViews = 0
+                var start = 0
+                val pageSize = 1000
+                var pageCount: Int
+                do {
+                    val connection = (URL(base + "/rest/v1/movie_views?select=user_id,created_at,movie_id&order=created_at.desc").openConnection() as HttpURLConnection)
+                    connection.requestMethod = "GET"
+                    connection.connectTimeout = 15000
+                    connection.readTimeout = 20000
+                    connection.setRequestProperty("apikey", key)
+                    connection.setRequestProperty("Authorization", "Bearer " + token)
+                    connection.setRequestProperty("Accept", "application/json")
+                    connection.setRequestProperty("Prefer", "count=exact")
+                    connection.setRequestProperty("Range", start.toString() + "-" + (start + pageSize - 1))
+                    val code = connection.responseCode
+                    val raw = (if (code in 200..299) connection.inputStream else connection.errorStream)
+                        ?.bufferedReader()?.use { it.readText() } ?: ""
+                    if (code !in 200..299) throw Exception("Viewer analytics are not available to this account.")
+                    val range = connection.getHeaderField("Content-Range") ?: ""
+                    val totalFromHeader = range.substringAfter('/').toIntOrNull()
+                    val page = JSONArray(raw)
+                    if (start == 0) totalViews = totalFromHeader ?: page.length()
+                    for (i in 0 until page.length()) {
+                        val user = page.optJSONObject(i)?.optString("user_id", "").orEmpty()
+                        if (user.isNotBlank() && user != "null") uniqueAudience.add(user)
+                    }
+                    connection.disconnect()
+                    pageCount = page.length()
+                    start += pageCount
+                } while (pageCount == pageSize && (totalViews == 0 || start < totalViews))
+                val audience = uniqueAudience.size
+                val repeatViews = (totalViews - audience).coerceAtLeast(0)
+                val viewsPerViewer = if (audience > 0) String.format(Locale.US, "%.1f", totalViews.toDouble() / audience) else "0.0"
+                runOnUiThread {
+                    if (currentTab != "Analytics") return@runOnUiThread
+                    content.removeView(loading)
+                    val intro = column().apply {
+                        setPadding(dp(17), dp(17), dp(17), dp(17))
+                        background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                            intArrayOf(Color.rgb(59, 16, 25), Color.rgb(28, 19, 25), Color.rgb(20, 22, 27))).apply {
+                            cornerRadius = dp(18).toFloat()
+                            setStroke(dp(1), Color.rgb(104, 45, 55))
+                        }
+                    }
+                    intro.addView(text("OAFLIX VIEWER  /  REAL ACTIVITY", 9f, redSoft, true).apply { letterSpacing = .15f })
+                    intro.addView(text("Audience, not just plays.", 23f, white, true).apply { setPadding(0, dp(8), 0, dp(4)) })
+                    intro.addView(text("A unique audience member is counted once, while every recorded movie view contributes to total views.", 11f, Color.rgb(218, 202, 207)))
+                    content.addView(intro, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
+
+                    val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                    top.addView(analyticsMetric("Unique audience", audience.toString(), "Distinct Viewer accounts"), LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(5) })
+                    top.addView(analyticsMetric("Total views", totalViews.toString(), "Recorded movie views"), LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(5) })
+                    content.addView(top, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
+                    val bottom = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                    bottom.addView(analyticsMetric("Repeat views", repeatViews.toString(), "Views beyond first viewer count"), LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(5) })
+                    bottom.addView(analyticsMetric("Views / viewer", viewsPerViewer, "Average recorded views per person"), LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(5) })
+                    content.addView(bottom, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
+
+                    sectionLabel("How to read this")
+                    val explainer = column().apply {
+                        setPadding(dp(15), dp(14), dp(15), dp(14))
+                        background = surface(panel, Color.rgb(57, 49, 53))
+                    }
+                    explainer.addView(text("AUDIENCE  ≠  VIEWS", 10f, redSoft, true))
+                    explainer.addView(text("Audience measures distinct signed-in Viewer accounts. Views measures recorded movie-view events. The difference helps reveal repeat engagement without counting the same person as a new audience member each time.", 11f, muted).apply { setPadding(0, dp(7), 0, 0) })
+                    content.addView(explainer, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
+                    content.addView(text("Data source: movie_views recorded by OAFLIX Viewer. This screen reports available event data; it does not estimate untracked or anonymous viewing.", 10f, muted))
+                    content.addView(button("REFRESH ANALYTICS", { openTab("Analytics") }, true), LinearLayout.LayoutParams(-1, dp(48)).apply { topMargin = dp(14) })
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    content.removeView(loading)
+                    content.addView(text(e.message ?: "Audience analytics could not be loaded.", 12f, red))
+                    content.addView(button("TRY AGAIN", { openTab("Analytics") }, true))
+                }
+            }
+        }
+    }
+
     private fun heading(title: String, subtitle: String) {
         content.addView(text("OAFLIX  /  STUDIO", 9f, redSoft, true).apply {
             letterSpacing = .22f; setPadding(0, 0, 0, dp(3))
@@ -1840,7 +1945,7 @@ class MainActivity : Activity() {
     }
     private fun openTab(tab: String) {
         val allowed = when {
-            isSuperAdmin -> setOf("Overview", "Library", "Reviews", "Creators", "Applications", "Feedback", "Genres", "Submit", "Learn", "More")
+            isSuperAdmin -> setOf("Overview", "Library", "Reviews", "Creators", "Analytics", "Applications", "Feedback", "Genres", "Submit", "Learn", "More")
             isModerator -> setOf("Overview", "Reviews", "More")
             else -> setOf("Overview", "Library", "Submit", "Learn", "More")
         }
