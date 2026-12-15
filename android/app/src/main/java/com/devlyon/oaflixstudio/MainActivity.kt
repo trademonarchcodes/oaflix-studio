@@ -2140,7 +2140,7 @@ class MainActivity : Activity() {
                     val release = releases.optJSONObject(i) ?: continue
                     val tag = release.optString("tag_name")
                     val build = Regex("studio-android-build-(\\d+)").find(tag)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: continue
-                    if (release.optBoolean("draft", false)) continue
+                    if (release.optBoolean("draft", false) || release.optBoolean("prerelease", false)) continue
                     val assets = release.optJSONArray("assets") ?: continue
                     for (a in 0 until assets.length()) {
                         val asset = assets.optJSONObject(a) ?: continue
