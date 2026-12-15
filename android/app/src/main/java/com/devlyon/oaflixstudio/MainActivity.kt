@@ -161,16 +161,32 @@ class MainActivity : Activity() {
     private fun showIntro() {
         shell()
         val box = column().apply { gravity = Gravity.CENTER; setPadding(dp(28), 0, dp(28), 0) }
-        val mark = text("O", 64f, red, true).apply { gravity = Gravity.CENTER }
-        val word = text("OAFLIX", 31f, white, true).apply { gravity = Gravity.CENTER; letterSpacing = .12f }
-        val studio = text("S T U D I O", 12f, red, true).apply { gravity = Gravity.CENTER }
-        val line = View(this).apply { setBackgroundColor(red) }
-        box.addView(mark); box.addView(word); box.addView(studio)
-        box.addView(Space(this), LinearLayout.LayoutParams(1, dp(24)))
-        box.addView(line, LinearLayout.LayoutParams(dp(58), dp(3)).apply { gravity = Gravity.CENTER })
-        box.addView(text("YOUR CREATIVE CONTROL ROOM", 10f, muted, true).apply {
-            gravity = Gravity.CENTER; setPadding(0, dp(18), 0, 0)
-        })
+        val wordmark = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+        "OAFLIX".forEachIndexed { index, letter ->
+            val glyph = text(letter.toString(), 49f, red, true).apply {
+                gravity = Gravity.CENTER
+                alpha = 0f
+                translationY = dp(15).toFloat()
+                letterSpacing = .035f
+            }
+            wordmark.addView(glyph, LinearLayout.LayoutParams(-2, -2))
+            glyph.animate()
+                .alpha(1f)
+                .translationY(0f)
+                .setStartDelay(index * 115L)
+                .setDuration(260L)
+                .start()
+        }
+        val studio = text("STUDIO", 10f, redSoft, true).apply {
+            gravity = Gravity.CENTER
+            letterSpacing = .34f
+            setPadding(0, dp(7), 0, 0)
+        }
+        box.addView(wordmark)
+        box.addView(studio)
         root.addView(box, LinearLayout.LayoutParams(-1, 0, 1f))
     }
     private fun request(path: String, method: String = "GET", body: JSONObject? = null, auth: Boolean = true): Pair<Int,String> {
