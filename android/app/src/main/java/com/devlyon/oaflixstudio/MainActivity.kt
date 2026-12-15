@@ -568,8 +568,8 @@ class MainActivity : Activity() {
         return -1L
     }
 
-    private fun uploadStudioObject(uri: Uri, objectPath: String): Pair<Int, String> {
-        val mime = contentResolver.getType(uri) ?: "application/octet-stream"
+    private fun uploadStudioObject(uri: Uri, objectPath: String, mimeOverride: String? = null): Pair<Int, String> {
+        val mime = mimeOverride ?: contentResolver.getType(uri) ?: "application/octet-stream"
         val encodedPath = objectPath.split("/").joinToString("/") {
             java.net.URLEncoder.encode(it, "UTF-8").replace("+", "%20")
         }
@@ -680,7 +680,7 @@ class MainActivity : Activity() {
                         val code = language.lowercase()
                         val name = "subtitles-$code.vtt"
                         runOnUiThread { status.text = "Uploading $language subtitles…" }
-                        val (uploadCode, raw) = uploadStudioObject(uri, "$basePath/$name")
+                        val (uploadCode, raw) = uploadStudioObject(uri, "$basePath/$name", "text/vtt")
                         if (uploadCode !in 200..299) throw Exception("$language subtitles upload failed: " + raw.take(140))
                         subtitleJson.put(JSONObject().put("label", language).put("language", code).put("path", "$basePath/$name").put("kind", "subtitles"))
                     }
