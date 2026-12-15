@@ -89,6 +89,9 @@ class MainActivity : Activity() {
         }
     }
     private var selectedVideoUri: Uri? = null
+    private var selectedBrandIntroUri: Uri? = null
+    private var brandIntroFileStatus: TextView? = null
+    private val brandIntroPickerCode = 4199
     private val renditionUris = linkedMapOf<String, Uri>()
     private val subtitleUris = linkedMapOf<String, Uri>()
     private val audioUris = linkedMapOf<String, Uri>()
@@ -555,6 +558,7 @@ class MainActivity : Activity() {
                         actionTile("▣", "Content library", "Manage films, series, artwork and metadata", "Library")
                         actionTile("✓", "Review centre", "Approve, schedule or return submissions", "Reviews")
                         actionTile("♙", "Creator network", "Memberships, applications and access", "Creators")
+                        actionTile("▶", "Official OAFLIX intro", "Upload and manage the platform opening video", "Brand Intro")
                     }
                     isModerator -> {
                         heroPanel("MODERATION WORKSPACE", "Your reviews.\nYour focus.", "Work through submissions assigned to you. Administrative publishing controls remain with Super Admins.", "OPEN ASSIGNED QUEUE   →", "Reviews")
@@ -594,6 +598,10 @@ class MainActivity : Activity() {
             "Creators" -> {
                 heading("Creator community", "Membership, roles and access controls")
                 if (isSuperAdmin) loadCreators() else content.addView(text("Only Super Admins can manage creator access.", 12f, muted))
+            }
+            "Brand Intro" -> {
+                heading("Official OAFLIX opening", "Manage the branded intro that plays before films in OAFLIX Viewer.")
+                if (isSuperAdmin) loadBrandIntroManager() else content.addView(text("Only Super Admins can manage the official OAFLIX intro.", 12f, muted))
             }
             "Applications" -> {
                 heading("Creator applications", "Review viewer requests to join the OAFLIX creator community")
@@ -1007,6 +1015,9 @@ class MainActivity : Activity() {
         } else if (requestCode == videoPickerCode) {
             selectedVideoUri = uri
             if (::videoFileStatus.isInitialized) videoFileStatus.text = displayFile(uri)
+        } else if (requestCode == brandIntroPickerCode) {
+            selectedBrandIntroUri = uri
+            runOnUiThread { brandIntroFileStatus?.text = displayFile(uri) }
         } else {
             renditionPickerCodes.entries.firstOrNull { it.value == requestCode }?.let { renditionUris[it.key] = uri }
             subtitlePickerCodes.entries.firstOrNull { it.value == requestCode }?.let { subtitleUris[it.key] = uri }
@@ -1529,7 +1540,7 @@ class MainActivity : Activity() {
         content.addView(loading)
         thread {
             try {
-                val (code, raw) = request("/rest/v1/movie_submissions?select=id,title,producer,status,created_at,requested_release_at&publisher_id=eq.$userId&order=created_at.desc&limit=50")
+                val (code, raw) = request("/rest/v1/movie_submissions?select=id,title,producer,synopsis,status,content_type,created_at,requested_release_at,poster_path,video_path,trailer_path,playback_sources,subtitle_tracks,audio_tracks&publisher_id=eq.$userId&order=created_at.desc&limit=50")
                 val rows = JSONArray(raw)
                 runOnUiThread {
                     content.removeView(loading)
@@ -1554,10 +1565,149 @@ class MainActivity : Activity() {
                         })
                         val requestedDate = item.optString("requested_release_at", "")
                         if (requestedDate.isNotBlank() && requestedDate != "null") tile.addView(text("PREFERRED RELEASE: " + requestedDate.replace("T", " ").take(16), 10f, muted))
+                        if (item.optString("status") in listOf("draft", "pending", "rejected")) {
+                            tile.addView(button("EDIT SUBMISSION / REPLACE VIDEO", { editCreatorSubmission(item) }, true))
+                            tile.addView(button("DELETE MY SUBMISSION", { deleteCreatorSubmission(item) }))
+                        }
                         content.addView(tile, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(9) })
                     }
                 }
             } catch (_: Exception) { runOnUiThread { content.removeView(loading); content.addView(text("Connection error loading your submissions.", 13f, red)) } }
+        }
+    }
+
+
+    private fun editCreatorSubmission(item: JSONObject) {
+        val id=item.optString("id")
+        if(id.isBlank() || item.optString("status") !in listOf("draft","pending","rejected")) return
+        selectedPosterUri=null; selectedVideoUri=null
+        val wrap=column().apply { setPadding(dp(8),dp(6),dp(8),dp(6)) }
+        fun field(value:String,hintText:String,multi:Boolean=false)=EditText(this).apply {
+            setText(value); hint=hintText; setTextColor(white); setHintTextColor(muted)
+            setPadding(dp(12),dp(10),dp(12),dp(10)); setBackground(surface(panelRaised))
+            if(multi){minLines=3;gravity=Gravity.TOP}else setSingleLine(true)
+        }
+        val title=field(item.optString("title"),"Film title")
+        val producer=field(item.optString("producer"),"Producer / studio")
+        val synopsis=field(item.optString("synopsis"),"Synopsis",true)
+        val posterLabel=text("No replacement artwork selected",10f,muted)
+        val videoLabel=text("No replacement video selected",10f,muted)
+        wrap.addView(text("Edit your own unapproved submission. Saving does not approve or publish it.",11f,muted))
+        listOf(title,producer,synopsis).forEach { wrap.addView(it,LinearLayout.LayoutParams(-1,if(it===synopsis)dp(100) else dp(50)).apply{bottomMargin=dp(8)}) }
+        wrap.addView(button("CHOOSE REPLACEMENT COVER",{chooseSubmissionFile(posterPickerCode,"image/*");posterLabel.text="Choose artwork in the file picker."}))
+        wrap.addView(posterLabel)
+        if(item.optString("content_type")!="series"){
+            wrap.addView(button("CHOOSE REPLACEMENT VIDEO",{chooseSubmissionFile(videoPickerCode,"video/*");videoLabel.text="Choose a video in the file picker."}))
+            wrap.addView(videoLabel)
+        }
+        val progress=text("Saving changes…",11f,muted)
+        AlertDialog.Builder(this).setTitle("Edit submission").setView(ScrollView(this).apply{addView(wrap)})
+            .setNegativeButton("Cancel",null).setPositiveButton("SAVE CHANGES"){_,_->
+                if(title.text.isBlank()||producer.text.isBlank()){Toast.makeText(this,"Title and producer are required.",Toast.LENGTH_LONG).show();return@setPositiveButton}
+                val poster=selectedPosterUri; val video=selectedVideoUri
+                if(poster!=null && (fileSize(poster)>10L*1024*1024 || contentResolver.getType(poster) !in listOf("image/jpeg","image/png","image/webp"))){Toast.makeText(this,"Cover must be JPG, PNG or WebP up to 10 MB.",Toast.LENGTH_LONG).show();return@setPositiveButton}
+                if(video!=null && (fileSize(video)>2L*1024*1024*1024 || contentResolver.getType(video) !in listOf("video/mp4","video/webm","video/quicktime"))){Toast.makeText(this,"Video must be MP4, WebM or MOV up to 2 GB.",Toast.LENGTH_LONG).show();return@setPositiveButton}
+                thread {
+                    try {
+                        val folder="$userId/studio/$id"; val patch=JSONObject()
+                            .put("title",title.text.toString().trim()).put("producer",producer.text.toString().trim())
+                            .put("synopsis",synopsis.text.toString().trim()).put("description",synopsis.text.toString().trim())
+                            .put("updated_at",java.time.Instant.now().toString())
+                        if(poster!=null){
+                            val mime=contentResolver.getType(poster)?: "image/jpeg"
+                            val ext=if(mime=="image/png")"png" else if(mime=="image/webp")"webp" else "jpg"
+                            val path="$folder/poster-edit-${System.currentTimeMillis()}.$ext"
+                            val up=uploadStudioObject(poster,path,mime); if(up.first !in 200..299)throw Exception("Artwork upload failed: "+up.second.take(120))
+                            patch.put("poster_path",path)
+                        }
+                        if(video!=null){
+                            val prepared=compressVideoForUpload(video,progress); val compressed=prepared!=video
+                            val mime=if(compressed)"video/mp4" else contentResolver.getType(prepared)?: "video/mp4"
+                            val path="$folder/video-edit-${System.currentTimeMillis()}."+mime.substringAfter("/").replace("quicktime","mov")
+                            val up=uploadStudioObject(prepared,path,mime); if(compressed)prepared.path?.let{File(it).delete()}
+                            if(up.first !in 200..299)throw Exception("Video upload failed: "+up.second.take(120))
+                            patch.put("video_path",path).put("playback_sources",JSONArray().put(JSONObject().put("label","Original").put("height",JSONObject.NULL).put("path",path).put("default",true)))
+                        }
+                        val saved=request("/rest/v1/movie_submissions?id=eq.$id&publisher_id=eq.$userId","PATCH",patch)
+                        if(saved.first !in 200..299)throw Exception("Could not save changes: "+saved.second.take(160))
+                        runOnUiThread{selectedPosterUri=null;selectedVideoUri=null;Toast.makeText(this,"Changes saved. Review status unchanged.",Toast.LENGTH_LONG).show();openTab("Library")}
+                    }catch(e:Exception){runOnUiThread{Toast.makeText(this,e.message?:"Update failed.",Toast.LENGTH_LONG).show()}}
+                }
+            }.show()
+    }
+
+    private fun deleteCreatorSubmission(item: JSONObject) {
+        val id=item.optString("id")
+        if(id.isBlank() || item.optString("status") !in listOf("draft","pending","rejected"))return
+        AlertDialog.Builder(this).setTitle("Delete this submission?")
+            .setMessage("This removes your unapproved submission from the review queue and deletes its uploaded media.")
+            .setNegativeButton("Cancel",null).setPositiveButton("DELETE"){_,_->
+                thread {
+                    try{
+                        val paths=linkedSetOf<String>()
+                        listOf("poster_path","video_path","trailer_path").forEach{val p=item.optString(it,"");if(p.isNotBlank()&&p!="null")paths.add(p)}
+                        listOf("playback_sources","subtitle_tracks","audio_tracks").forEach{k->val a=item.optJSONArray(k)?:JSONArray();for(i in 0 until a.length()){val p=a.optJSONObject(i)?.optString("path","")?:"";if(p.isNotBlank())paths.add(p)}}
+                        val deleted=request("/rest/v1/movie_submissions?id=eq.$id&publisher_id=eq.$userId","DELETE")
+                        if(deleted.first !in 200..299)throw Exception("Delete failed: "+deleted.second.take(160))
+                        var failed=0
+                        paths.forEach{p->
+                            val encoded=p.split("/").joinToString("/") { java.net.URLEncoder.encode(it,"UTF-8").replace("+","%20") }
+                            val c=URL("$base/storage/v1/object/oaflix-media/$encoded").openConnection() as HttpURLConnection
+                            c.requestMethod="DELETE";c.connectTimeout=15000;c.readTimeout=20000
+                            c.setRequestProperty("apikey",key);c.setRequestProperty("Authorization","Bearer $token")
+                            val status=c.responseCode;if(status !in 200..299&&status!=404)failed++
+                            (if(status in 200..299)c.inputStream else c.errorStream)?.close();c.disconnect()
+                        }
+                        runOnUiThread{Toast.makeText(this,if(failed==0)"Submission and media deleted." else "Submission deleted; $failed media file(s) need cleanup.",Toast.LENGTH_LONG).show();openTab("Library")}
+                    }catch(e:Exception){runOnUiThread{Toast.makeText(this,e.message?:"Delete failed.",Toast.LENGTH_LONG).show()}}
+                }
+            }.show()
+    }
+
+    private fun loadBrandIntroManager() {
+        val panel=column().apply{setPadding(dp(16),dp(15),dp(16),dp(15));background=surface(panel,Color.rgb(75,38,44))}
+        panel.addView(text("PLATFORM BRAND ASSET",9f,redSoft,true))
+        panel.addView(text("The official OAFLIX opening is separate from optional publisher intros. Only Super Admins can replace it.",12f,muted))
+        content.addView(panel,LinearLayout.LayoutParams(-1,-2).apply{bottomMargin=dp(12)})
+        val title=EditText(this).apply{hint="Official intro title";setText("OAFLIX Official Opening");setTextColor(white);setHintTextColor(muted);setPadding(dp(12),dp(12),dp(12),dp(12));setBackground(surface(panelRaised))}
+        val selected=text("No official intro video selected.",11f,muted);brandIntroFileStatus=selected
+        content.addView(title,LinearLayout.LayoutParams(-1,dp(52)).apply{bottomMargin=dp(8)})
+        content.addView(button("CHOOSE OFFICIAL INTRO VIDEO",{chooseSubmissionFile(brandIntroPickerCode,"video/*")},true))
+        content.addView(selected)
+        content.addView(text("MP4, WebM or MOV · maximum source size 2 GB · large videos are compressed for upload.",10f,muted))
+        val progress=text("",11f,muted);content.addView(progress)
+        content.addView(button("UPLOAD & SET AS OFFICIAL OAFLIX INTRO",{
+            val uri=selectedBrandIntroUri;val label=title.text.toString().trim()
+            if(uri==null||label.isBlank()){Toast.makeText(this,"Choose a video and enter its title.",Toast.LENGTH_LONG).show();return@button}
+            val mime=contentResolver.getType(uri)?: ""
+            if(mime !in listOf("video/mp4","video/webm","video/quicktime")||fileSize(uri)>2L*1024*1024*1024){Toast.makeText(this,"Choose MP4, WebM or MOV up to 2 GB.",Toast.LENGTH_LONG).show();return@button}
+            selectedBrandIntroUri=null;progress.text="Uploading and setting the new official intro…"
+            thread{
+                try{
+                    val existing=request("/rest/v1/video_intros?select=id&intro_kind=eq.brand&is_default=eq.true&is_active=eq.true")
+                    if(existing.first !in 200..299)throw Exception("Could not check the current intro.")
+                    val old=JSONArray(existing.second)
+                    val prepared=compressVideoForUpload(uri,progress);val compressed=prepared!=uri
+                    val uploadMime=if(compressed)"video/mp4" else mime
+                    val path="$userId/studio/platform-intros/official-opening-${System.currentTimeMillis()}."+uploadMime.substringAfter("/").replace("quicktime","mov")
+                    val up=uploadStudioObject(prepared,path,uploadMime);if(compressed)prepared.path?.let{File(it).delete()}
+                    if(up.first !in 200..299)throw Exception("Intro upload failed: "+up.second.take(140))
+                    val cleared=request("/rest/v1/video_intros?intro_kind=eq.brand&is_default=eq.true&is_active=eq.true","PATCH",JSONObject().put("is_default",false))
+                    if(cleared.first !in 200..299)throw Exception("New file uploaded, but the current intro could not be switched.")
+                    val body=JSONObject().put("title",label).put("intro_kind","brand").put("storage_path",path).put("is_active",true).put("is_default",true).put("created_by",userId)
+                    val saved=request("/rest/v1/video_intros","POST",body)
+                    if(saved.first !in 200..299){if(old.length()>0)request("/rest/v1/video_intros?id=eq."+old.getJSONObject(0).optString("id"),"PATCH",JSONObject().put("is_default",true));throw Exception("Could not save official intro: "+saved.second.take(140))}
+                    runOnUiThread{Toast.makeText(this,"Official OAFLIX opening updated.",Toast.LENGTH_LONG).show();openTab("Brand Intro")}
+                }catch(e:Exception){runOnUiThread{progress.text=e.message?:"Intro upload failed."}}
+            }
+        },true))
+        val history=text("Loading current official intro…",12f,muted);content.addView(history,LinearLayout.LayoutParams(-1,-2).apply{topMargin=dp(18)})
+        thread{
+            try{
+                val r=request("/rest/v1/video_intros?select=id,title,is_active,is_default,created_at&intro_kind=eq.brand&order=created_at.desc&limit=20")
+                val rows=JSONArray(r.second)
+                runOnUiThread{history.text=if(r.first in 200..299&&rows.length()>0)(0 until rows.length()).joinToString("\n"){i->val row=rows.getJSONObject(i);(if(row.optBoolean("is_default"))"● CURRENT DEFAULT  " else "○ ARCHIVED  ")+row.optString("title")}else if(r.first in 200..299)"No official intro uploaded yet." else "Could not load intro history."}
+            }catch(_:Exception){runOnUiThread{history.text="Could not load intro history."}}
         }
     }
 
