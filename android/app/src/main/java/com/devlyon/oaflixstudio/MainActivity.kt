@@ -1850,6 +1850,8 @@ class MainActivity : Activity() {
         thread {
             try {
                 val uniqueAudience = linkedSetOf<String>()
+                val dailyViews = linkedMapOf<String, Int>()
+                val movieViews = linkedMapOf<String, Int>()
                 var totalViews = 0
                 var start = 0
                 val pageSize = 1000
@@ -1873,8 +1875,13 @@ class MainActivity : Activity() {
                     val page = JSONArray(raw)
                     if (start == 0) totalViews = totalFromHeader ?: page.length()
                     for (i in 0 until page.length()) {
-                        val user = page.optJSONObject(i)?.optString("user_id", "").orEmpty()
+                        val event = page.optJSONObject(i) ?: continue
+                        val user = event.optString("user_id", "")
                         if (user.isNotBlank() && user != "null") uniqueAudience.add(user)
+                        val day = event.optString("created_at", "").take(10)
+                        if (day.length == 10) dailyViews[day] = (dailyViews[day] ?: 0) + 1
+                        val movieId = event.optString("movie_id", "")
+                        if (movieId.isNotBlank() && movieId != "null") movieViews[movieId] = (movieViews[movieId] ?: 0) + 1
                     }
                     connection.disconnect()
                     pageCount = page.length()
@@ -1882,6 +1889,18 @@ class MainActivity : Activity() {
                 } while (pageCount == pageSize && (totalViews == 0 || start < totalViews))
                 val audience = uniqueAudience.size
                 val repeatViews = (totalViews - audience).coerceAtLeast(0)
+                val movieTitles = linkedMapOf<String, String>()
+                try {
+                    val (movieCode, movieRaw) = request("/rest/v1/movies?select=id,title&limit=1000")
+                    if (movieCode in 200..299) {
+                        val movieRows = JSONArray(movieRaw)
+                        for (i in 0 until movieRows.length()) {
+                            val movie = movieRows.optJSONObject(i) ?: continue
+                            movieTitles[movie.optString("id")] = movie.optString("title", "Untitled")
+                        }
+                    }
+                } catch (_: Exception) { }
+                val topMovies = movieViews.entries.sortedByDescending { it.value }.take(5)
                 val viewsPerViewer = if (audience > 0) String.format(Locale.US, "%.1f", totalViews.toDouble() / audience) else "0.0"
                 runOnUiThread {
                     if (currentTab != "Analytics") return@runOnUiThread
@@ -1916,6 +1935,55 @@ class MainActivity : Activity() {
                     explainer.addView(text("AUDIENCE  ≠  VIEWS", 10f, redSoft, true))
                     explainer.addView(text("Audience measures distinct signed-in Viewer accounts. Views measures recorded movie-view events. The difference helps reveal repeat engagement without counting the same person as a new audience member each time.", 11f, muted).apply { setPadding(0, dp(7), 0, 0) })
                     content.addView(explainer, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
+
+                    sectionLabel("Views over the last 7 days")
+                    val trend = column().apply {
+                        setPadding(dp(15), dp(14), dp(15), dp(14))
+                        background = surface(panel, Color.rgb(57, 49, 53))
+                    }
+                    val dayKeys = mutableListOf<String>()
+                    val dayLabels = mutableListOf<String>()
+                    val keyFormat = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+                    val labelFormat = SimpleDateFormat("EEE", Locale.US)
+                    for (offset in 6 downTo 0) {
+                        val day = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -offset) }
+                        dayKeys.add(keyFormat.format(day.time))
+                        dayLabels.add(labelFormat.format(day.time))
+                    }
+                    val maxDay = (dayKeys.maxOfOrNull { dailyViews[it] ?: 0 } ?: 0).coerceAtLeast(1)
+                    dayKeys.forEachIndexed { index, key ->
+                        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+                        row.addView(text(dayLabels[index], 10f, muted, true), LinearLayout.LayoutParams(dp(38), -2))
+                        val track = FrameLayout(this).apply { background = surface(Color.rgb(38, 37, 42), Color.rgb(54, 49, 54)) }
+                        val value = dailyViews[key] ?: 0
+                        val bar = View(this).apply {
+                            background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(red, Color.rgb(255, 91, 101))).apply { cornerRadius = dp(6).toFloat() }
+                        }
+                        val availableWidth = (resources.displayMetrics.widthPixels - dp(190)).coerceAtLeast(dp(28))
+                        val barWidth = (availableWidth * (value.toFloat() / maxDay)).toInt().coerceAtLeast(if (value > 0) dp(5) else 0)
+                        track.addView(bar, FrameLayout.LayoutParams(barWidth, dp(9), Gravity.CENTER_VERTICAL or Gravity.START))
+                        row.addView(track, LinearLayout.LayoutParams(0, dp(18), 1f).apply { rightMargin = dp(10) })
+                        row.addView(text(value.toString(), 10f, white, true), LinearLayout.LayoutParams(dp(30), -2))
+                        trend.addView(row, LinearLayout.LayoutParams(-1, dp(24)))
+                    }
+                    content.addView(trend, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
+
+                    if (topMovies.isNotEmpty()) {
+                        sectionLabel("Most viewed titles")
+                        topMovies.forEachIndexed { index, entry ->
+                            val title = movieTitles[entry.key] ?: "Content " + entry.key.take(8)
+                            val row = LinearLayout(this).apply {
+                                orientation = LinearLayout.HORIZONTAL
+                                gravity = Gravity.CENTER_VERTICAL
+                                setPadding(dp(13), dp(12), dp(13), dp(12))
+                                background = surface(panel, Color.rgb(55, 47, 51))
+                            }
+                            row.addView(text((index + 1).toString().padStart(2, '0'), 11f, redSoft, true), LinearLayout.LayoutParams(dp(30), -2))
+                            row.addView(text(title, 12f, white, true), LinearLayout.LayoutParams(0, -2, 1f))
+                            row.addView(text(entry.value.toString() + " views", 10f, muted))
+                            content.addView(row, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
+                        }
+                    }
                     content.addView(text("Data source: movie_views recorded by OAFLIX Viewer. This screen reports available event data; it does not estimate untracked or anonymous viewing.", 10f, muted))
                     content.addView(button("REFRESH ANALYTICS", { openTab("Analytics") }, true), LinearLayout.LayoutParams(-1, dp(48)).apply { topMargin = dp(14) })
                 }
