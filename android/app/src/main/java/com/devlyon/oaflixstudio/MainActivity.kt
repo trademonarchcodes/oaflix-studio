@@ -1679,6 +1679,10 @@ class MainActivity : Activity() {
             .setNegativeButton("Cancel",null).setPositiveButton("SAVE CHANGES"){_,_->
                 if(title.text.isBlank()||producer.text.isBlank()){Toast.makeText(this,"Title and producer are required.",Toast.LENGTH_LONG).show();return@setPositiveButton}
                 val poster=selectedPosterUri; val video=selectedVideoUri
+                val hasExistingPoster = item.optString("poster_path").isNotBlank() && item.optString("poster_path") != "null"
+                val hasExistingVideo = item.optString("video_path").isNotBlank() && item.optString("video_path") != "null"
+                if (!hasExistingPoster && poster == null) { Toast.makeText(this, "Choose replacement cover artwork before saving.", Toast.LENGTH_LONG).show(); return@setPositiveButton }
+                if (item.optString("content_type") != "series" && !hasExistingVideo && video == null) { Toast.makeText(this, "Choose a replacement video before saving.", Toast.LENGTH_LONG).show(); return@setPositiveButton }
                 if(poster!=null && (fileSize(poster)>10L*1024*1024 || contentResolver.getType(poster) !in listOf("image/jpeg","image/png","image/webp"))){Toast.makeText(this,"Cover must be JPG, PNG or WebP up to 10 MB.",Toast.LENGTH_LONG).show();return@setPositiveButton}
                 if(video!=null && (fileSize(video)>2L*1024*1024*1024 || contentResolver.getType(video) !in listOf("video/mp4","video/webm","video/quicktime"))){Toast.makeText(this,"Video must be MP4, WebM or MOV up to 2 GB.",Toast.LENGTH_LONG).show();return@setPositiveButton}
                 thread {
@@ -1704,7 +1708,7 @@ class MainActivity : Activity() {
                         }
                         val saved=request("/rest/v1/movie_submissions?id=eq.$id&publisher_id=eq.$userId","PATCH",patch)
                         if(saved.first !in 200..299)throw Exception("Could not save changes: "+saved.second.take(160))
-                        runOnUiThread{selectedPosterUri=null;selectedVideoUri=null;Toast.makeText(this,"Changes saved. Review status unchanged.",Toast.LENGTH_LONG).show();openTab("Library")}
+                        runOnUiThread{selectedPosterUri=null;selectedVideoUri=null;Toast.makeText(this,"Changes saved. Review status unchanged.",Toast.LENGTH_LONG).show();openTab(if (isSuperAdmin) "Reviews" else "Library")}
                     }catch(e:Exception){runOnUiThread{Toast.makeText(this,e.message?:"Update failed.",Toast.LENGTH_LONG).show()}}
                 }
             }.show()
@@ -1912,7 +1916,7 @@ class MainActivity : Activity() {
                     }
                     filter = "&id=in.(" + ids.joinToString(",") + ")"
                 }
-                val (code, raw) = request("/rest/v1/movie_submissions?select=id,title,producer,status,content_type,created_at,poster_path,video_path,parent_content_id,parent_submission_id,requested_release_at&status=in.(pending,rejected)&order=created_at.desc&limit=50$filter")
+                val (code, raw) = request("/rest/v1/movie_submissions?select=id,title,producer,synopsis,publisher_id,status,content_type,created_at,poster_path,video_path,parent_content_id,parent_submission_id,requested_release_at&status=in.(pending,rejected)&order=created_at.desc&limit=50$filter")
                 if (code !in 200..299) throw Exception("Review queue request failed (HTTP $code): " + raw.take(220))
                 val rows = JSONArray(raw)
                 runOnUiThread {
@@ -1956,6 +1960,9 @@ class MainActivity : Activity() {
                             background = surface(Color.rgb(47, 25, 30), Color.rgb(101, 43, 51))
                         }
                         tile.addView(statusLabel, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(10); bottomMargin = dp(5) })
+                        if (isSuperAdmin && item.optString("publisher_id") == userId && item.optString("status") in listOf("draft", "pending", "rejected")) {
+                            tile.addView(button("EDIT MY SUBMISSION / REPLACE MEDIA", { editCreatorSubmission(item) }, true))
+                        }
                         val requestedDate = item.optString("requested_release_at", "")
                         if (requestedDate.isNotBlank() && requestedDate != "null") {
                             tile.addView(text("PUBLISHER'S PREFERRED DATE: " + requestedDate.replace("T", " ").take(16), 11f, Color.rgb(255, 190, 130), true))
