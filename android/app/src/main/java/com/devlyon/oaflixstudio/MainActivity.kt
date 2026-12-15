@@ -1088,7 +1088,20 @@ class MainActivity : Activity() {
     }
 
     private fun loadPublishedMovies() {
-        val loading = text("Loading published content…", 12f, muted); content.addView(loading)
+        val search = EditText(this).apply {
+            hint = "Search titles, producers or formats"
+            setTextColor(white); setHintTextColor(muted)
+            textSize = 13f; singleLine = true
+            setPadding(dp(15), dp(12), dp(15), dp(12))
+            background = surface(panel, Color.rgb(68, 54, 59))
+        }
+        content.addView(search, LinearLayout.LayoutParams(-1, dp(50)).apply { bottomMargin = dp(10) })
+        val resultCount = text("LOADING CATALOGUE…", 9f, muted, true)
+        content.addView(resultCount)
+        val results = column()
+        content.addView(results, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+        val loading = text("Loading published content…", 12f, muted)
+        results.addView(loading)
         thread {
             try {
                 // RLS limits creator/publisher results to their own approved titles.
@@ -1097,50 +1110,83 @@ class MainActivity : Activity() {
                 if (result.first !in 200..299) throw Exception(result.second)
                 val rows = JSONArray(result.second)
                 runOnUiThread {
-                    content.removeView(loading)
-                    if (rows.length() == 0) content.addView(text("No published titles are available to manage yet.", 12f, muted))
-                    for (i in 0 until rows.length()) {
-                        val row = rows.getJSONObject(i); val id = row.optString("id")
-                        val tile = column().apply { setPadding(dp(14), dp(12), dp(14), dp(12)); background = surface(panel) }
-                        tile.addView(text("PUBLISHED TITLE", 9f, redSoft, true).apply { letterSpacing = .14f })
-                        tile.addView(text(row.optString("title", "Untitled"), 17f, white, true).apply { setPadding(0, dp(5), 0, dp(3)) })
-                        val meta = listOf(
-                            row.optString("content_type", "movie").replace('_',' ').uppercase(),
-                            row.optString("producer")
-                        ).filter { it.isNotBlank() }.joinToString("  •  ")
-                        tile.addView(text(meta, 10f, muted))
-                        val synopsis = row.optString("synopsis", "")
-                        if (synopsis.isNotBlank()) tile.addView(text(synopsis, 11f, Color.rgb(193, 198, 207)).apply {
-                            maxLines = 3; setPadding(0, dp(7), 0, dp(8))
-                        })
-                        val release = row.optString("release_date", "")
-                        if (release.isNotBlank() && release != "null") tile.addView(text("RELEASE DATE  •  " + release.take(10), 9f, muted, true))
-                        tile.addView(button("EDIT TITLE & METADATA", { showEditPublishedMovie(row) }, true))
-                        tile.addView(button("PERMANENTLY DELETE", {
-                            android.app.AlertDialog.Builder(this).setTitle("Delete this title permanently?")
-                                .setMessage("Only this selected video will be deleted. Related episodes and parent titles are protected; a series with episodes cannot be deleted until those episodes are removed individually.")
-                                .setNegativeButton("Cancel", null).setPositiveButton("Delete permanently") { _, _ ->
-                                    thread {
-                                        try {
-                                            val deleted = request("/rest/v1/rpc/studio_delete_movie_content", "POST", JSONObject().put("p_movie_id", id))
-                                            if (deleted.first !in 200..299) throw Exception(deleted.second)
-                                            val paths = JSONArray(deleted.second)
-                                            for (p in 0 until paths.length()) {
-                                                val objectPath = paths.optString(p)
-                                                val encoded = objectPath.split("/").joinToString("/") { java.net.URLEncoder.encode(it, "UTF-8").replace("+", "%20") }
-                                                val conn = (URL("$base/storage/v1/object/oaflix-media/$encoded").openConnection() as HttpURLConnection)
-                                                conn.requestMethod = "DELETE"; conn.setRequestProperty("apikey", key); conn.setRequestProperty("Authorization", "Bearer $token")
-                                                runCatching { conn.responseCode }; conn.disconnect()
-                                            }
-                                            runOnUiThread { Toast.makeText(this, "Content permanently deleted.", Toast.LENGTH_SHORT).show(); openTab("Library") }
-                                        } catch (e: Exception) { runOnUiThread { Toast.makeText(this, "Delete failed: " + (e.message ?: ""), Toast.LENGTH_LONG).show() } }
-                                    }
-                                }.show()
-                        }))
-                        content.addView(tile, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(9) })
+                    results.removeView(loading)
+                    fun renderMatches(queryValue: String) {
+                        results.removeAllViews()
+                        val query = queryValue.trim().lowercase(Locale.ROOT)
+                        val matches = (0 until rows.length()).map { rows.getJSONObject(it) }.filter { row ->
+                            query.isBlank() || listOf("title", "producer", "content_type", "synopsis")
+                                .any { row.optString(it, "").lowercase(Locale.ROOT).contains(query) }
+                        }
+                        resultCount.text = matches.size.toString() + " OF " + rows.length() + " PUBLISHED TITLES"
+                        if (matches.isEmpty()) {
+                            val empty = column().apply {
+                                gravity = Gravity.CENTER; setPadding(dp(20), dp(26), dp(20), dp(26))
+                                background = surface(panel, Color.rgb(58, 48, 53))
+                            }
+                            empty.addView(text(if (rows.length() == 0) "YOUR CATALOGUE IS READY" else "NO MATCHES FOUND", 10f, white, true))
+                            empty.addView(text(if (rows.length() == 0) "Published titles will appear here when content is approved." else "Try another title, producer or content format.", 11f, muted).apply { gravity = Gravity.CENTER })
+                            results.addView(empty)
+                            return
+                        }
+                        matches.forEach { row ->
+                            val id = row.optString("id")
+                            val tile = column().apply {
+                                setPadding(dp(15), dp(14), dp(15), dp(14))
+                                background = surface(panel, Color.rgb(57, 48, 53))
+                            }
+                            tile.addView(text("PUBLISHED TITLE", 9f, redSoft, true).apply { letterSpacing = .14f })
+                            tile.addView(text(row.optString("title", "Untitled"), 17f, white, true).apply { setPadding(0, dp(5), 0, dp(3)) })
+                            val meta = listOf(
+                                row.optString("content_type", "movie").replace('_',' ').uppercase(),
+                                row.optString("producer")
+                            ).filter { it.isNotBlank() }.joinToString("  •  ")
+                            tile.addView(text(meta, 10f, muted))
+                            val synopsis = row.optString("synopsis", "")
+                            if (synopsis.isNotBlank()) tile.addView(text(synopsis, 11f, Color.rgb(193, 198, 207)).apply {
+                                maxLines = 3; setPadding(0, dp(7), 0, dp(8))
+                            })
+                            val release = row.optString("release_date", "")
+                            if (release.isNotBlank() && release != "null") tile.addView(text("RELEASE DATE  •  " + release.take(10), 9f, muted, true))
+                            tile.addView(button("EDIT TITLE & METADATA", { showEditPublishedMovie(row) }, true))
+                            tile.addView(button("PERMANENTLY DELETE", {
+                                android.app.AlertDialog.Builder(this).setTitle("Delete this title permanently?")
+                                    .setMessage("Only this selected video will be deleted. Related episodes and parent titles are protected; a series with episodes cannot be deleted until those episodes are removed individually.")
+                                    .setNegativeButton("Cancel", null).setPositiveButton("Delete permanently") { _, _ ->
+                                        thread {
+                                            try {
+                                                val deleted = request("/rest/v1/rpc/studio_delete_movie_content", "POST", JSONObject().put("p_movie_id", id))
+                                                if (deleted.first !in 200..299) throw Exception(deleted.second)
+                                                val paths = JSONArray(deleted.second)
+                                                for (p in 0 until paths.length()) {
+                                                    val objectPath = paths.optString(p)
+                                                    val encoded = objectPath.split("/").joinToString("/") { java.net.URLEncoder.encode(it, "UTF-8").replace("+", "%20") }
+                                                    val conn = (URL("$base/storage/v1/object/oaflix-media/$encoded").openConnection() as HttpURLConnection)
+                                                    conn.requestMethod = "DELETE"; conn.setRequestProperty("apikey", key); conn.setRequestProperty("Authorization", "Bearer $token")
+                                                    runCatching { conn.responseCode }; conn.disconnect()
+                                                }
+                                                runOnUiThread { Toast.makeText(this, "Content permanently deleted.", Toast.LENGTH_SHORT).show(); openTab("Library") }
+                                            } catch (e: Exception) { runOnUiThread { Toast.makeText(this, "Delete failed: " + (e.message ?: ""), Toast.LENGTH_LONG).show() } }
+                                        }
+                                    }.show()
+                            }))
+                            results.addView(tile, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(9) })
+                        }
                     }
+                    renderMatches("")
+                    search.addTextChangedListener(object : android.text.TextWatcher {
+                        override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                        override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { renderMatches(s?.toString() ?: "") }
+                        override fun afterTextChanged(s: android.text.Editable?) {}
+                    })
                 }
-            } catch (e: Exception) { runOnUiThread { content.removeView(loading); content.addView(text("Published content unavailable: " + (e.message ?: ""), 12f, red)) } }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    results.removeView(loading)
+                    resultCount.text = "CATALOGUE UNAVAILABLE"
+                    results.addView(text("Published content unavailable: " + (e.message ?: ""), 12f, red))
+                }
+            }
         }
     }
 
