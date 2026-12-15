@@ -2083,21 +2083,31 @@ class MainActivity : Activity() {
                 val message = "Hello $name! We have reviewed and verified your OAFLIX Creator application. Please create your separate Creator Studio account using this link: $link. After registration, download the OAFLIX Creator Studio app from the download page and sign in with that new Creator account. Your Studio access will be activated after our team confirms your registration."
                 val whatsapp = application.optString("whatsapp_number")
                 val email = application.optString("email")
-                try {
-                    if (whatsapp.isNotBlank()) {
-                        val digits = whatsapp.filter { it.isDigit() }.let { if (it.startsWith("0")) "234" + it.drop(1) else it }
-                        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$digits?text=" + Uri.encode(message))))
-                    } else if (email.isNotBlank()) {
-                        startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:" + Uri.encode(email) + "?subject=" + Uri.encode("Your OAFLIX Creator invitation") + "&body=" + Uri.encode(message))))
-                    } else if (application.optString("phone_number").isNotBlank()) {
-                        startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:" + Uri.encode(application.optString("phone_number")))).putExtra("sms_body", message))
-                    } else {
-                        Toast.makeText(this, "No WhatsApp, phone or email contact is available for this applicant.", Toast.LENGTH_LONG).show()
+                val sent = try {
+                    when {
+                        whatsapp.isNotBlank() -> {
+                            val digits = whatsapp.filter { it.isDigit() }.let { if (it.startsWith("0")) "234" + it.drop(1) else it }
+                            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$digits?text=" + Uri.encode(message))))
+                            true
+                        }
+                        email.isNotBlank() -> {
+                            startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:" + Uri.encode(email) + "?subject=" + Uri.encode("Your OAFLIX Creator invitation") + "&body=" + Uri.encode(message))))
+                            true
+                        }
+                        application.optString("phone_number").isNotBlank() -> {
+                            startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:" + Uri.encode(application.optString("phone_number")))).putExtra("sms_body", message))
+                            true
+                        }
+                        else -> {
+                            Toast.makeText(this, "No WhatsApp, phone or email contact is available for this applicant.", Toast.LENGTH_LONG).show()
+                            false
+                        }
                     }
                 } catch (_: Exception) {
                     Toast.makeText(this, "No app is available to send this invitation.", Toast.LENGTH_LONG).show()
+                    false
                 }
-                thread {
+                if (sent) thread {
                     val changed = request("/rest/v1/creator_applications?id=eq." + application.optString("id"), "PATCH",
                         JSONObject().put("status", "invited").put("reviewed_at", java.time.Instant.now().toString()).put("reviewed_by", userId))
                     runOnUiThread { if (changed.first in 200..299) renderTab("Applications") }
