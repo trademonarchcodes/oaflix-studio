@@ -338,6 +338,8 @@ class MainActivity : Activity() {
                 Triple("Library", "▣", "Library"),
                 Triple("Reviews", "✓", "Reviews"),
                 Triple("Creators", "♙", "Creators"),
+                Triple("Applications", "✦", "Applications"),
+                Triple("Feedback", "✉", "Feedback"),
                 Triple("Genres", "≡", "Genres"),
                 Triple("More", "•••", "More")
             )
@@ -492,6 +494,14 @@ class MainActivity : Activity() {
             "Creators" -> {
                 heading("Creator community", "Membership, roles and access controls")
                 if (isSuperAdmin) loadCreators() else content.addView(text("Only Super Admins can manage creator access.", 12f, muted))
+            }
+            "Applications" -> {
+                heading("Creator applications", "Review viewer requests to join the OAFLIX creator community")
+                if (isSuperAdmin) loadAdminQueue("creator_applications") else content.addView(text("Only Super Admins can review applications.", 12f, muted))
+            }
+            "Feedback" -> {
+                heading("Viewer feedback", "Suggestions, reports and feedback submitted from OAFLIX Viewer")
+                if (isSuperAdmin) loadAdminQueue("viewer_feedback") else content.addView(text("Only Super Admins can review viewer feedback.", 12f, muted))
             }
             "Genres" -> {
                 heading("Genre management", "Manage the categories publishers can assign to titles")
@@ -1827,7 +1837,7 @@ class MainActivity : Activity() {
     }
     private fun openTab(tab: String) {
         val allowed = when {
-            isSuperAdmin -> setOf("Overview", "Library", "Reviews", "Creators", "Genres", "Submit", "Learn", "More")
+            isSuperAdmin -> setOf("Overview", "Library", "Reviews", "Creators", "Applications", "Feedback", "Genres", "Submit", "Learn", "More")
             isModerator -> setOf("Overview", "Reviews", "More")
             else -> setOf("Overview", "Library", "Submit", "Learn", "More")
         }
@@ -1960,6 +1970,74 @@ class MainActivity : Activity() {
             } catch (_: Exception) { runOnUiThread { content.removeView(loading); content.addView(text("Connection error while loading notifications.", 13f, red)) } }
         }
     }
+    private fun loadAdminQueue(table: String) {
+        val isApplications = table == "creator_applications"
+        val loading = text(if (isApplications) "Loading creator applications…" else "Loading viewer feedback…", 13f, muted)
+        content.addView(loading)
+        thread {
+            try {
+                val fields = if (isApplications) "id,applicant_name,whatsapp_number,phone_number,email,introduction,status,created_at" else "id,category,subject,message,status,created_at"
+                val result = request("/rest/v1/$table?select=$fields&order=created_at.desc&limit=100")
+                val rows = JSONArray(result.second)
+                runOnUiThread {
+                    content.removeView(loading)
+                    if (result.first !in 200..299) {
+                        content.addView(text("Could not load this queue. Check your connection and permissions.", 12f, red))
+                        return@runOnUiThread
+                    }
+                    content.addView(text(rows.length().toString() + " TOTAL  •  " + (if (isApplications) "CREATOR REQUESTS" else "VIEWER MESSAGES"), 10f, redSoft, true))
+                    if (rows.length() == 0) content.addView(text(if (isApplications) "No creator applications yet." else "No viewer feedback yet.", 13f, muted))
+                    for (i in 0 until rows.length()) {
+                        val row = rows.getJSONObject(i)
+                        val id = row.optString("id")
+                        val status = row.optString("status", if (isApplications) "pending" else "new")
+                        val item = column().apply { setPadding(dp(15), dp(14), dp(15), dp(14)); background = surface(panel, Color.rgb(57, 42, 46)) }
+                        val title = if (isApplications) row.optString("applicant_name", "Creator applicant") else row.optString("subject", "Viewer feedback")
+                        item.addView(text(title, 15f, white, true))
+                        item.addView(text(status.replace('_',' ').uppercase() + "  •  " + row.optString("created_at").take(10), 9f, redSoft, true))
+                        if (isApplications) {
+                            listOf("WhatsApp" to row.optString("whatsapp_number"), "Call" to row.optString("phone_number"), "Email" to row.optString("email"))
+                                .filter { it.second.isNotBlank() }.forEach { item.addView(text(it.first + ": " + it.second, 12f, muted)) }
+                            val intro = row.optString("introduction")
+                            if (intro.isNotBlank()) item.addView(text(intro, 12f, white))
+                        } else {
+                            item.addView(text("CATEGORY  •  " + row.optString("category").uppercase(), 9f, muted, true))
+                            item.addView(text(row.optString("message"), 12f, white))
+                        }
+                        val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+                        val choices = if (isApplications) listOf("reviewing", "approved", "declined") else listOf("reviewed", "resolved", "closed")
+                        choices.forEach { next ->
+                            actions.addView(button(next.uppercase(), { updateAdminQueueStatus(table, id, next) }, next == (if (isApplications) "approved" else "resolved")),
+                                LinearLayout.LayoutParams(0, dp(42), 1f).apply { rightMargin = dp(5); topMargin = dp(10) })
+                        }
+                        item.addView(actions)
+                        content.addView(item, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
+                    }
+                }
+            } catch (_: Exception) {
+                runOnUiThread { content.removeView(loading); content.addView(text("Connection error while loading this queue.", 12f, red)) }
+            }
+        }
+    }
+
+    private fun updateAdminQueueStatus(table: String, id: String, status: String) {
+        if (!isSuperAdmin) return
+        thread {
+            try {
+                val body = JSONObject().put("status", status).put("reviewed_at", java.time.Instant.now().toString()).put("reviewed_by", userId)
+                val result = request("/rest/v1/$table?id=eq.$id", "PATCH", body)
+                runOnUiThread {
+                    if (result.first in 200..299) {
+                        Toast.makeText(this, "Updated: " + status.replace('_',' '), Toast.LENGTH_SHORT).show()
+                        renderTab(currentTab)
+                    } else Toast.makeText(this, "Could not update status. Check database permissions.", Toast.LENGTH_LONG).show()
+                }
+            } catch (_: Exception) {
+                runOnUiThread { Toast.makeText(this, "Could not update this record.", Toast.LENGTH_LONG).show() }
+            }
+        }
+    }
+
     private fun markNotificationRead(id: String, item: LinearLayout) {
         thread {
             try {
