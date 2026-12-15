@@ -581,7 +581,7 @@ class MainActivity : Activity() {
         }
         thread {
             try {
-                val (_, raw) = request("/rest/v1/movies?select=id,title,content_type&is_published=eq.true&content_type=in.(movie,series)&order=title.asc&limit=500")
+                val (_, raw) = request("/rest/v1/movies?select=id,title,content_type&or=(and(content_type.eq.series),and(content_type.eq.movie,is_published.eq.true))&order=title.asc&limit=500")
                 val rows = JSONArray(raw)
                 for (i in 0 until rows.length()) { val row = rows.getJSONObject(i); parentTitles.add(row.optString("id") to row.optString("title")) }
                 runOnUiThread {
