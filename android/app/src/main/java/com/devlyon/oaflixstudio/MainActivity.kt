@@ -867,7 +867,8 @@ class MainActivity : Activity() {
         val partNo = partInput.text.toString().toIntOrNull()
         if (type == "episode" && (parentKey == null || !(parentKey.startsWith("submission:") || parentKey.startsWith("series:")) || seasonNo == null || episodeNo == null)) { status.text = "Choose a series (draft or published) and enter season and episode numbers."; return }
         if (type == "movie_part" && (parentKey == null || !parentKey.startsWith("movie:") || parentContentId == null || partNo == null)) { status.text = "Choose a published single movie and enter the part number."; return }
-        if (type == "series" && upload) { status.text = "Save the series first, then submit its episodes separately."; return }
+        // A series is a publishable parent title: submit it with artwork and metadata only.
+        // Episodes are submitted separately and may link to this series while it is still a draft.
         if (titleValue.isBlank() || producerValue.isBlank()) {
             status.text = "Film title and producer are required."; return
         }
