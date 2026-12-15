@@ -75,6 +75,8 @@ class MainActivity : Activity() {
     private var updateActionButton: TextView? = null
     private var notificationBellBadge: TextView? = null
     private var unreadNotificationCount = 0
+    private val tabCountBadges = mutableMapOf<String, TextView>()
+    private val tabCountValues = mutableMapOf<String, Int>()
     private val studioDownloadReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent?.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1L) != studioDownloadId) return
@@ -414,6 +416,7 @@ class MainActivity : Activity() {
         currentTab = "Overview"
         renderTab(currentTab)
         buildNav()
+        refreshTabCounters()
         loadOverview()
     }
 
@@ -505,6 +508,17 @@ class MainActivity : Activity() {
             }
             tile.addView(icon, LinearLayout.LayoutParams(if (useSidebar) dp(42) else dp(42), if (useSidebar) dp(42) else dp(29)))
             tile.addView(label, if (useSidebar) LinearLayout.LayoutParams(0, -2, 1f) else LinearLayout.LayoutParams(-2, -2))
+            val badge = TextView(this).apply {
+                text = tabCountValues[destination]?.let { if (it > 99) "99+" else it.toString() } ?: ""
+                textSize = 9f; gravity = Gravity.CENTER; setTextColor(white)
+                setPadding(dp(6), dp(3), dp(6), dp(3))
+                background = GradientDrawable().apply { cornerRadius = dp(12).toFloat(); setColor(red) }
+                visibility = if ((tabCountValues[destination] ?: 0) > 0) View.VISIBLE else View.GONE
+            }
+            tabCountBadges[destination] = badge
+            tile.addView(badge, LinearLayout.LayoutParams(-2, -2).apply {
+                if (useSidebar) leftMargin = dp(6) else topMargin = dp(1)
+            })
             nav.addView(tile, if (useSidebar) {
                 LinearLayout.LayoutParams(-1, dp(if (sidebarExpanded) 52 else 54)).apply { bottomMargin = dp(7) }
             } else {
@@ -2544,7 +2558,51 @@ class MainActivity : Activity() {
         currentTab = tab
         renderTab(tab)
         buildNav()
+        refreshTabCounters()
     }
+    private fun refreshTabCounters() {
+        val specs = linkedMapOf<String, String>()
+        if (isSuperAdmin) {
+            specs["Reviews"] = "/rest/v1/movie_submissions?select=id&status=in.(pending,rejected)"
+            specs["Approved"] = "/rest/v1/movie_submissions?select=id&status=in.(approved,published)"
+            specs["Library"] = "/rest/v1/movies?select=id&is_published=eq.true"
+            specs["Creators"] = "/rest/v1/studio_memberships?select=id&status=eq.active"
+            specs["More"] = "/rest/v1/studio_notifications?select=id&user_id=eq.$userId&read_at=is.null"
+        } else if (isModerator) {
+            specs["Reviews"] = "/rest/v1/studio_submission_assignments?select=submission_id&moderator_id=eq.$userId"
+            specs["More"] = "/rest/v1/studio_notifications?select=id&user_id=eq.$userId&read_at=is.null"
+        } else {
+            specs["Library"] = "/rest/v1/movie_submissions?select=id&publisher_id=eq.$userId"
+            specs["Learn"] = "/rest/v1/studio_courses?select=id&status=eq.published"
+            specs["More"] = "/rest/v1/studio_notifications?select=id&user_id=eq.$userId&read_at=is.null"
+        }
+        thread {
+            val counts = specs.mapValues { (_, path) ->
+                try {
+                    val c = (URL(base + path).openConnection() as HttpURLConnection)
+                    c.setRequestProperty("apikey", key)
+                    c.setRequestProperty("Authorization", "Bearer $token")
+                    c.setRequestProperty("Prefer", "count=exact")
+                    c.setRequestProperty("Range", "0-0")
+                    c.connect()
+                    val range = c.getHeaderField("Content-Range") ?: ""
+                    c.disconnect()
+                    range.substringAfter('/').toIntOrNull()
+                } catch (_: Exception) { null }
+            }
+            runOnUiThread {
+                counts.forEach { (tab, count) ->
+                    if (count != null) tabCountValues[tab] = count
+                    tabCountBadges[tab]?.apply {
+                        val value = tabCountValues[tab] ?: 0
+                        text = if (value > 99) "99+" else value.toString()
+                        visibility = if (value > 0) View.VISIBLE else View.GONE
+                    }
+                }
+            }
+        }
+    }
+
     private fun loadOverview() {
         val paths: List<String>
         val labels: List<String>
