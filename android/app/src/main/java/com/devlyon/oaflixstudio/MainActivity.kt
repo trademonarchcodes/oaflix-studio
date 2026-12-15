@@ -535,23 +535,24 @@ class MainActivity : Activity() {
     private fun actionTile(symbol: String, title: String, subtitle: String, destination: String) {
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(15), dp(13), dp(15), dp(13))
-            background = surface(panel, Color.rgb(65, 36, 38))
+            setPadding(dp(15), dp(15), dp(14), dp(15))
+            background = surface(panel, Color.rgb(57, 42, 46))
             isClickable = true; isFocusable = true
             setOnClickListener { openTab(destination) }
         }
         val icon = TextView(this).apply {
-            text = symbol; textSize = 20f; gravity = Gravity.CENTER
-            setTextColor(redSoft); background = surface(panelRaised, Color.rgb(90, 39, 44))
+            text = symbol; textSize = 19f; gravity = Gravity.CENTER
+            setTextColor(redSoft); background = surface(Color.rgb(39, 25, 29), Color.rgb(89, 42, 49))
+            minWidth = dp(46); minHeight = dp(46)
             setPadding(dp(10), dp(8), dp(10), dp(8))
         }
         row.addView(icon)
-        val words = column().apply { setPadding(dp(13), 0, 0, 0) }
+        val words = column().apply { setPadding(dp(14), 0, dp(8), 0) }
         words.addView(text(title, 14f, white, true))
-        words.addView(text(subtitle, 10f, muted))
+        words.addView(text(subtitle, 11f, muted).apply { setPadding(0, dp(3), 0, 0) })
         row.addView(words, LinearLayout.LayoutParams(0, -2, 1f))
         row.addView(text("›", 25f, redSoft, true))
-        content.addView(row, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(9) })
+        content.addView(row, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
     }
 
 
@@ -1771,10 +1772,18 @@ class MainActivity : Activity() {
     }
 
     private fun heading(title: String, subtitle: String) {
-        content.addView(text("OAFLIX  /  STUDIO", 9f, redSoft, true).apply { letterSpacing = .2f })
-        content.addView(text(title, 31f, white, true).apply { setPadding(0, dp(8), 0, dp(5)) })
-        content.addView(text(subtitle, 12f, muted).apply { setPadding(0, 0, 0, dp(20)) })
-        content.addView(View(this).apply { background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(red, Color.TRANSPARENT)) }, LinearLayout.LayoutParams(dp(76), dp(3)).apply { bottomMargin = dp(16) })
+        content.addView(text("OAFLIX  /  STUDIO", 9f, redSoft, true).apply {
+            letterSpacing = .22f; setPadding(0, 0, 0, dp(3))
+        })
+        content.addView(text(title, if (isWideLayout) 34f else 29f, white, true).apply {
+            setPadding(0, dp(5), 0, dp(6))
+        })
+        content.addView(text(subtitle, 12f, muted).apply {
+            setLineSpacing(dp(2).toFloat(), 1f); setPadding(0, 0, 0, dp(17))
+        })
+        content.addView(View(this).apply {
+            background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(red, Color.rgb(105, 32, 42), Color.TRANSPARENT))
+        }, LinearLayout.LayoutParams(dp(92), dp(3)).apply { bottomMargin = dp(18) })
     }
     private fun openTab(tab: String) {
         val allowed = when {
@@ -1840,15 +1849,38 @@ class MainActivity : Activity() {
                 val arr = JSONArray(raw)
                 runOnUiThread {
                     content.removeView(loading)
-                    if (status !in 200..299) { content.addView(text("Unable to load this section. Check your access and connection.", 13f, red)); return@runOnUiThread }
-                    if (arr.length() == 0) content.addView(text(empty, 14f, muted))
+                    if (status !in 200..299) {
+                        val error = column().apply {
+                            setPadding(dp(16), dp(15), dp(16), dp(15))
+                            background = surface(Color.rgb(43, 22, 27), Color.rgb(119, 43, 53))
+                        }
+                        error.addView(text("WE COULDN'T LOAD THIS", 9f, redSoft, true))
+                        error.addView(text("Check your access or connection, then reopen this section.", 12f, white).apply { setPadding(0, dp(5), 0, 0) })
+                        content.addView(error); return@runOnUiThread
+                    }
+                    if (arr.length() == 0) {
+                        val blank = column().apply {
+                            gravity = Gravity.CENTER; setPadding(dp(22), dp(28), dp(22), dp(28))
+                            background = surface(panel, Color.rgb(54, 43, 46))
+                        }
+                        blank.addView(text("✦", 25f, redSoft, true))
+                        blank.addView(text("ALL CAUGHT UP", 10f, white, true).apply { setPadding(0, dp(8), 0, dp(4)) })
+                        blank.addView(text(empty, 12f, muted).apply { gravity = Gravity.CENTER })
+                        content.addView(blank)
+                    }
                     for (i in 0 until arr.length()) {
                         val row = arr.getJSONObject(i)
                         val title = row.optString("title", row.optString("name", "Untitled item"))
-                        val statusText = row.optString("status", row.optString("is_published", ""))
-                        val c = column().apply { setPadding(dp(14), dp(12), dp(14), dp(12)); setBackgroundColor(panel) }
-                        c.addView(text(title, 15f, white, true))
-                        c.addView(text(statusText, 11f, muted))
+                        val rawStatus = row.optString("status", row.optString("is_published", ""))
+                        val statusText = if (rawStatus == "true") "PUBLISHED" else rawStatus.uppercase()
+                        val c = column().apply {
+                            setPadding(dp(16), dp(14), dp(16), dp(14))
+                            background = surface(panel, Color.rgb(54, 43, 46))
+                        }
+                        c.addView(text(title, 14f, white, true))
+                        if (statusText.isNotBlank()) c.addView(text(statusText, 9f, redSoft, true).apply {
+                            letterSpacing = .12f; setPadding(0, dp(6), 0, 0)
+                        })
                         content.addView(c, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(9) })
                     }
                 }
