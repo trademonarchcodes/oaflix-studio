@@ -706,7 +706,7 @@ class MainActivity : Activity() {
                 parentTitle.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, labels)
                 val index = parentTitles.indexOfFirst { it.first == "submission:$id" }
                 if (index >= 0) parentTitle.setSelection(index + 1)
-                parentLoadStatus.text = "New series saved as a draft. It is now selected for this episode."
+                parentLoadStatus.text = "New series submitted for review. It is now selected for this episode."
             }
         }, true)
         var requestedReleaseAt: String? = null
@@ -913,7 +913,7 @@ class MainActivity : Activity() {
                             .put("cast_names", JSONArray())
                             .put("content_warnings", JSONArray())
                             .put("content_type", "series")
-                            .put("status", "draft")
+                            .put("status", "pending")
                             .put("playback_sources", JSONArray())
                             .put("subtitle_tracks", JSONArray())
                             .put("audio_tracks", JSONArray())
@@ -928,7 +928,7 @@ class MainActivity : Activity() {
                             JSONObject().put("poster_path", "$basePath/poster.$extension"))
                         if (savedCode !in 200..299) throw Exception("Series was created but its artwork could not be saved: " + savedRaw.take(160))
                         runOnUiThread {
-                            Toast.makeText(this, "Series draft created. It is ready to attach to this episode.", Toast.LENGTH_LONG).show()
+                            Toast.makeText(this, "Series title submitted for review. It is ready to attach to this episode.", Toast.LENGTH_LONG).show()
                             onCreated(id, name)
                         }
                     } catch (e: Exception) {
