@@ -2604,6 +2604,7 @@ class MainActivity : Activity() {
         currentTab = tab
         renderTab(tab)
         buildNav()
+        refreshNavCounters()
         refreshTabCounters()
     }
     private fun refreshTabCounters() {
