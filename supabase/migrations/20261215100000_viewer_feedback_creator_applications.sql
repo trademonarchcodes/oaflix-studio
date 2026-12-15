@@ -65,7 +65,9 @@ create policy "Studio Super Admins can review creator applications" on public.cr
   with check (public.has_studio_role('super_admin'));
 grant update (status, reviewed_at, reviewed_by) on public.creator_applications to authenticated;
 
-create or replace function public.notify_studio_super_admins_of_viewer_submission()
+create schema if not exists private;
+
+create or replace function private.notify_studio_super_admins_of_viewer_submission()
 returns trigger
 language plpgsql
 security definer
@@ -77,6 +79,10 @@ declare
   v_type text;
   v_entity text;
 begin
+  if new.user_id is distinct from (select auth.uid()) then
+    raise exception 'Submission owner does not match the authenticated viewer';
+  end if;
+
   if tg_table_name = 'creator_applications' then
     v_title := 'New Creator application';
     v_body := new.applicant_name || ' has requested Creator access.';
@@ -101,11 +107,12 @@ $function$;
 drop trigger if exists notify_super_admins_creator_application on public.creator_applications;
 create trigger notify_super_admins_creator_application
   after insert on public.creator_applications
-  for each row execute function public.notify_studio_super_admins_of_viewer_submission();
+  for each row execute function private.notify_studio_super_admins_of_viewer_submission();
 
 drop trigger if exists notify_super_admins_viewer_feedback on public.viewer_feedback;
 create trigger notify_super_admins_viewer_feedback
   after insert on public.viewer_feedback
   for each row execute function public.notify_studio_super_admins_of_viewer_submission();
 
-revoke all on function public.notify_studio_super_admins_of_viewer_submission() from public, anon, authenticated;
+revoke all on schema private from public, anon, authenticated;
+revoke all on function private.notify_studio_super_admins_of_viewer_submission() from public, anon, authenticated;
