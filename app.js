@@ -287,9 +287,26 @@ function safeFileExtension(file, fallback) {
 }
 
 async function loadUpload() {
+  let ownParentSubmissionIds = null;
+  if (studio.role === "creator") {
+    const {data: ownRows,error: ownError}=await supabase.from("movie_submissions").select("id").eq("publisher_id",studio.userId);
+    if(ownError)throw ownError;
+    ownParentSubmissionIds=(ownRows||[]).map(x=>x.id);
+  }
+  let seriesQuery=supabase.from("movies").select("id,title,submission_id").eq("is_published",true).eq("content_type","series").order("title");
+  let movieQuery=supabase.from("movies").select("id,title,submission_id").eq("is_published",true).eq("content_type","movie").order("title");
+  if(ownParentSubmissionIds!==null){
+    if(ownParentSubmissionIds.length){
+      seriesQuery=seriesQuery.in("submission_id",ownParentSubmissionIds);
+      movieQuery=movieQuery.in("submission_id",ownParentSubmissionIds);
+    }else{
+      seriesQuery=seriesQuery.eq("id","00000000-0000-0000-0000-000000000000");
+      movieQuery=movieQuery.eq("id","00000000-0000-0000-0000-000000000000");
+    }
+  }
   const [{ data: seriesParents }, { data: movieParents }, { data: genreRows }] = await Promise.all([
-    supabase.from("movies").select("id,title").eq("is_published", true).eq("content_type", "series").order("title"),
-    supabase.from("movies").select("id,title").eq("is_published", true).eq("content_type", "movie").order("title"),
+    seriesQuery,
+    movieQuery,
     supabase.from("content_genres").select("name").eq("is_active", true).order("sort_order").order("name")
   ]);
   const seriesOptions = (seriesParents || []).map(x => `<option value="${x.id}">${escapeHtml(x.title)}</option>`).join("");
