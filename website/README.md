@@ -46,3 +46,20 @@ Important: a debug APK previously installed with the `.debug` application ID can
 ## Versioning
 
 Increase the Android version code for every release. Use the workflow's manual dispatch inputs for controlled releases. Do not rotate or replace the Studio signing key after production distribution.
+
+### Generate the dedicated Studio keystore
+
+Run this on a secure computer with JDK 17 or newer. Keep the keystore and passwords in a secure offline backup; never commit them.
+
+```bash
+keytool -genkeypair -v -keystore oaflix-studio-release.jks -alias oaflix-studio -keyalg RSA -keysize 4096 -validity 10000
+base64 -w 0 oaflix-studio-release.jks
+```
+
+Copy the single-line Base64 output into the `STUDIO_ANDROID_KEYSTORE_BASE64` Actions secret. Add the exact store password, alias (`oaflix-studio` if you used the command above), and key password as the other three secrets. On Windows PowerShell, generate Base64 with:
+
+```powershell
+[Convert]::ToBase64String([IO.File]::ReadAllBytes("oaflix-studio-release.jks"))
+```
+
+The release workflow uses the GitHub Actions run number as the Android version code so each published build has a higher version than the previous build.
