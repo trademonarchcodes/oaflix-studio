@@ -415,7 +415,6 @@ class MainActivity : Activity() {
         currentTab = "Overview"
         renderTab(currentTab)
         buildNav()
-        refreshNavCounters()
         refreshTabCounters()
         loadOverview()
     }
@@ -2561,7 +2560,6 @@ class MainActivity : Activity() {
         // On compact layouts, selecting a destination dismisses the drawer.
         // The hamburger button can reopen it whenever the user needs another section.
         if (useSidebar) toggleAdminDrawer(false)
-        refreshNavCounters()
         refreshTabCounters()
     }
     private fun refreshTabCounters() {
