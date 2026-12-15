@@ -276,7 +276,7 @@ class MainActivity : Activity() {
         shell()
         isWideLayout = resources.configuration.screenWidthDp >= 600
         root.orientation = if (isWideLayout) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
-        val workspace = column().apply { background = bg }
+        val workspace = column().apply { setBackgroundColor(bg) }
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -297,7 +297,7 @@ class MainActivity : Activity() {
         header.addView(rolePill)
         workspace.addView(header)
         workspace.addView(View(this).apply { setBackgroundColor(Color.rgb(115, 31, 43)) }, LinearLayout.LayoutParams(-1, dp(1)))
-        val scroller = ScrollView(this).apply { clipToPadding = false; fillViewport = true }
+        val scroller = ScrollView(this).apply { clipToPadding = false; isFillViewport = true }
         content = column().apply { setPadding(if (isWideLayout) dp(30) else dp(20), dp(24), if (isWideLayout) dp(30) else dp(20), dp(34)) }
         scroller.addView(content)
         workspace.addView(scroller, LinearLayout.LayoutParams(-1, 0, 1f))
