@@ -600,7 +600,7 @@ class MainActivity : Activity() {
                         val submissionId = row.optString("id")
                         if (submissionId.isBlank()) continue
                         val publishedMovieId = row.optString("movie_id")
-                        val key = if (publishedMovieId.isNotBlank() && publishedMovieId != "null") "movie:" + publishedMovieId else "submission:" + submissionId
+                        val key = if (publishedMovieId.isNotBlank() && publishedMovieId != "null") "series:" + publishedMovieId else "submission:" + submissionId
                         found[key] = row.optString("title", "Untitled series")
                     }
                     val (movieCode, movieRaw) = request("/rest/v1/movies?select=id,title&content_type=eq.movie&is_published=eq.true&order=title.asc&limit=500")
@@ -624,7 +624,7 @@ class MainActivity : Activity() {
                         parentTitles.clear()
                         parentTitles.addAll(found.entries.sortedBy { it.value.lowercase(Locale.ROOT) }.map { it.key to it.value })
                         val labels = listOf("Choose parent title") + parentTitles.map { (key, value) ->
-                            (if (key.startsWith("submission:")) "Draft series · " else "Published · ") + value
+                            (when { key.startsWith("submission:") -> "Draft / pending series · "; key.startsWith("series:") -> "Published series · "; else -> "Published movie · " }) + value
                         }
                         parentTitle.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, labels)
                         parentLoadStatus.text = if (parentTitles.isEmpty()) "No series submissions or published movies found." else "${parentTitles.size} parent title(s) available. Draft and pending series can be selected now."
@@ -851,14 +851,14 @@ class MainActivity : Activity() {
         val producerValue = producerInput.text.toString().trim()
         val type = listOf("movie", "series", "episode", "documentary", "short_film", "movie_part").getOrNull(contentType.selectedItemPosition) ?: "movie"
         val parentKey = parentTitles.getOrNull(parentTitle.selectedItemPosition - 1)?.first
-        val parentContentId = parentKey?.takeIf { it.startsWith("movie:") }?.removePrefix("movie:")
+        val parentContentId = parentKey?.takeIf { it.startsWith("movie:") || it.startsWith("series:") }?.substringAfter(":")
         val parentSubmissionId = parentKey?.takeIf { it.startsWith("submission:") }?.removePrefix("submission:")
         val introId = introAssets.getOrNull(introAsset.selectedItemPosition - 1)?.first
         val seasonNo = seasonInput.text.toString().toIntOrNull()
         val episodeNo = episodeInput.text.toString().toIntOrNull()
         val partNo = partInput.text.toString().toIntOrNull()
-        if (type == "episode" && (parentKey == null || !(parentKey.startsWith("submission:") || parentKey.startsWith("movie:")) || seasonNo == null || episodeNo == null)) { status.text = "Choose a series (draft or published) and enter season and episode numbers."; return }
-        if (type == "movie_part" && (parentContentId == null || partNo == null)) { status.text = "Choose a published movie and enter the part number."; return }
+        if (type == "episode" && (parentKey == null || !(parentKey.startsWith("submission:") || parentKey.startsWith("series:")) || seasonNo == null || episodeNo == null)) { status.text = "Choose a series (draft or published) and enter season and episode numbers."; return }
+        if (type == "movie_part" && (parentKey == null || !parentKey.startsWith("movie:") || parentContentId == null || partNo == null)) { status.text = "Choose a published single movie and enter the part number."; return }
         if (type == "series" && upload) { status.text = "Save the series first, then submit its episodes separately."; return }
         if (titleValue.isBlank() || producerValue.isBlank()) {
             status.text = "Film title and producer are required."; return
