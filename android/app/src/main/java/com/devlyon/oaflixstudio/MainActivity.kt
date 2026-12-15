@@ -1,6 +1,8 @@
 package com.devlyon.oaflixstudio
 
 import android.app.Activity
+import android.app.AlertDialog
+import com.devlyon.oaflixstudio.BuildConfig
 import android.app.DownloadManager
 import android.content.BroadcastReceiver
 import android.content.IntentFilter
