@@ -61,6 +61,7 @@ class MainActivity : Activity() {
     private lateinit var nav: LinearLayout
     private var currentTab = "Overview"
     private var isWideLayout = false
+    private val useSidebar: Boolean get() = isWideLayout || isSuperAdmin || isModerator
     private val metricValueViews = mutableMapOf<String, TextView>()
     private var selectedPosterUri: Uri? = null
     private var studioDownloadManager: DownloadManager? = null
@@ -315,7 +316,7 @@ class MainActivity : Activity() {
     private fun showDashboard() {
         shell()
         isWideLayout = resources.configuration.screenWidthDp >= 600
-        root.orientation = if (isWideLayout) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+        root.orientation = if (useSidebar) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
         val workspace = column().apply { setBackgroundColor(bg) }
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -342,15 +343,19 @@ class MainActivity : Activity() {
         scroller.addView(content)
         workspace.addView(scroller, LinearLayout.LayoutParams(-1, 0, 1f))
         nav = LinearLayout(this).apply {
-            orientation = if (isWideLayout) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
-            gravity = if (isWideLayout) Gravity.TOP else Gravity.CENTER
+            orientation = if (useSidebar) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+            gravity = if (useSidebar) Gravity.TOP else Gravity.CENTER
             background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                intArrayOf(Color.rgb(23, 13, 16), Color.rgb(10, 9, 11)))
-            setPadding(dp(10), dp(12), dp(10), dp(12))
+                intArrayOf(if (useSidebar) Color.rgb(17, 18, 22) else Color.rgb(43, 43, 47),
+                    if (useSidebar) Color.rgb(10, 11, 14) else Color.rgb(35, 35, 39))).apply {
+                cornerRadius = dp(if (useSidebar) 0 else 36).toFloat()
+                if (!useSidebar) setStroke(dp(1), Color.rgb(64, 64, 70))
+            }
+            setPadding(dp(if (useSidebar) 8 else 10), dp(if (useSidebar) 14 else 7), dp(if (useSidebar) 8 else 10), dp(if (useSidebar) 14 else 7))
             elevation = dp(18).toFloat()
         }
-        if (isWideLayout) {
-            root.addView(nav, LinearLayout.LayoutParams(dp(224), -1))
+        if (useSidebar) {
+            root.addView(nav, LinearLayout.LayoutParams(if (isWideLayout) dp(224) else dp(76), -1))
             root.addView(workspace, LinearLayout.LayoutParams(0, -1, 1f))
         } else {
             workspace.addView(nav, LinearLayout.LayoutParams(-1, dp(76)))
@@ -398,32 +403,36 @@ class MainActivity : Activity() {
         items.forEach { (item, symbol, destination) ->
             val selected = currentTab == destination
             val tile = LinearLayout(this).apply {
-                orientation = if (isWideLayout) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
-                gravity = if (isWideLayout) Gravity.CENTER_VERTICAL else Gravity.CENTER
-                setPadding(if (isWideLayout) dp(13) else dp(2), dp(10), dp(10), dp(10))
-                background = if (selected) surface(Color.rgb(55, 20, 25), Color.rgb(117, 37, 47))
-                    else GradientDrawable().apply { setColor(Color.TRANSPARENT); cornerRadius = dp(14).toFloat() }
+                orientation = if (useSidebar) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+                gravity = if (useSidebar) Gravity.CENTER_VERTICAL else Gravity.CENTER
+                setPadding(if (useSidebar) dp(10) else dp(4), if (useSidebar) dp(8) else dp(7), if (useSidebar) dp(8) else dp(4), if (useSidebar) dp(8) else dp(7))
+                background = if (selected) GradientDrawable().apply {
+                    cornerRadius = dp(if (useSidebar) 15 else 34).toFloat()
+                    setColor(if (useSidebar) Color.rgb(57, 22, 29) else Color.rgb(63, 63, 68))
+                    setStroke(dp(1), if (useSidebar) Color.rgb(135, 42, 54) else Color.rgb(85, 85, 91))
+                } else GradientDrawable().apply { setColor(Color.TRANSPARENT); cornerRadius = dp(28).toFloat() }
                 isClickable = true; isFocusable = true
                 setOnClickListener { openTab(destination) }
             }
             val icon = TextView(this).apply {
-                text = symbol; textSize = if (isWideLayout) 20f else 22f; gravity = Gravity.CENTER
-                setTextColor(if (selected) redSoft else Color.rgb(185, 163, 163))
+                text = symbol; textSize = if (useSidebar) 22f else 23f; gravity = Gravity.CENTER
+                setTextColor(if (selected) white else Color.rgb(185, 185, 190))
                 typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
                 includeFontPadding = false
             }
             val label = TextView(this).apply {
-                text = item; textSize = if (isWideLayout) 12f else 9.5f
-                gravity = if (isWideLayout) Gravity.CENTER_VERTICAL or Gravity.START else Gravity.CENTER
+                text = item; textSize = if (useSidebar) 11.5f else 9.5f
+                gravity = if (useSidebar) Gravity.CENTER_VERTICAL or Gravity.START else Gravity.CENTER
+                visibility = if (useSidebar && !isWideLayout) View.GONE else View.VISIBLE
                 setTextColor(if (selected) white else muted)
                 typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
                 includeFontPadding = false
-                setPadding(if (isWideLayout) dp(13) else 0, if (isWideLayout) 0 else dp(4), 0, 0)
+                setPadding(if (useSidebar) dp(11) else 0, if (useSidebar) 0 else dp(4), 0, 0)
             }
             tile.addView(icon)
             tile.addView(label, if (isWideLayout) LinearLayout.LayoutParams(0, -2, 1f) else LinearLayout.LayoutParams(-2, -2))
-            nav.addView(tile, if (isWideLayout) {
-                LinearLayout.LayoutParams(-1, dp(48)).apply { bottomMargin = dp(5) }
+            nav.addView(tile, if (useSidebar) {
+                LinearLayout.LayoutParams(-1, dp(if (isWideLayout) 50 else 54)).apply { bottomMargin = dp(6) }
             } else {
                 LinearLayout.LayoutParams(0, -1, 1f).apply { setMargins(dp(3), 0, dp(3), 0) }
             })
@@ -674,7 +683,7 @@ class MainActivity : Activity() {
         val ratingInput = field("Content rating (e.g. 13+)")
         val contentType = Spinner(this).apply {
             adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item,
-                listOf("Single movie", "Series", "Episode", "Documentary", "Short film", "Movie part"))
+                listOf("Movie", "Series episode"))
         }
         val parentTitle = Spinner(this)
         val parentLoadStatus = text("Loading available parent titles…", 10f, muted)
@@ -686,6 +695,18 @@ class MainActivity : Activity() {
         val partInput = field("Part number").apply { inputType = 2 }
         val episodeTitleInput = field("Episode / part title (optional)")
         val parentTitles = mutableListOf<Pair<String,String>>()
+        val createSeriesButton = button("＋  CREATE NEW SERIES TITLE", {
+            createSeriesDraft { id, seriesName ->
+                parentTitles.removeAll { it.first == "submission:$id" }
+                parentTitles.add("submission:$id" to seriesName)
+                parentTitles.sortBy { it.second.lowercase(Locale.ROOT) }
+                val labels = listOf("Choose parent series") + parentTitles.map { it.second }
+                parentTitle.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, labels)
+                val index = parentTitles.indexOfFirst { it.first == "submission:$id" }
+                if (index >= 0) parentTitle.setSelection(index + 1)
+                parentLoadStatus.text = "New series saved as a draft. It is now selected for this episode."
+            }
+        }, true)
         var requestedReleaseAt: String? = null
         val releaseDateStatus = text("No preferred release date selected", 11f, muted)
         form.addView(text("NEW SUBMISSION", 10f, redSoft, true).apply { letterSpacing = .18f })
@@ -697,18 +718,20 @@ class MainActivity : Activity() {
         form.addView(text("CONTENT TYPE", 9f, muted, true).apply { setPadding(0, dp(7), 0, dp(4)) })
         form.addView(contentType, LinearLayout.LayoutParams(-1, dp(52)))
         form.addView(parentTitle, LinearLayout.LayoutParams(-1, dp(52)))
+        form.addView(createSeriesButton, LinearLayout.LayoutParams(-1, dp(46)).apply { topMargin = dp(6) })
         form.addView(parentLoadStatus)
         form.addView(text("OPTIONAL PUBLISHER INTRO / RECAP · SKIPPABLE", 9f, redSoft, true).apply { setPadding(0, dp(10), 0, dp(4)) })
         form.addView(introAsset, LinearLayout.LayoutParams(-1, dp(52)))
         form.addView(introAssetStatus)
         listOf(seasonInput, episodeInput, partInput, episodeTitleInput).forEach { form.addView(it, LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(7) }) }
         fun syncTypeFields() {
-            val type = listOf("movie", "series", "episode", "documentary", "short_film", "movie_part").getOrNull(contentType.selectedItemPosition) ?: "movie"
-            parentTitle.visibility = if (type == "episode" || type == "movie_part") View.VISIBLE else View.GONE
-            seasonInput.visibility = if (type == "episode") View.VISIBLE else View.GONE
-            episodeInput.visibility = if (type == "episode") View.VISIBLE else View.GONE
-            partInput.visibility = if (type == "movie_part") View.VISIBLE else View.GONE
-            episodeTitleInput.visibility = if (type == "episode" || type == "movie_part") View.VISIBLE else View.GONE
+            val isSeriesEpisode = contentType.selectedItemPosition == 1
+            parentTitle.visibility = if (isSeriesEpisode) View.VISIBLE else View.GONE
+            createSeriesButton.visibility = if (isSeriesEpisode) View.VISIBLE else View.GONE
+            seasonInput.visibility = if (isSeriesEpisode) View.VISIBLE else View.GONE
+            episodeInput.visibility = if (isSeriesEpisode) View.VISIBLE else View.GONE
+            partInput.visibility = View.GONE
+            episodeTitleInput.visibility = if (isSeriesEpisode) View.VISIBLE else View.GONE
         }
         contentType.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
             override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
@@ -988,7 +1011,7 @@ class MainActivity : Activity() {
     ) {
         val titleValue = titleInput.text.toString().trim()
         val producerValue = producerInput.text.toString().trim()
-        val type = listOf("movie", "series", "episode", "documentary", "short_film", "movie_part").getOrNull(contentType.selectedItemPosition) ?: "movie"
+        val type = if (contentType.selectedItemPosition == 1) "episode" else "movie"
         val parentKey = parentTitles.getOrNull(parentTitle.selectedItemPosition - 1)?.first
         val parentContentId = parentKey?.takeIf { it.startsWith("movie:") || it.startsWith("series:") }?.substringAfter(":")
         val parentSubmissionId = parentKey?.takeIf { it.startsWith("submission:") }?.removePrefix("submission:")
@@ -1043,7 +1066,7 @@ class MainActivity : Activity() {
                     .put("genres", JSONArray(genresInput.text.toString().split(",").map { it.trim() }.filter { it.isNotBlank() }))
                     .put("content_rating", ratingInput.text.toString().trim().ifBlank { JSONObject.NULL })
                     .put("content_type", type)
-                    .put("parent_content_id", if (type == "episode" || type == "movie_part") parentContentId ?: JSONObject.NULL else JSONObject.NULL)
+                    .put("parent_content_id", if (type == "episode") parentContentId ?: JSONObject.NULL else JSONObject.NULL)
                     .put("parent_submission_id", if (type == "episode") parentSubmissionId ?: JSONObject.NULL else JSONObject.NULL)
                     .put("intro_id", introId ?: JSONObject.NULL)
                     .put("season_number", seasonNo ?: JSONObject.NULL).put("episode_number", episodeNo ?: JSONObject.NULL)
@@ -1234,7 +1257,7 @@ class MainActivity : Activity() {
         val movieId = movie.optString("id")
         thread {
             try {
-                val (parentCode, parentRaw) = request("/rest/v1/movies?select=id,title,content_type&is_published=eq.true&content_type=in.(movie,series)&order=title.asc&limit=500")
+                val (parentCode, parentRaw) = request("/rest/v1/movies?select=id,title,content_type&is_published=eq.true&content_type=eq.series&order=title.asc&limit=500")
                 if (parentCode !in 200..299) throw Exception(parentRaw.take(180))
                 val parents = JSONArray(parentRaw)
                 runOnUiThread {
@@ -1340,14 +1363,13 @@ class MainActivity : Activity() {
                                 .put("part_number", if (newType == "movie_part") partNo else JSONObject.NULL)
                                 .put("episode_title", if (newType == "episode" || newType == "movie_part") episodeTitle.text.toString().trim().ifBlank { JSONObject.NULL } else JSONObject.NULL)
                                 .put("updated_at", java.time.Instant.now().toString())
-                            if (newType == "series") {
-                                update.put("video_path", JSONObject.NULL).put("playback_sources", JSONArray())
-                            }
+                            // Preserve the existing video, artwork, subtitles and alternate audio
+                            // when a published movie is reclassified as a series episode.
                             thread {
                                 val changed = request("/rest/v1/movies?id=eq.$movieId", "PATCH", update)
                                 runOnUiThread {
                                     if (changed.first in 200..299) {
-                                        Toast.makeText(this, "Published content updated.", Toast.LENGTH_SHORT).show()
+                                        Toast.makeText(this, "Published content updated. Existing media was preserved.", Toast.LENGTH_SHORT).show()
                                         openTab("Library")
                                     } else Toast.makeText(this, "Edit failed: " + changed.second.take(200), Toast.LENGTH_LONG).show()
                                 }
