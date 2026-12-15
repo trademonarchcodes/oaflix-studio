@@ -1,8 +1,8 @@
 # OAFLIX Studio redesign — Phase 3 implementation status
 
-Branch: `design/studio-redesign-blueprint`
+Branch: `main`
 
-This branch contains the first implementation slice of the redesign. It is not a completed redesign or a tested release.
+The redesign is being implemented incrementally on `main`. The current work is still an early implementation slice, not a completed redesign or tested release. It is not a completed redesign or a tested release.
 
 ## Implemented in source
 
@@ -28,8 +28,9 @@ This branch contains the first implementation slice of the redesign. It is not a
 
 - Complete Super Admin command-centre visual composition and analytics cards.
 - Complete Creator dashboard and content workspace styling.
-- Complete Moderator assigned-review list/detail styling.
-- Restyle all submission forms, media selectors, progress/error states, content library rows, Creator management, genre management, Learning, Notifications and update screens.
+- Refine Moderator assigned-review list/detail styling (queue cards and empty states now have role-aware visual hierarchy).
+- Restyle submission forms, media selectors, progress/error states, content library rows, Creator management, genre management, Learning, Notifications and update screens.
+- Continue polishing reusable section headers, dashboard action tiles, generic list cards, and secure-data loading/error/empty states.
 - Refine tablet content grids and wide-screen spacing.
 - Review role-specific reachability of secondary modules without removing existing functionality.
 
