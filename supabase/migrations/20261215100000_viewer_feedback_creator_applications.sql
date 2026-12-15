@@ -67,7 +67,7 @@ grant update (status, reviewed_at, reviewed_by) on public.creator_applications t
 
 create schema if not exists studio_private;
 
-create or replace function studio_studio_private.notify_studio_super_admins_of_viewer_submission()
+create or replace function studio_private.notify_studio_super_admins_of_viewer_submission()
 returns trigger
 language plpgsql
 security definer
