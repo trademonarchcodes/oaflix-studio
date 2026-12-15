@@ -192,7 +192,7 @@ class MainActivity : Activity() {
         }
         box.addView(wordmark)
         box.addView(studio)
-        root.addView(box, LinearLayout.LayoutParams(-1, 0, 1f))
+        root.addView(box, android.widget.FrameLayout.LayoutParams(-1, -1))
     }
     private fun request(path: String, method: String = "GET", body: JSONObject? = null, auth: Boolean = true): Pair<Int,String> {
         val c = (URL(base + path).openConnection() as HttpURLConnection)
