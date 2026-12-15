@@ -60,6 +60,7 @@ class MainActivity : Activity() {
     private lateinit var content: LinearLayout
     private lateinit var nav: LinearLayout
     private var currentTab = "Overview"
+    private var isWideLayout = false
     private val metricValueViews = mutableMapOf<String, TextView>()
     private var selectedPosterUri: Uri? = null
     private var studioDownloadManager: DownloadManager? = null
@@ -273,11 +274,15 @@ class MainActivity : Activity() {
 
     private fun showDashboard() {
         shell()
+        isWideLayout = resources.configuration.screenWidthDp >= 600
+        root.orientation = if (isWideLayout) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+        val workspace = column().apply { background = bg }
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(22), dp(16), dp(22), dp(13))
-            setBackgroundColor(bg)
+            background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(Color.rgb(25, 13, 17), Color.rgb(12, 10, 12)))
         }
         val brand = column()
         brand.addView(text("OAFLIX", 21f, white, true).apply { letterSpacing = .08f })
@@ -290,24 +295,27 @@ class MainActivity : Activity() {
             typeface = bodyFace
         }
         header.addView(rolePill)
-        header.background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-            intArrayOf(Color.rgb(21, 12, 15), Color.rgb(12, 10, 12)))
-        root.addView(header)
-        root.addView(View(this).apply { setBackgroundColor(Color.rgb(115, 31, 43)) }, LinearLayout.LayoutParams(-1, dp(1)))
-        val scroller = ScrollView(this).apply { clipToPadding = false }
-        content = column().apply { setPadding(dp(20), dp(22), dp(20), dp(30)) }
+        workspace.addView(header)
+        workspace.addView(View(this).apply { setBackgroundColor(Color.rgb(115, 31, 43)) }, LinearLayout.LayoutParams(-1, dp(1)))
+        val scroller = ScrollView(this).apply { clipToPadding = false; fillViewport = true }
+        content = column().apply { setPadding(if (isWideLayout) dp(30) else dp(20), dp(24), if (isWideLayout) dp(30) else dp(20), dp(34)) }
         scroller.addView(content)
-        root.addView(scroller, LinearLayout.LayoutParams(-1, 0, 1f))
+        workspace.addView(scroller, LinearLayout.LayoutParams(-1, 0, 1f))
         nav = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                intArrayOf(Color.rgb(22, 12, 15), Color.rgb(10, 9, 11)))
-            setPadding(dp(8), dp(8), dp(8), dp(8))
-            setPadding(dp(8), dp(8), dp(8), dp(8))
+            orientation = if (isWideLayout) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+            gravity = if (isWideLayout) Gravity.TOP else Gravity.CENTER
+            background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                intArrayOf(Color.rgb(23, 13, 16), Color.rgb(10, 9, 11)))
+            setPadding(dp(10), dp(12), dp(10), dp(12))
             elevation = dp(18).toFloat()
         }
-        root.addView(nav, LinearLayout.LayoutParams(-1, dp(78)))
+        if (isWideLayout) {
+            root.addView(nav, LinearLayout.LayoutParams(dp(224), -1))
+            root.addView(workspace, LinearLayout.LayoutParams(0, -1, 1f))
+        } else {
+            workspace.addView(nav, LinearLayout.LayoutParams(-1, dp(76)))
+            root.addView(workspace, LinearLayout.LayoutParams(-1, -1))
+        }
         currentTab = "Overview"
         renderTab(currentTab)
         buildNav()
@@ -316,6 +324,14 @@ class MainActivity : Activity() {
 
     private fun buildNav() {
         nav.removeAllViews()
+        if (isWideLayout) {
+            val brand = column().apply { setPadding(dp(12), dp(8), dp(8), dp(24)) }
+            brand.addView(text("OAFLIX", 22f, white, true).apply { letterSpacing = .1f })
+            brand.addView(text("STUDIO", 9f, redSoft, true).apply { letterSpacing = .28f })
+            nav.addView(brand, LinearLayout.LayoutParams(-1, -2))
+            nav.addView(View(this).apply { setBackgroundColor(Color.rgb(86, 34, 41)) },
+                LinearLayout.LayoutParams(-1, dp(1)).apply { bottomMargin = dp(14) })
+        }
         val items = when {
             isSuperAdmin -> listOf(
                 Triple("Home", "⌂", "Overview"),
@@ -327,7 +343,7 @@ class MainActivity : Activity() {
             )
             isModerator -> listOf(
                 Triple("Home", "⌂", "Overview"),
-                Triple("Assigned", "✓", "Reviews"),
+                Triple("Assigned reviews", "✓", "Reviews"),
                 Triple("More", "•••", "More")
             )
             else -> listOf(
@@ -341,29 +357,35 @@ class MainActivity : Activity() {
         items.forEach { (item, symbol, destination) ->
             val selected = currentTab == destination
             val tile = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                gravity = Gravity.CENTER
-                setPadding(dp(2), dp(5), dp(2), dp(5))
+                orientation = if (isWideLayout) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+                gravity = if (isWideLayout) Gravity.CENTER_VERTICAL else Gravity.CENTER
+                setPadding(if (isWideLayout) dp(13) else dp(2), dp(10), dp(10), dp(10))
                 background = if (selected) surface(Color.rgb(55, 20, 25), Color.rgb(117, 37, 47))
-                    else GradientDrawable().apply { setColor(Color.TRANSPARENT); cornerRadius = dp(15).toFloat() }
+                    else GradientDrawable().apply { setColor(Color.TRANSPARENT); cornerRadius = dp(14).toFloat() }
                 isClickable = true; isFocusable = true
                 setOnClickListener { openTab(destination) }
             }
             val icon = TextView(this).apply {
-                text = symbol; textSize = 22f; gravity = Gravity.CENTER
+                text = symbol; textSize = if (isWideLayout) 20f else 22f; gravity = Gravity.CENTER
                 setTextColor(if (selected) redSoft else Color.rgb(185, 163, 163))
                 typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
                 includeFontPadding = false
             }
             val label = TextView(this).apply {
-                text = item; textSize = 9.5f; gravity = Gravity.CENTER
+                text = item; textSize = if (isWideLayout) 12f else 9.5f
+                gravity = if (isWideLayout) Gravity.CENTER_VERTICAL or Gravity.START else Gravity.CENTER
                 setTextColor(if (selected) white else muted)
                 typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
                 includeFontPadding = false
-                setPadding(0, dp(4), 0, 0)
+                setPadding(if (isWideLayout) dp(13) else 0, if (isWideLayout) 0 else dp(4), 0, 0)
             }
-            tile.addView(icon); tile.addView(label)
-            nav.addView(tile, LinearLayout.LayoutParams(0, -1, 1f).apply { setMargins(dp(3), 0, dp(3), 0) })
+            tile.addView(icon)
+            tile.addView(label, if (isWideLayout) LinearLayout.LayoutParams(0, -2, 1f) else LinearLayout.LayoutParams(-2, -2))
+            nav.addView(tile, if (isWideLayout) {
+                LinearLayout.LayoutParams(-1, dp(48)).apply { bottomMargin = dp(5) }
+            } else {
+                LinearLayout.LayoutParams(0, -1, 1f).apply { setMargins(dp(3), 0, dp(3), 0) }
+            })
         }
     }
 
