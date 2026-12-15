@@ -33,6 +33,9 @@ jobs:
         uses: android-actions/setup-android@v3
         with:
           packages: platform-tools platforms;android-35 build-tools;35.0.0
+      - name: Compile-check Studio Android source
+        working-directory: android
+        run: gradle --no-daemon assembleDebug
       - name: Verify Studio production signing secrets
         env:
           KEYSTORE: ${{ secrets.STUDIO_ANDROID_KEYSTORE_BASE64 }}
