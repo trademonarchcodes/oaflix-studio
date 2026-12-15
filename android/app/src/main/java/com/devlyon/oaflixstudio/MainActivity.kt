@@ -2840,7 +2840,7 @@ class MainActivity : Activity() {
                         content.addView(item, LinearLayout.LayoutParams(-1,-2).apply { bottomMargin = dp(9) })
                     }
                 }
-            } catch (_: Exception) { runOnUiThread { content.removeView(loading); content.addView(text("Connection error while loading notifications.", 13f, red)) } }
+            } catch (e: Exception) { runOnUiThread { content.removeView(loading); content.addView(text(e.message ?: "Connection error while loading notifications.", 13f, red)) } }
         }
     }
     private fun loadAdminQueue(table: String) {
