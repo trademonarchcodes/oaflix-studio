@@ -288,7 +288,8 @@ async function loadUpload() {
         }
         const subtitleTracks = [];
         for (const track of subtitleFiles) {
-          const path = await uploadStudioFile(track.file, `${base}/subtitles-${track.language}.vtt`, percent => { message.textContent = `Uploading ${track.label} subtitles… ${percent}%`; });
+          const vttFile = new File([track.file], track.file.name, { type: "text/vtt" });
+          const path = await uploadStudioFile(vttFile, `${base}/subtitles-${track.language}.vtt`, percent => { message.textContent = `Uploading ${track.label} subtitles… ${percent}%`; });
           uploadedPaths.push(path);
           subtitleTracks.push({label:track.label,language:track.language,path,kind:"subtitles"});
         }
