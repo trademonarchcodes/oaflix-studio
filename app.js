@@ -208,7 +208,7 @@ async function saveMovieEdit(event) {
   const uploaded=[];
   const removed=[];
   try{
-    const base=studio.userId+"/studio-edits/"+movie.id+"/"+Date.now();
+    const base=studio.userId+"/studio/"+(movie.submission_id||movie.id)+"/edits/"+Date.now();
     const patch={
       title:values.title.trim(),producer:(values.producer||"").trim(),
       synopsis:values.synopsis||"",
