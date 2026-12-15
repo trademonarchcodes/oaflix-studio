@@ -245,11 +245,12 @@ class MainActivity : Activity() {
 
     private fun buildNav() {
         nav.removeAllViews()
-        val items = if (isAdmin) listOf(
+        val items = if (isAdmin) listOfNotNull(
             Triple("Home", "⌂", "Overview"),
             Triple("Library", "▣", "Library"),
             Triple("Reviews", "✓", "Reviews"),
             Triple("Creators", "♙", "Creators"),
+            if (role == "super_admin") Triple("Genres", "≡", "Genres") else null,
             Triple("More", "•••", "More")
         ) else listOf(
             Triple("Home", "⌂", "Overview"),
@@ -376,6 +377,10 @@ class MainActivity : Activity() {
                 heading("Creator community", "Membership, roles and access controls")
                 loadCreators()
             }
+            "Genres" -> {
+                heading("Genre management", "Manage the categories publishers can assign to titles")
+                if (role == "super_admin") loadGenres() else content.addView(text("Only administrators can manage genres.", 12f, muted))
+            }
             "Submit" -> {
                 heading("Submit a film", "Prepare your title and send it securely for review")
                 showNativeSubmissionForm()
@@ -444,7 +449,25 @@ class MainActivity : Activity() {
         val runtimeInput = field("Runtime in minutes (optional)")
         runtimeInput.inputType = 2
         val synopsisInput = field("Synopsis", true)
-        val genresInput = field("Genres separated by commas")
+        val genresInput = field("Choose genres from the admin-managed list").apply { isFocusable = false; isClickable = true }
+        genresInput.setOnClickListener {
+            thread {
+                try {
+                    val result = request("/rest/v1/content_genres?select=name&is_active=eq.true&order=sort_order.asc")
+                    if (result.first !in 200..299) throw Exception("Genre list unavailable")
+                    val names = JSONArray(result.second)
+                    val options = (0 until names.length()).map { names.getJSONObject(it).optString("name") }
+                    runOnUiThread {
+                        val chosen = genresInput.text.toString().split(",").map { it.trim() }.filter { it.isNotBlank() }.toMutableSet()
+                        val checked = options.map { it in chosen }.toBooleanArray()
+                        android.app.AlertDialog.Builder(this).setTitle("Select genres")
+                            .setMultiChoiceItems(options.toTypedArray(), checked) { _, which, value -> if (value) chosen.add(options[which]) else chosen.remove(options[which]) }
+                            .setNegativeButton("Cancel", null)
+                            .setPositiveButton("Apply") { _, _ -> genresInput.setText(chosen.joinToString(", ")) }.show()
+                    }
+                } catch (e: Exception) { runOnUiThread { Toast.makeText(this, e.message ?: "Genres unavailable.", Toast.LENGTH_LONG).show() } }
+            }
+        }
         val ratingInput = field("Content rating (e.g. 13+)")
         val contentType = Spinner(this).apply {
             adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item,
@@ -789,6 +812,56 @@ class MainActivity : Activity() {
                     }
                 }
             } catch (_: Exception) { runOnUiThread { content.removeView(loading); content.addView(text("Connection error loading your submissions.", 13f, red)) } }
+        }
+    }
+
+    private fun loadGenres() {
+        val nameInput = EditText(this).apply { hint = "New genre name"; setTextColor(white); setHintTextColor(muted); setSingleLine(); setPadding(dp(12), dp(10), dp(12), dp(10)) }
+        content.addView(nameInput, LinearLayout.LayoutParams(-1, dp(50)))
+        content.addView(button("＋  ADD GENRE", {
+            val name = nameInput.text.toString().trim()
+            if (name.isBlank()) { nameInput.error = "Enter a genre name"; return@button }
+            thread {
+                val result = request("/rest/v1/content_genres", "POST", JSONObject().put("name", name))
+                runOnUiThread { if (result.first in 200..299) openTab("Genres") else Toast.makeText(this, "Could not add genre: " + result.second.take(140), Toast.LENGTH_LONG).show() }
+            }
+        }, true))
+        val loading = text("Loading genres…", 12f, muted); content.addView(loading)
+        thread {
+            try {
+                val result = request("/rest/v1/content_genres?select=id,name,is_active,sort_order&order=sort_order.asc,name.asc")
+                if (result.first !in 200..299) throw Exception(result.second)
+                val rows = JSONArray(result.second)
+                runOnUiThread {
+                    content.removeView(loading)
+                    for (i in 0 until rows.length()) {
+                        val row = rows.getJSONObject(i); val id = row.optString("id"); val oldName = row.optString("name")
+                        val tile = column().apply { setPadding(dp(13), dp(12), dp(13), dp(12)); background = surface(panel) }
+                        tile.addView(text(oldName, 15f, white, true))
+                        tile.addView(text(if (row.optBoolean("is_active", true)) "ACTIVE" else "INACTIVE", 10f, muted))
+                        val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                        actions.addView(button("RENAME", {
+                            val edit = EditText(this).apply { setText(oldName); setTextColor(white) }
+                            android.app.AlertDialog.Builder(this).setTitle("Rename genre").setView(edit).setNegativeButton("Cancel", null)
+                                .setPositiveButton("Save") { _, _ ->
+                                    val name = edit.text.toString().trim()
+                                    if (name.isNotBlank()) thread {
+                                        val changed = request("/rest/v1/content_genres?id=eq.$id", "PATCH", JSONObject().put("name", name).put("updated_at", java.time.Instant.now().toString()))
+                                        runOnUiThread { if (changed.first in 200..299) openTab("Genres") else Toast.makeText(this, "Rename failed: " + changed.second.take(140), Toast.LENGTH_LONG).show() }
+                                    }
+                                }.show()
+                        }), LinearLayout.LayoutParams(0, dp(44), 1f))
+                        actions.addView(button("DELETE", {
+                            android.app.AlertDialog.Builder(this).setTitle("Delete $oldName?").setMessage("This removes the genre from the selectable list.")
+                                .setNegativeButton("Cancel", null).setPositiveButton("Delete") { _, _ -> thread {
+                                    val deleted = request("/rest/v1/content_genres?id=eq.$id", "DELETE")
+                                    runOnUiThread { if (deleted.first in 200..299) openTab("Genres") else Toast.makeText(this, "Delete failed: " + deleted.second.take(140), Toast.LENGTH_LONG).show() }
+                                } }.show()
+                        }), LinearLayout.LayoutParams(0, dp(44), 1f))
+                        tile.addView(actions); content.addView(tile, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+                    }
+                }
+            } catch (e: Exception) { runOnUiThread { content.removeView(loading); content.addView(text("Genre list unavailable: " + (e.message ?: ""), 12f, red)) } }
         }
     }
 
