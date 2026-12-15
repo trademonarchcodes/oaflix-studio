@@ -57,14 +57,19 @@
     }
     window.location.href = "download.html";
   });
-  const id = new URLSearchParams(location.search).get("uid");
-  if (id && byId("account-panel")) {
+  const showAccountId = (id) => {
+    if (!id || !byId("account-panel")) return;
     byId("account-panel").hidden = false;
     byId("account-id").textContent = id;
-    byId("copy-id").addEventListener("click", async () => {
+    byId("copy-id").onclick = async () => {
       try { await navigator.clipboard.writeText(id); byId("copy-id").textContent = "Copied ✓"; }
       catch { byId("copy-id").textContent = "Select and copy the ID above"; }
-    });
+    };
+  };
+  const id = new URLSearchParams(location.search).get("uid");
+  if (id) showAccountId(id);
+  else if (byId("account-panel") && supabase) {
+    supabase.auth.getUser().then(({data}) => showAccountId(data.user?.id));
   }
   const releaseStatus = byId("release-status");
   const downloadButton = byId("download-button");
