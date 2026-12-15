@@ -1091,7 +1091,7 @@ class MainActivity : Activity() {
         val search = EditText(this).apply {
             hint = "Search titles, producers or formats"
             setTextColor(white); setHintTextColor(muted)
-            textSize = 13f; singleLine = true
+            textSize = 13f; setSingleLine(true)
             setPadding(dp(15), dp(12), dp(15), dp(12))
             background = surface(panel, Color.rgb(68, 54, 59))
         }
