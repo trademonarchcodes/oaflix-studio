@@ -338,8 +338,6 @@ class MainActivity : Activity() {
                 Triple("Library", "▣", "Library"),
                 Triple("Reviews", "✓", "Reviews"),
                 Triple("Creators", "♙", "Creators"),
-                Triple("Applications", "✦", "Applications"),
-                Triple("Feedback", "✉", "Feedback"),
                 Triple("Genres", "≡", "Genres"),
                 Triple("More", "•••", "More")
             )
@@ -520,6 +518,11 @@ class MainActivity : Activity() {
             }
             else -> {
                 heading("Your Studio", "Notifications, app updates and account")
+                if (isSuperAdmin) {
+                    sectionLabel("Viewer community")
+                    actionTile("✦", "Creator applications", "Review requests to join OAFLIX as a creator", "Applications")
+                    actionTile("✉", "Viewer feedback", "Read suggestions, reports and viewer feedback", "Feedback")
+                }
                 sectionLabel("Your inbox")
                 loadNotifications()
                 sectionLabel("App & account")
