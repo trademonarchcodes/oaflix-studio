@@ -658,7 +658,8 @@ class MainActivity : Activity() {
                         tile.addView(text(item.optString("producer", ""), 11f, muted))
                         tile.addView(text(item.optString("status", "pending").uppercase(), 10f, redSoft, true))
                         if (role == "super_admin" && mediaReady && item.optString("status") in listOf("pending", "rejected")) {
-                            tile.addView(button("APPROVE & PUBLISH", { reviewNativeSubmission(id, "approved") }, true))
+                            tile.addView(button("APPROVE & PUBLISH NOW", { reviewNativeSubmission(id, "approved", "now") }, true))
+                            tile.addView(button("APPROVE & SCHEDULE — 1 WEEK", { reviewNativeSubmission(id, "approved", "week") }))
                             tile.addView(button("REJECT", { reviewNativeSubmission(id, "rejected") }))
                         } else if (role == "super_admin" && !mediaReady) {
                             tile.addView(text("Waiting for both video and cover artwork.", 10f, muted))
@@ -670,13 +671,15 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun reviewNativeSubmission(id: String, decision: String) {
+    private fun reviewNativeSubmission(id: String, decision: String, releaseMode: String = "now") {
         val notesInput = EditText(this).apply {
             hint = if (decision == "rejected") "Reason for rejection (required)" else "Admin notes (optional)"
             setTextColor(white); setHintTextColor(muted); setPadding(dp(12), dp(10), dp(12), dp(10))
         }
         android.app.AlertDialog.Builder(this)
-            .setTitle(if (decision == "approved") "Approve this submission?" else "Reject this submission?")
+            .setTitle(if (decision == "approved") {
+                if (releaseMode == "week") "Approve and schedule for 1 week?" else "Publish immediately?"
+            } else "Reject this submission?")
             .setView(notesInput)
             .setNegativeButton("Cancel", null)
             .setPositiveButton("Confirm") { _, _ ->
@@ -689,7 +692,10 @@ class MainActivity : Activity() {
                     try {
                         val payload = JSONObject().put("p_submission_id", id)
                             .put("p_decision", decision)
-                            .put("p_release_at", if (decision == "approved") java.time.Instant.now().toString() else JSONObject.NULL)
+                            .put("p_release_at", if (decision == "approved") {
+                                val release = if (releaseMode == "week") java.time.Instant.now().plusSeconds(7L * 24L * 60L * 60L) else java.time.Instant.now()
+                                release.toString()
+                            } else JSONObject.NULL)
                             .put("p_admin_notes", notes.ifBlank { JSONObject.NULL })
                         val (code, raw) = request("/rest/v1/rpc/admin_review_movie_submission", "POST", payload)
                         runOnUiThread {
