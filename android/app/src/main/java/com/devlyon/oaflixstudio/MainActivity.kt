@@ -375,7 +375,7 @@ class MainActivity : Activity() {
                 if (role == "creator" || role == "super_admin") {
                     content.addView(button("＋  CREATE COURSE", { showCreateCourse() }, true), LinearLayout.LayoutParams(-1, dp(50)).apply { bottomMargin = dp(14) })
                 }
-                loadList("/rest/v1/studio_courses?select=*&order=created_at.desc&limit=30", "New courses are coming soon.")
+                loadCourses()
             }
             else -> {
                 heading("Your Studio", "Notifications, app updates and account")
@@ -753,6 +753,210 @@ class MainActivity : Activity() {
             }
         }, true), LinearLayout.LayoutParams(-1, dp(50)).apply { topMargin = dp(14) })
         content.addView(form, 0)
+    }
+
+
+    private fun loadCourses() {
+        val loading = text("Loading OAFLIX LEARN courses…", 13f, muted)
+        content.addView(loading)
+        thread {
+            try {
+                val result = request("/rest/v1/studio_courses?select=id,title,description,level,status,created_by&order=created_at.desc&limit=50")
+                val rows = JSONArray(result.second)
+                runOnUiThread {
+                    content.removeView(loading)
+                    if (result.first !in 200..299) {
+                        content.addView(text("Unable to load courses: " + result.second.take(160), 12f, red))
+                        return@runOnUiThread
+                    }
+                    if (rows.length() == 0) content.addView(text("No courses are available yet.", 13f, muted))
+                    for (i in 0 until rows.length()) {
+                        val course = rows.getJSONObject(i)
+                        val id = course.optString("id")
+                        val tile = column().apply {
+                            setPadding(dp(15), dp(14), dp(15), dp(14))
+                            background = surface(panel, Color.rgb(65, 36, 38))
+                        }
+                        tile.addView(text(course.optString("title", "Untitled course"), 16f, white, true))
+                        tile.addView(text(course.optString("description", ""), 11f, muted))
+                        tile.addView(text(course.optString("level", "beginner").uppercase() + "  •  " +
+                            course.optString("status", "draft").uppercase(), 9f, redSoft, true))
+                        tile.addView(button("MANAGE COURSE OUTLINE  →", { openCourseOutline(id, course.optString("title")) }, true),
+                            LinearLayout.LayoutParams(-1, dp(46)).apply { topMargin = dp(10) })
+                        content.addView(tile, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
+                    }
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    content.removeView(loading)
+                    content.addView(text(e.message ?: "Courses could not be loaded.", 12f, red))
+                }
+            }
+        }
+    }
+
+    private fun openCourseOutline(courseId: String, courseTitle: String) {
+        content.removeAllViews()
+        heading(courseTitle, "Build the course structure with modules and lessons.")
+        content.addView(button("＋  ADD MODULE", { showAddModule(courseId, courseTitle) }, true),
+            LinearLayout.LayoutParams(-1, dp(48)).apply { bottomMargin = dp(8) })
+        content.addView(button("＋  ADD ASSESSMENT OUTLINE", { showAddAssessment(courseId, courseTitle) }),
+            LinearLayout.LayoutParams(-1, dp(46)).apply { bottomMargin = dp(14) })
+        val loading = text("Loading modules…", 12f, muted)
+        content.addView(loading)
+        thread {
+            try {
+                val result = request("/rest/v1/studio_course_modules?select=id,title,summary,position&course_id=eq.$courseId&order=position.asc")
+                val rows = JSONArray(result.second)
+                runOnUiThread {
+                    content.removeView(loading)
+                    if (result.first !in 200..299) {
+                        content.addView(text("Could not load modules: " + result.second.take(160), 12f, red))
+                        return@runOnUiThread
+                    }
+                    if (rows.length() == 0) content.addView(text("No modules yet. Add the first module to structure this course.", 12f, muted))
+                    for (i in 0 until rows.length()) {
+                        val module = rows.getJSONObject(i)
+                        val moduleId = module.optString("id")
+                        val card = column().apply {
+                            setPadding(dp(14), dp(12), dp(14), dp(12))
+                            background = surface(panel, Color.rgb(65, 36, 38))
+                        }
+                        card.addView(text("MODULE " + (i + 1), 9f, redSoft, true))
+                        card.addView(text(module.optString("title", "Untitled module"), 15f, white, true))
+                        card.addView(text(module.optString("summary", ""), 11f, muted))
+                        card.addView(button("＋  ADD LESSON", { showAddLesson(moduleId, courseId, courseTitle) }),
+                            LinearLayout.LayoutParams(-1, dp(42)).apply { topMargin = dp(8) })
+                        content.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(9) })
+                        loadModuleLessons(moduleId, card)
+                    }
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    content.removeView(loading)
+                    content.addView(text(e.message ?: "Module list unavailable.", 12f, red))
+                }
+            }
+        }
+    }
+
+    private fun loadModuleLessons(moduleId: String, container: LinearLayout) {
+        thread {
+            try {
+                val result = request("/rest/v1/studio_course_lessons?select=id,title,content_type,duration_minutes&module_id=eq.$moduleId&order=position.asc")
+                val rows = JSONArray(result.second)
+                runOnUiThread {
+                    if (result.first !in 200..299) return@runOnUiThread
+                    if (rows.length() == 0) {
+                        container.addView(text("No lessons in this module yet.", 10f, muted))
+                    } else {
+                        container.addView(text("LESSONS", 9f, redSoft, true).apply { setPadding(0, dp(8), 0, dp(4)) })
+                        for (i in 0 until rows.length()) {
+                            val lesson = rows.getJSONObject(i)
+                            container.addView(text((i + 1).toString() + ". " + lesson.optString("title") +
+                                "  •  " + lesson.optString("content_type").uppercase() +
+                                (if (lesson.isNull("duration_minutes")) "" else "  •  " + lesson.optInt("duration_minutes") + " min"),
+                                11f, white))
+                        }
+                    }
+                }
+            } catch (_: Exception) {}
+        }
+    }
+
+    private fun showAddModule(courseId: String, courseTitle: String) {
+        val titleInput = EditText(this).apply { hint = "Module title"; setTextColor(white); setHintTextColor(muted) }
+        val summaryInput = EditText(this).apply { hint = "Short summary"; setTextColor(white); setHintTextColor(muted) }
+        val wrap = column().apply {
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+            addView(titleInput)
+            addView(summaryInput)
+        }
+        android.app.AlertDialog.Builder(this).setTitle("Add course module").setView(wrap)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Save module") { _, _ ->
+                val titleValue = titleInput.text.toString().trim()
+                if (titleValue.isBlank()) { Toast.makeText(this, "Module title is required.", Toast.LENGTH_SHORT).show(); return@setPositiveButton }
+                val payload = JSONObject().put("course_id", courseId).put("title", titleValue)
+                    .put("summary", summaryInput.text.toString().trim())
+                thread {
+                    val result = request("/rest/v1/studio_course_modules", "POST", payload)
+                    runOnUiThread {
+                        if (result.first in 200..299) openCourseOutline(courseId, courseTitle)
+                        else Toast.makeText(this, "Module save failed: " + result.second.take(160), Toast.LENGTH_LONG).show()
+                    }
+                }
+            }.show()
+    }
+
+    private fun showAddLesson(moduleId: String, courseId: String, courseTitle: String) {
+        val titleInput = EditText(this).apply { hint = "Lesson title"; setTextColor(white); setHintTextColor(muted) }
+        val bodyInput = EditText(this).apply {
+            hint = "Lesson content or learning instructions"
+            setTextColor(white); setHintTextColor(muted); minLines = 3; gravity = Gravity.TOP
+        }
+        val typePicker = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item,
+                listOf("text", "video", "resource", "quiz"))
+        }
+        val durationInput = EditText(this).apply {
+            hint = "Duration in minutes (optional)"
+            setTextColor(white); setHintTextColor(muted); inputType = 2
+        }
+        val wrap = column().apply {
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+            addView(titleInput); addView(bodyInput); addView(typePicker); addView(durationInput)
+        }
+        android.app.AlertDialog.Builder(this).setTitle("Add lesson").setView(wrap)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Save lesson") { _, _ ->
+                val titleValue = titleInput.text.toString().trim()
+                if (titleValue.isBlank()) { Toast.makeText(this, "Lesson title is required.", Toast.LENGTH_SHORT).show(); return@setPositiveButton }
+                val payload = JSONObject().put("module_id", moduleId).put("title", titleValue)
+                    .put("content_type", typePicker.selectedItem.toString())
+                    .put("body", bodyInput.text.toString().trim())
+                    .put("duration_minutes", durationInput.text.toString().toIntOrNull() ?: JSONObject.NULL)
+                thread {
+                    val result = request("/rest/v1/studio_course_lessons", "POST", payload)
+                    runOnUiThread {
+                        if (result.first in 200..299) openCourseOutline(courseId, courseTitle)
+                        else Toast.makeText(this, "Lesson save failed: " + result.second.take(160), Toast.LENGTH_LONG).show()
+                    }
+                }
+            }.show()
+    }
+
+    private fun showAddAssessment(courseId: String, courseTitle: String) {
+        val titleInput = EditText(this).apply { hint = "Assessment title"; setTextColor(white); setHintTextColor(muted) }
+        val instructionsInput = EditText(this).apply { hint = "Instructions / assessment brief"; setTextColor(white); setHintTextColor(muted); minLines = 3 }
+        val scoreInput = EditText(this).apply { hint = "Passing score (1–100)"; setTextColor(white); setHintTextColor(muted); inputType = 2; setText("70") }
+        val wrap = column().apply {
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+            addView(titleInput); addView(instructionsInput); addView(scoreInput)
+            addView(text("This saves the assessment outline. Question authoring and grading remain part of the learner-side course workflow.", 10f, muted))
+        }
+        android.app.AlertDialog.Builder(this).setTitle("Assessment outline").setView(wrap)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Save outline") { _, _ ->
+                val titleValue = titleInput.text.toString().trim()
+                val score = scoreInput.text.toString().toIntOrNull() ?: 70
+                if (titleValue.isBlank() || score !in 1..100) {
+                    Toast.makeText(this, "Enter a title and a passing score from 1 to 100.", Toast.LENGTH_LONG).show()
+                    return@setPositiveButton
+                }
+                val payload = JSONObject().put("course_id", courseId).put("title", titleValue)
+                    .put("instructions", instructionsInput.text.toString().trim())
+                    .put("passing_score", score).put("questions", JSONArray())
+                thread {
+                    val result = request("/rest/v1/studio_course_assessments", "POST", payload)
+                    runOnUiThread {
+                        if (result.first in 200..299) {
+                            Toast.makeText(this, "Assessment outline saved.", Toast.LENGTH_SHORT).show()
+                            openCourseOutline(courseId, courseTitle)
+                        } else Toast.makeText(this, "Assessment save failed: " + result.second.take(160), Toast.LENGTH_LONG).show()
+                    }
+                }
+            }.show()
     }
 
     private fun loadCreators() {
