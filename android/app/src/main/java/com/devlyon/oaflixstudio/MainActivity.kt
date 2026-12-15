@@ -867,6 +867,75 @@ class MainActivity : Activity() {
         content.addView(form)
     }
 
+    private fun createSeriesDraft(onCreated: (String, String) -> Unit) {
+        val poster = selectedPosterUri
+        if (poster == null) {
+            Toast.makeText(this, "Choose the series cover artwork first, then create its title.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val posterMime = contentResolver.getType(poster) ?: ""
+        if (posterMime !in listOf("image/jpeg", "image/png", "image/webp") || fileSize(poster) > 10L * 1024 * 1024) {
+            Toast.makeText(this, "Series artwork must be JPG, PNG or WebP and no larger than 10 MB.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val wrap = column().apply { setPadding(dp(8), dp(6), dp(8), dp(6)) }
+        fun input(hintText: String, multiline: Boolean = false) = EditText(this).apply {
+            hint = hintText; setTextColor(white); setHintTextColor(muted)
+            setPadding(dp(12), dp(10), dp(12), dp(10)); setBackground(surface(panelRaised))
+            if (multiline) { minLines = 3; gravity = Gravity.TOP } else setSingleLine(true)
+        }
+        val seriesTitle = input("Series title")
+        val producer = input("Producer / studio")
+        val synopsis = input("Series synopsis", true)
+        wrap.addView(text("CREATE A SERIES TITLE", 10f, redSoft, true))
+        wrap.addView(text("This creates the parent series with your selected cover artwork. Your episode will be linked to it.", 11f, muted))
+        wrap.addView(seriesTitle); wrap.addView(producer); wrap.addView(synopsis)
+        AlertDialog.Builder(this).setTitle("New series")
+            .setView(wrap).setNegativeButton("Cancel", null)
+            .setPositiveButton("CREATE SERIES") { _, _ ->
+                val name = seriesTitle.text.toString().trim()
+                val producerName = producer.text.toString().trim()
+                if (name.isBlank() || producerName.isBlank()) {
+                    Toast.makeText(this, "Series title and producer are required.", Toast.LENGTH_LONG).show()
+                    return@setPositiveButton
+                }
+                thread {
+                    try {
+                        val payload = JSONObject()
+                            .put("publisher_id", userId)
+                            .put("title", name)
+                            .put("producer", producerName)
+                            .put("synopsis", synopsis.text.toString().trim())
+                            .put("description", synopsis.text.toString().trim())
+                            .put("genres", JSONArray())
+                            .put("cast_names", JSONArray())
+                            .put("content_warnings", JSONArray())
+                            .put("content_type", "series")
+                            .put("status", "draft")
+                            .put("playback_sources", JSONArray())
+                            .put("subtitle_tracks", JSONArray())
+                            .put("audio_tracks", JSONArray())
+                        val (createdCode, createdRaw) = request("/rest/v1/movie_submissions?select=id", "POST", payload)
+                        if (createdCode !in 200..299) throw Exception("Could not create series: " + createdRaw.take(180))
+                        val id = JSONArray(createdRaw).getJSONObject(0).getString("id")
+                        val basePath = "$userId/studio/$id"
+                        val extension = when (posterMime) { "image/png" -> "png"; "image/webp" -> "webp"; else -> "jpg" }
+                        val (uploadCode, uploadRaw) = uploadStudioObject(poster, "$basePath/poster.$extension", posterMime)
+                        if (uploadCode !in 200..299) throw Exception("Series artwork upload failed: " + uploadRaw.take(160))
+                        val (savedCode, savedRaw) = request("/rest/v1/movie_submissions?id=eq.$id", "PATCH",
+                            JSONObject().put("poster_path", "$basePath/poster.$extension"))
+                        if (savedCode !in 200..299) throw Exception("Series was created but its artwork could not be saved: " + savedRaw.take(160))
+                        runOnUiThread {
+                            Toast.makeText(this, "Series draft created. It is ready to attach to this episode.", Toast.LENGTH_LONG).show()
+                            onCreated(id, name)
+                        }
+                    } catch (e: Exception) {
+                        runOnUiThread { Toast.makeText(this, e.message ?: "Could not create the series.", Toast.LENGTH_LONG).show() }
+                    }
+                }
+            }.show()
+    }
+
     private fun chooseSubmissionFile(requestCode: Int, mime: String) {
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
