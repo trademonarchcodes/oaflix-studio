@@ -13,6 +13,10 @@ import android.view.Gravity
 import android.view.View
 import android.view.inputmethod.InputMethodManager
 import android.widget.*
+import android.app.DatePickerDialog
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Locale
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -436,12 +440,29 @@ class MainActivity : Activity() {
         val synopsisInput = field("Synopsis", true)
         val genresInput = field("Genres separated by commas")
         val ratingInput = field("Content rating (e.g. 13+)")
+        var requestedReleaseAt: String? = null
+        val releaseDateStatus = text("No preferred release date selected", 11f, muted)
         form.addView(text("NEW SUBMISSION", 11f, redSoft, true))
         listOf(titleInput, producerInput, directorInput, runtimeInput, synopsisInput, genresInput, ratingInput).forEach { input ->
             form.addView(input, LinearLayout.LayoutParams(-1, if (input === synopsisInput) dp(110) else dp(52)).apply { topMargin = dp(9) })
         }
         posterFileStatus = text("No cover artwork selected", 11f, muted)
         videoFileStatus = text("No video selected", 11f, muted)
+        form.addView(text("PREFERRED RELEASE DATE", 9f, redSoft, true).apply { setPadding(0, dp(14), 0, dp(3)) })
+        form.addView(button("CHOOSE PREFERRED RELEASE DATE", {
+            val today = Calendar.getInstance()
+            DatePickerDialog(this, { _, year, month, day ->
+                val chosen = Calendar.getInstance().apply {
+                    set(Calendar.YEAR, year); set(Calendar.MONTH, month); set(Calendar.DAY_OF_MONTH, day)
+                    set(Calendar.HOUR_OF_DAY, 12); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+                }
+                requestedReleaseAt = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssXXX", Locale.US).format(chosen.time)
+                releaseDateStatus.text = "Requested: " + SimpleDateFormat("EEEE, d MMMM yyyy", Locale.getDefault()).format(chosen.time) + " (12:00 local time)"
+            }, today.get(Calendar.YEAR), today.get(Calendar.MONTH), today.get(Calendar.DAY_OF_MONTH)).apply {
+                datePicker.minDate = System.currentTimeMillis()
+            }.show()
+        }))
+        form.addView(releaseDateStatus)
         form.addView(button("CHOOSE COVER ARTWORK", { chooseSubmissionFile(posterPickerCode, "image/*") }))
         form.addView(posterFileStatus)
         form.addView(button("CHOOSE VIDEO FILE", { chooseSubmissionFile(videoPickerCode, "video/*") }))
@@ -450,10 +471,10 @@ class MainActivity : Activity() {
         val status = text("", 12f, red)
         form.addView(status)
         form.addView(button("SAVE METADATA DRAFT", {
-            saveNativeSubmission(titleInput, producerInput, directorInput, runtimeInput, synopsisInput, genresInput, ratingInput, status, false)
+            saveNativeSubmission(titleInput, producerInput, directorInput, runtimeInput, synopsisInput, genresInput, ratingInput, status, false, requestedReleaseAt)
         }))
         form.addView(button("UPLOAD & SUBMIT FOR REVIEW", {
-            saveNativeSubmission(titleInput, producerInput, directorInput, runtimeInput, synopsisInput, genresInput, ratingInput, status, true)
+            saveNativeSubmission(titleInput, producerInput, directorInput, runtimeInput, synopsisInput, genresInput, ratingInput, status, true, requestedReleaseAt)
         }, true))
         content.addView(form)
     }
@@ -534,7 +555,7 @@ class MainActivity : Activity() {
     private fun saveNativeSubmission(
         titleInput: EditText, producerInput: EditText, directorInput: EditText,
         runtimeInput: EditText, synopsisInput: EditText, genresInput: EditText,
-        ratingInput: EditText, status: TextView, upload: Boolean
+        ratingInput: EditText, status: TextView, upload: Boolean, requestedReleaseAt: String?
     ) {
         val titleValue = titleInput.text.toString().trim()
         val producerValue = producerInput.text.toString().trim()
@@ -545,6 +566,15 @@ class MainActivity : Activity() {
         val video = selectedVideoUri
         if (upload && (poster == null || video == null)) {
             status.text = "Choose both cover artwork and a video before submitting."; return
+        }
+        if (upload && requestedReleaseAt.isNullOrBlank()) {
+            status.text = "Choose your preferred release date before submitting."; return
+        }
+        if (upload) {
+            val requestedInstant = try { java.time.OffsetDateTime.parse(requestedReleaseAt).toInstant() } catch (_: Exception) { null }
+            if (requestedInstant == null || !requestedInstant.isAfter(java.time.Instant.now())) {
+                status.text = "Your preferred release date must be in the future. Choose another date."; return
+            }
         }
         if (upload) {
             val posterSize = fileSize(poster!!)
@@ -569,6 +599,7 @@ class MainActivity : Activity() {
                     .put("runtime_minutes", runtimeInput.text.toString().trim().toIntOrNull() ?: JSONObject.NULL)
                     .put("genres", JSONArray(genresInput.text.toString().split(",").map { it.trim() }.filter { it.isNotBlank() }))
                     .put("content_rating", ratingInput.text.toString().trim().ifBlank { JSONObject.NULL })
+                    .put("requested_release_at", requestedReleaseAt ?: JSONObject.NULL)
                     .put("status", "draft")
                 val (createCode, createRaw) = request("/rest/v1/movie_submissions?select=id", "POST", payload)
                 if (createCode !in 200..299) throw Exception("Could not save submission: " + createRaw.take(220))
@@ -607,7 +638,7 @@ class MainActivity : Activity() {
         content.addView(loading)
         thread {
             try {
-                val (code, raw) = request("/rest/v1/movie_submissions?select=id,title,producer,status,created_at&publisher_id=eq.$userId&order=created_at.desc&limit=50")
+                val (code, raw) = request("/rest/v1/movie_submissions?select=id,title,producer,status,created_at,requested_release_at&publisher_id=eq.$userId&order=created_at.desc&limit=50")
                 val rows = JSONArray(raw)
                 runOnUiThread {
                     content.removeView(loading)
@@ -619,6 +650,8 @@ class MainActivity : Activity() {
                         tile.addView(text(item.optString("title", "Untitled"), 15f, white, true))
                         tile.addView(text(item.optString("producer", ""), 11f, muted))
                         tile.addView(text(item.optString("status", "draft").uppercase(), 10f, redSoft, true))
+                        val requestedDate = item.optString("requested_release_at", "")
+                        if (requestedDate.isNotBlank() && requestedDate != "null") tile.addView(text("PREFERRED RELEASE: " + requestedDate.replace("T", " ").take(16), 10f, muted))
                         content.addView(tile, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(9) })
                     }
                 }
@@ -643,7 +676,7 @@ class MainActivity : Activity() {
                     }
                     filter = "&id=in.(" + ids.joinToString(",") + ")"
                 }
-                val (code, raw) = request("/rest/v1/movie_submissions?select=id,title,producer,status,created_at,poster_path,video_path&order=created_at.desc&limit=50$filter")
+                val (code, raw) = request("/rest/v1/movie_submissions?select=id,title,producer,status,created_at,poster_path,video_path,requested_release_at&order=created_at.desc&limit=50$filter")
                 val rows = JSONArray(raw)
                 runOnUiThread {
                     content.removeView(loading)
@@ -657,8 +690,15 @@ class MainActivity : Activity() {
                         tile.addView(text(item.optString("title", "Untitled"), 15f, white, true))
                         tile.addView(text(item.optString("producer", ""), 11f, muted))
                         tile.addView(text(item.optString("status", "pending").uppercase(), 10f, redSoft, true))
+                        val requestedDate = item.optString("requested_release_at", "")
+                        if (requestedDate.isNotBlank() && requestedDate != "null") {
+                            tile.addView(text("PUBLISHER'S PREFERRED DATE: " + requestedDate.replace("T", " ").take(16), 11f, Color.rgb(255, 190, 130), true))
+                        } else {
+                            tile.addView(text("Publisher has not selected a preferred release date.", 10f, muted))
+                        }
                         if (role == "super_admin" && mediaReady && item.optString("status") in listOf("pending", "rejected")) {
                             tile.addView(button("APPROVE & PUBLISH NOW", { reviewNativeSubmission(id, "approved", "now") }, true))
+                            if (requestedDate.isNotBlank() && requestedDate != "null") tile.addView(button("APPROVE FOR PUBLISHER'S PREFERRED DATE", { reviewNativeSubmission(id, "approved", "requested", requestedDate) }))
                             tile.addView(button("APPROVE & SCHEDULE — 1 WEEK", { reviewNativeSubmission(id, "approved", "week") }))
                             tile.addView(button("REJECT", { reviewNativeSubmission(id, "rejected") }))
                         } else if (role == "super_admin" && !mediaReady) {
@@ -671,14 +711,18 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun reviewNativeSubmission(id: String, decision: String, releaseMode: String = "now") {
+    private fun reviewNativeSubmission(id: String, decision: String, releaseMode: String = "now", requestedReleaseAt: String? = null) {
         val notesInput = EditText(this).apply {
             hint = if (decision == "rejected") "Reason for rejection (required)" else "Admin notes (optional)"
             setTextColor(white); setHintTextColor(muted); setPadding(dp(12), dp(10), dp(12), dp(10))
         }
         android.app.AlertDialog.Builder(this)
             .setTitle(if (decision == "approved") {
-                if (releaseMode == "week") "Approve and schedule for 1 week?" else "Publish immediately?"
+                when (releaseMode) {
+                    "week" -> "Approve and schedule for exactly 1 week?"
+                    "requested" -> "Approve for the publisher's preferred release date?"
+                    else -> "Publish immediately?"
+                }
             } else "Reject this submission?")
             .setView(notesInput)
             .setNegativeButton("Cancel", null)
@@ -693,8 +737,11 @@ class MainActivity : Activity() {
                         val payload = JSONObject().put("p_submission_id", id)
                             .put("p_decision", decision)
                             .put("p_release_at", if (decision == "approved") {
-                                val release = if (releaseMode == "week") java.time.Instant.now().plusSeconds(7L * 24L * 60L * 60L) else java.time.Instant.now()
-                                release.toString()
+                                when (releaseMode) {
+                                    "requested" -> requestedReleaseAt ?: throw Exception("The publisher did not provide a preferred release date.")
+                                    "week" -> java.time.Instant.now().plusSeconds(7L * 24L * 60L * 60L).toString()
+                                    else -> java.time.Instant.now().toString()
+                                }
                             } else JSONObject.NULL)
                             .put("p_admin_notes", notes.ifBlank { JSONObject.NULL })
                         val (code, raw) = request("/rest/v1/rpc/admin_review_movie_submission", "POST", payload)
