@@ -2089,8 +2089,10 @@ class MainActivity : Activity() {
                         startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$digits?text=" + Uri.encode(message))))
                     } else if (email.isNotBlank()) {
                         startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:" + Uri.encode(email) + "?subject=" + Uri.encode("Your OAFLIX Creator invitation") + "&body=" + Uri.encode(message))))
+                    } else if (application.optString("phone_number").isNotBlank()) {
+                        startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:" + Uri.encode(application.optString("phone_number")))).putExtra("sms_body", message))
                     } else {
-                        Toast.makeText(this, "No WhatsApp number or email is available for this applicant.", Toast.LENGTH_LONG).show()
+                        Toast.makeText(this, "No WhatsApp, phone or email contact is available for this applicant.", Toast.LENGTH_LONG).show()
                     }
                 } catch (_: Exception) {
                     Toast.makeText(this, "No app is available to send this invitation.", Toast.LENGTH_LONG).show()
