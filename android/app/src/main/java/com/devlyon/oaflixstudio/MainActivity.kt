@@ -555,6 +555,7 @@ class MainActivity : Activity() {
                 listOf("Single movie", "Series", "Episode", "Documentary", "Short film", "Movie part"))
         }
         val parentTitle = Spinner(this)
+        val parentLoadStatus = text("Loading available parent titles…", 10f, muted)
         val seasonInput = field("Season number").apply { inputType = 2 }
         val episodeInput = field("Episode number").apply { inputType = 2 }
         val partInput = field("Part number").apply { inputType = 2 }
@@ -566,6 +567,8 @@ class MainActivity : Activity() {
         form.addView(text("CONTENT TYPE", 9f, redSoft, true).apply { setPadding(0, dp(12), 0, dp(4)) })
         form.addView(contentType, LinearLayout.LayoutParams(-1, dp(52)))
         form.addView(parentTitle, LinearLayout.LayoutParams(-1, dp(52)))
+        form.addView(parentLoadStatus)
+        form.addView(button("REFRESH PARENT TITLES", { loadParentTitles() }, false))
         listOf(seasonInput, episodeInput, partInput, episodeTitleInput).forEach { form.addView(it, LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(7) }) }
         fun syncTypeFields() {
             val type = listOf("movie", "series", "episode", "documentary", "short_film", "movie_part").getOrNull(contentType.selectedItemPosition) ?: "movie"
@@ -579,17 +582,40 @@ class MainActivity : Activity() {
             override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
             override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) = syncTypeFields()
         }
-        thread {
-            try {
-                val (_, raw) = request("/rest/v1/movies?select=id,title,content_type&or=(and(content_type.eq.series),and(content_type.eq.movie,is_published.eq.true))&order=title.asc&limit=500")
-                val rows = JSONArray(raw)
-                for (i in 0 until rows.length()) { val row = rows.getJSONObject(i); parentTitles.add(row.optString("id") to row.optString("title")) }
-                runOnUiThread {
-                    val labels = listOf("Choose parent title") + parentTitles.map { it.second }
-                    parentTitle.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, labels)
+        fun loadParentTitles() {
+            parentLoadStatus.text = "Refreshing parent titles…"
+            thread {
+                try {
+                    val found = linkedMapOf<String, String>()
+                    val (seriesCode, seriesRaw) = request("/rest/v1/movies?select=id,title&content_type=eq.series&order=title.asc&limit=500")
+                    if (seriesCode !in 200..299) throw Exception("Series lookup failed ($seriesCode): " + seriesRaw.take(140))
+                    val seriesRows = JSONArray(seriesRaw)
+                    for (i in 0 until seriesRows.length()) {
+                        val row = seriesRows.getJSONObject(i)
+                        val id = row.optString("id")
+                        if (id.isNotBlank()) found[id] = row.optString("title", "Untitled series")
+                    }
+                    val (movieCode, movieRaw) = request("/rest/v1/movies?select=id,title&content_type=eq.movie&is_published=eq.true&order=title.asc&limit=500")
+                    if (movieCode !in 200..299) throw Exception("Movie lookup failed ($movieCode): " + movieRaw.take(140))
+                    val movieRows = JSONArray(movieRaw)
+                    for (i in 0 until movieRows.length()) {
+                        val row = movieRows.getJSONObject(i)
+                        val id = row.optString("id")
+                        if (id.isNotBlank()) found[id] = row.optString("title", "Untitled movie")
+                    }
+                    runOnUiThread {
+                        parentTitles.clear()
+                        parentTitles.addAll(found.entries.sortedBy { it.value.lowercase(Locale.ROOT) }.map { it.key to it.value })
+                        val labels = listOf("Choose parent title") + parentTitles.map { it.second }
+                        parentTitle.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, labels)
+                        parentLoadStatus.text = if (parentTitles.isEmpty()) "No eligible series or published movies found. Save and approve the series first." else "${parentTitles.size} parent title(s) available."
+                    }
+                } catch (e: Exception) {
+                    runOnUiThread { parentLoadStatus.text = "Could not load parent titles: " + (e.message ?: "Please refresh and try again.") }
                 }
-            } catch (_: Exception) {}
+            }
         }
+        loadParentTitles()
         listOf(titleInput, producerInput, directorInput, runtimeInput, introStartInput, introEndInput, synopsisInput, genresInput, ratingInput).forEach { input ->
             form.addView(input, LinearLayout.LayoutParams(-1, if (input === synopsisInput) dp(110) else dp(52)).apply { topMargin = dp(9) })
         }
