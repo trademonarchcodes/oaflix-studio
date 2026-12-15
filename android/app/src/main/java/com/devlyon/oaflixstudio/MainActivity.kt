@@ -976,7 +976,7 @@ class MainActivity : Activity() {
                         tile.addView(button("EDIT PUBLISHED TITLE", { showEditPublishedMovie(row) }, true))
                         tile.addView(button("PERMANENTLY DELETE", {
                             android.app.AlertDialog.Builder(this).setTitle("Delete this title permanently?")
-                                .setMessage("This also removes its child episodes or parts and their stored media files.")
+                                .setMessage("Only this selected video will be deleted. Related episodes and parent titles are protected; a series with episodes cannot be deleted until those episodes are removed individually.")
                                 .setNegativeButton("Cancel", null).setPositiveButton("Delete permanently") { _, _ ->
                                     thread {
                                         try {
