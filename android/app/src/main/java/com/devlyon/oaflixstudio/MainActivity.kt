@@ -2696,38 +2696,30 @@ class MainActivity : Activity() {
         Toast.makeText(this, "Checking for OAFLIX Studio updates…", Toast.LENGTH_SHORT).show()
         thread {
             try {
-                val connection = (URL("https://api.github.com/repos/trademonarchcodes/oaflix-studio/releases?per_page=30").openConnection() as HttpURLConnection)
+                val connection = (URL(BuildConfig.UPDATE_MANIFEST_URL).openConnection() as HttpURLConnection)
                 connection.connectTimeout = 15000; connection.readTimeout = 20000
-                connection.setRequestProperty("Accept", "application/vnd.github+json")
+                connection.setRequestProperty("Accept", "application/json")
                 connection.setRequestProperty("User-Agent", "OAFLIX-Studio-Android")
+                connection.setRequestProperty("Cache-Control", "no-cache")
                 val status = connection.responseCode
-                val raw = (if (status in 200..299) connection.inputStream else connection.errorStream)?.bufferedReader()?.use { it.readText() } ?: "[]"
+                val raw = (if (status in 200..299) connection.inputStream else connection.errorStream)?.bufferedReader()?.use { it.readText() } ?: ""
                 connection.disconnect()
                 if (status !in 200..299) throw Exception("Update service returned HTTP $status")
-                val releases = JSONArray(raw)
-                var bestBuild = -1
-                var bestTag = ""
-                var bestUrl = ""
-                for (i in 0 until releases.length()) {
-                    val release = releases.optJSONObject(i) ?: continue
-                    val tag = release.optString("tag_name")
-                    val build = Regex("studio-android-build-(\\d+)").find(tag)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: continue
-                    if (release.optBoolean("draft", false) || release.optBoolean("prerelease", false)) continue
-                    val assets = release.optJSONArray("assets") ?: continue
-                    for (a in 0 until assets.length()) {
-                        val asset = assets.optJSONObject(a) ?: continue
-                        if (!asset.optString("name").endsWith(".apk", true)) continue
-                        val url = asset.optString("browser_download_url")
-                        if (url.startsWith("https://github.com/trademonarchcodes/oaflix-studio/releases/download/" ) && build > bestBuild) {
-                            bestBuild = build; bestTag = tag; bestUrl = url
-                        }
-                    }
+                val release = JSONObject(raw)
+                val build = release.optInt("versionCode", -1)
+                val tag = release.optString("version")
+                val url = release.optString("apkUrl")
+                if (build <= 0 || tag.isBlank()) throw Exception("The Studio update manifest is invalid.")
+                val parsed = Uri.parse(url)
+                if (parsed.scheme != "https" || parsed.host != "github.com" ||
+                    !parsed.path.orEmpty().contains("/releases/download/") ||
+                    !parsed.path.orEmpty().endsWith("/OAFLIX-Studio-Android.apk")) {
+                    throw Exception("The Studio APK link did not pass the security check.")
                 }
-                if (bestUrl.isBlank()) throw Exception("No installable Studio APK release was found.")
-                latestStudioApkUrl = bestUrl; latestStudioTag = bestTag
+                latestStudioApkUrl = url; latestStudioTag = tag
                 runOnUiThread {
-                    updateStatusText?.text = if (bestBuild > BuildConfig.VERSION_CODE) "Update available: $bestTag" else "You are using the latest published Studio build."
-                    showStudioUpdateDialog(bestBuild)
+                    updateStatusText?.text = if (build > BuildConfig.VERSION_CODE) "Update available: $tag" else "You are using the latest published Studio build."
+                    showStudioUpdateDialog(build)
                 }
             } catch (e: Exception) {
                 runOnUiThread { AlertDialog.Builder(this).setTitle("Update check failed")
