@@ -438,6 +438,7 @@ class MainActivity : Activity() {
             isModerator -> targets.add("Reviews" to "/rest/v1/studio_submission_assignments?select=submission_id&moderator_id=eq.$userId")
             isCreator -> targets.add("Library" to "/rest/v1/movie_submissions?select=id&publisher_id=eq.$userId")
         }
+        targets.add("notifications" to "/rest/v1/studio_notifications?select=id&user_id=eq.$userId&read_at=is.null")
         thread {
             val fresh = mutableMapOf<String, Int>()
             targets.forEach { (tab, path) ->
@@ -446,7 +447,15 @@ class MainActivity : Activity() {
                     if (result.first in 200..299) fresh[tab] = JSONArray(result.second).length()
                 } catch (_: Exception) { }
             }
-            runOnUiThread { navCounters.putAll(fresh); buildNav() }
+            runOnUiThread {
+                navCounters.putAll(fresh)
+                unreadNotificationCount = fresh["notifications"] ?: unreadNotificationCount
+                notificationBellBadge?.apply {
+                    text = if (unreadNotificationCount > 9) "9+" else unreadNotificationCount.toString()
+                    visibility = if (unreadNotificationCount > 0) View.VISIBLE else View.GONE
+                }
+                buildNav()
+            }
         }
     }
 
