@@ -73,6 +73,8 @@ class MainActivity : Activity() {
     private var pendingStudioInstallUri: Uri? = null
     private var updateStatusText: TextView? = null
     private var updateActionButton: TextView? = null
+    private var notificationBellBadge: TextView? = null
+    private var unreadNotificationCount = 0
     private val studioDownloadReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent?.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1L) != studioDownloadId) return
@@ -354,6 +356,26 @@ class MainActivity : Activity() {
             typeface = bodyFace
         }
         header.addView(rolePill)
+        val bellWrap = android.widget.FrameLayout(this).apply {
+            isClickable = true; isFocusable = true
+            contentDescription = "Open notifications"
+            setOnClickListener { openTab("More") }
+        }
+        val bell = TextView(this).apply {
+            text = "♧"; textSize = 27f; gravity = Gravity.CENTER
+            setTextColor(white); contentDescription = "Notifications"
+        }
+        bellWrap.addView(bell, android.widget.FrameLayout.LayoutParams(dp(48), dp(48)))
+        val bellBadge = TextView(this).apply {
+            text = ""; textSize = 9f; gravity = Gravity.CENTER
+            setTextColor(white); setPadding(dp(4), 0, dp(4), 0)
+            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(red); setStroke(dp(1), bg) }
+            visibility = View.GONE
+        }
+        notificationBellBadge = bellBadge
+        bellWrap.addView(bellBadge, android.widget.FrameLayout.LayoutParams(dp(19), dp(19), Gravity.TOP or Gravity.END))
+        header.addView(bellWrap, LinearLayout.LayoutParams(dp(48), dp(48)).apply { leftMargin = dp(8) })
+        refreshNotificationBell()
         workspace.addView(header)
         workspace.addView(View(this).apply { setBackgroundColor(Color.rgb(115, 31, 43)) }, LinearLayout.LayoutParams(-1, dp(1)))
         val scroller = ScrollView(this).apply { clipToPadding = false; isFillViewport = true }
