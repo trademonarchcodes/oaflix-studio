@@ -28,6 +28,7 @@ class MainActivity : Activity() {
     private lateinit var content: LinearLayout
     private lateinit var nav: LinearLayout
     private var currentTab = "Overview"
+    private val metricValueViews = mutableMapOf<String, TextView>()
     // OAFLIX Viewer visual language: cinematic black, oxblood surfaces and signal red.
     private val bg = Color.rgb(16, 8, 8)
     private val panel = Color.rgb(29, 17, 17)
@@ -295,7 +296,9 @@ class MainActivity : Activity() {
             background = surface(panel, Color.rgb(66, 37, 39))
         }
         c.addView(text(title.uppercase(), 8.5f, muted, true).apply { letterSpacing = .08f })
-        c.addView(text(value, 25f, white, true).apply { setPadding(0, dp(8), 0, dp(2)) })
+        val number = text(value, 25f, white, true).apply { setPadding(0, dp(8), 0, dp(2)) }
+        metricValueViews[title] = number
+        c.addView(number)
         c.addView(text(note, 10f, muted))
         return c
     }
@@ -308,6 +311,7 @@ class MainActivity : Activity() {
     }
 
     private fun renderTab(tab: String) {
+        metricValueViews.clear()
         content.removeAllViews()
         when (tab) {
             "Overview" -> {
@@ -338,7 +342,7 @@ class MainActivity : Activity() {
                 if (isAdmin) {
                     loadList("/rest/v1/movies?select=*&order=created_at.desc&limit=30", "The catalogue is waiting for its next title.")
                 } else {
-                    loadList("/rest/v1/movie_submissions?select=*&created_by=eq.$userId&order=created_at.desc&limit=30", "Your submissions will appear here.")
+                    loadList("/rest/v1/movie_submissions?select=*&order=created_at.desc&limit=30", "Your submissions will appear here.")
                 }
                 if (isAdmin) content.addView(button("＋  OPEN CONTENT WORKSPACE", { Toast.makeText(this, "The secure full uploader is available in OAFLIX Studio web; native upload is being built.", Toast.LENGTH_LONG).show() }, true))
             }
@@ -458,12 +462,14 @@ class MainActivity : Activity() {
     }
     private fun openTab(tab: String) { currentTab = tab; renderTab(tab); buildNav() }
     private fun loadOverview() {
+        if (!isAdmin) return
         val paths = listOf(
             "/rest/v1/movies?select=id&limit=1",
             "/rest/v1/movie_submissions?select=id&limit=1",
             "/rest/v1/studio_memberships?select=id&status=eq.active&limit=1",
             "/rest/v1/studio_notifications?select=id&user_id=eq.$userId&read_at=is.null&limit=1"
         )
+        val labels = listOf("Published titles", "Pending reviews", "Studio members", "Unread updates")
         thread {
             val counts = paths.map { p ->
                 try {
@@ -475,12 +481,8 @@ class MainActivity : Activity() {
                 } catch (_: Exception) { "—" }
             }
             runOnUiThread {
-                if (currentTab == "Overview" && content.childCount >= 8) {
-                    val labels = listOf("Published titles", "Pending reviews", "Studio members", "Notifications")
-                    for (i in counts.indices) {
-                        val card = content.getChildAt(4+i) as? LinearLayout ?: continue
-                        if (card.childCount > 1) (card.getChildAt(1) as TextView).text = counts[i]
-                    }
+                if (currentTab == "Overview") {
+                    labels.forEachIndexed { index, label -> metricValueViews[label]?.text = counts[index] }
                 }
             }
         }
