@@ -728,7 +728,7 @@ class MainActivity : Activity() {
     ) {
         val titleValue = titleInput.text.toString().trim()
         val producerValue = producerInput.text.toString().trim()
-        val type = (contentType.selectedItem as? Pair<*, *>)?.second?.toString() ?: "movie"
+        val type = listOf("movie", "series", "episode", "documentary", "short_film", "movie_part").getOrNull(contentType.selectedItemPosition) ?: "movie"
         val parentId = parentTitles.getOrNull(parentTitle.selectedItemPosition - 1)?.first
         val seasonNo = seasonInput.text.toString().toIntOrNull()
         val episodeNo = episodeInput.text.toString().toIntOrNull()
@@ -873,20 +873,7 @@ class MainActivity : Activity() {
                         val tile = column().apply { setPadding(dp(14), dp(12), dp(14), dp(12)); background = surface(panel) }
                         tile.addView(text(row.optString("title", "Untitled"), 15f, white, true))
                         tile.addView(text(row.optString("content_type", "movie").replace('_',' ').uppercase() + "  •  " + row.optString("producer"), 10f, muted))
-                        tile.addView(button("EDIT PUBLISHED TITLE", {
-                            val wrap = column()
-                            val title = EditText(this).apply { setText(row.optString("title")); setTextColor(white); hint = "Title" }
-                            val synopsis = EditText(this).apply { setText(row.optString("synopsis")); setTextColor(white); hint = "Synopsis"; minLines = 4; gravity = Gravity.TOP }
-                            wrap.addView(title); wrap.addView(synopsis)
-                            android.app.AlertDialog.Builder(this).setTitle("Edit published content").setView(wrap)
-                                .setNegativeButton("Cancel", null).setPositiveButton("Save changes") { _, _ ->
-                                    val update = JSONObject().put("title", title.text.toString().trim()).put("synopsis", synopsis.text.toString().trim()).put("updated_at", java.time.Instant.now().toString())
-                                    thread {
-                                        val changed = request("/rest/v1/movies?id=eq.$id", "PATCH", update)
-                                        runOnUiThread { if (changed.first in 200..299) openTab("Library") else Toast.makeText(this, "Edit failed: " + changed.second.take(160), Toast.LENGTH_LONG).show() }
-                                    }
-                                }.show()
-                        }, true))
+                        tile.addView(button("EDIT PUBLISHED TITLE", { showEditPublishedMovie(row) }, true))
                         tile.addView(button("PERMANENTLY DELETE", {
                             android.app.AlertDialog.Builder(this).setTitle("Delete this title permanently?")
                                 .setMessage("This also removes its child episodes or parts and their stored media files.")
@@ -912,6 +899,136 @@ class MainActivity : Activity() {
                     }
                 }
             } catch (e: Exception) { runOnUiThread { content.removeView(loading); content.addView(text("Published content unavailable: " + (e.message ?: ""), 12f, red)) } }
+        }
+    }
+
+    private fun showEditPublishedMovie(movie: JSONObject) {
+        val movieId = movie.optString("id")
+        thread {
+            try {
+                val (parentCode, parentRaw) = request("/rest/v1/movies?select=id,title,content_type&is_published=eq.true&content_type=in.(movie,series)&order=title.asc&limit=500")
+                if (parentCode !in 200..299) throw Exception(parentRaw.take(180))
+                val parents = JSONArray(parentRaw)
+                runOnUiThread {
+                    val wrap = column().apply { setPadding(dp(8), dp(6), dp(8), dp(6)) }
+                    fun editField(value: String, hintText: String, numeric: Boolean = false, multiline: Boolean = false) =
+                        EditText(this).apply {
+                            setText(value); hint = hintText; setTextColor(white); setHintTextColor(muted)
+                            setPadding(dp(12), dp(10), dp(12), dp(10)); setBackground(surface(panelRaised))
+                            if (numeric) inputType = 2
+                            if (multiline) { minLines = 3; gravity = Gravity.TOP } else setSingleLine(true)
+                        }
+                    val title = editField(movie.optString("title"), "Title")
+                    val synopsis = editField(movie.optString("synopsis"), "Synopsis", multiline = true)
+                    val producer = editField(movie.optString("producer"), "Producer / studio")
+                    val director = editField(movie.optString("director"), "Director")
+                    val rating = editField(movie.optString("content_rating"), "Content rating")
+                    val runtime = editField(if (movie.isNull("runtime_minutes")) "" else movie.optInt("runtime_minutes").toString(), "Runtime in minutes", numeric = true)
+                    val typeValues = listOf("movie", "series", "episode", "documentary", "short_film", "movie_part")
+                    val typeLabels = listOf("Single movie", "Series", "Episode", "Documentary", "Short film", "Movie part")
+                    val typePicker = Spinner(this).apply {
+                        adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, typeLabels)
+                        setSelection(typeValues.indexOf(movie.optString("content_type", "movie")).coerceAtLeast(0))
+                    }
+                    val parentPairs = mutableListOf<Pair<String, String>>()
+                    for (i in 0 until parents.length()) {
+                        val item = parents.getJSONObject(i)
+                        if (item.optString("id") != movieId) parentPairs.add(item.optString("id") to item.optString("title"))
+                    }
+                    val parentPicker = Spinner(this).apply {
+                        adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item,
+                            listOf("No parent title") + parentPairs.map { it.second })
+                    }
+                    val currentParent = movie.optString("parent_content_id", "")
+                    parentPicker.setSelection((parentPairs.indexOfFirst { it.first == currentParent } + 1).coerceAtLeast(0))
+                    val season = editField(if (movie.isNull("season_number")) "" else movie.optInt("season_number").toString(), "Season number", numeric = true)
+                    val episode = editField(if (movie.isNull("episode_number")) "" else movie.optInt("episode_number").toString(), "Episode number", numeric = true)
+                    val part = editField(if (movie.isNull("part_number")) "" else movie.optInt("part_number").toString(), "Part number", numeric = true)
+                    val episodeTitle = editField(movie.optString("episode_title"), "Episode title (optional)")
+                    val parentLabel = text("PARENT SERIES / MOVIE", 9f, redSoft, true)
+                    val seasonLabel = text("SEASON & EPISODE", 9f, redSoft, true)
+                    val partLabel = text("MOVIE PART", 9f, redSoft, true)
+                    fun syncEditorFields() {
+                        val type = typeValues.getOrNull(typePicker.selectedItemPosition) ?: "movie"
+                        val needsParent = type == "episode" || type == "movie_part"
+                        parentLabel.visibility = if (needsParent) View.VISIBLE else View.GONE
+                        parentPicker.visibility = if (needsParent) View.VISIBLE else View.GONE
+                        seasonLabel.visibility = if (type == "episode") View.VISIBLE else View.GONE
+                        season.visibility = if (type == "episode") View.VISIBLE else View.GONE
+                        episode.visibility = if (type == "episode") View.VISIBLE else View.GONE
+                        episodeTitle.visibility = if (type == "episode" || type == "movie_part") View.VISIBLE else View.GONE
+                        partLabel.visibility = if (type == "movie_part") View.VISIBLE else View.GONE
+                        part.visibility = if (type == "movie_part") View.VISIBLE else View.GONE
+                    }
+                    typePicker.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+                        override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
+                        override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) = syncEditorFields()
+                    }
+                    wrap.addView(text("EDIT PUBLISHED CONTENT", 10f, redSoft, true))
+                    wrap.addView(title); wrap.addView(synopsis); wrap.addView(producer); wrap.addView(director)
+                    wrap.addView(runtime); wrap.addView(rating)
+                    wrap.addView(text("CONTENT TYPE", 9f, redSoft, true)); wrap.addView(typePicker)
+                    wrap.addView(parentLabel); wrap.addView(parentPicker)
+                    wrap.addView(seasonLabel); wrap.addView(season); wrap.addView(episode)
+                    wrap.addView(partLabel); wrap.addView(part); wrap.addView(episodeTitle)
+                    syncEditorFields()
+                    val scroll = ScrollView(this).apply { addView(wrap) }
+                    android.app.AlertDialog.Builder(this).setTitle("Edit published title").setView(scroll)
+                        .setNegativeButton("Cancel", null).setPositiveButton("Save changes") { _, _ ->
+                            val newType = typeValues.getOrNull(typePicker.selectedItemPosition) ?: "movie"
+                            val parentId = parentPairs.getOrNull(parentPicker.selectedItemPosition - 1)?.first
+                            val seasonNo = season.text.toString().toIntOrNull()
+                            val episodeNo = episode.text.toString().toIntOrNull()
+                            val partNo = part.text.toString().toIntOrNull()
+                            if (title.text.toString().isBlank()) {
+                                Toast.makeText(this, "A title is required.", Toast.LENGTH_LONG).show(); return@setPositiveButton
+                            }
+                            if (newType == "episode" && (parentId == null || seasonNo == null || seasonNo < 1 || episodeNo == null || episodeNo < 1)) {
+                                Toast.makeText(this, "Choose a parent series and valid season and episode numbers.", Toast.LENGTH_LONG).show(); return@setPositiveButton
+                            }
+                            if (newType == "movie_part" && (parentId == null || partNo == null || partNo < 1)) {
+                                Toast.makeText(this, "Choose a parent movie and a valid part number.", Toast.LENGTH_LONG).show(); return@setPositiveButton
+                            }
+                            val parentType = parentPairs.getOrNull(parentPicker.selectedItemPosition - 1)?.let { pair ->
+                                (0 until parents.length()).map { parents.getJSONObject(it) }.firstOrNull { it.optString("id") == pair.first }?.optString("content_type")
+                            }
+                            if (newType == "episode" && parentType != "series") {
+                                Toast.makeText(this, "Episodes must belong to a published series.", Toast.LENGTH_LONG).show(); return@setPositiveButton
+                            }
+                            if (newType == "movie_part" && parentType != "movie") {
+                                Toast.makeText(this, "Movie parts must belong to a published movie.", Toast.LENGTH_LONG).show(); return@setPositiveButton
+                            }
+                            val update = JSONObject()
+                                .put("title", title.text.toString().trim())
+                                .put("synopsis", synopsis.text.toString().trim())
+                                .put("producer", producer.text.toString().trim())
+                                .put("director", director.text.toString().trim().ifBlank { JSONObject.NULL })
+                                .put("runtime_minutes", runtime.text.toString().toIntOrNull() ?: JSONObject.NULL)
+                                .put("content_rating", rating.text.toString().trim().ifBlank { JSONObject.NULL })
+                                .put("content_type", newType)
+                                .put("parent_content_id", if (newType == "episode" || newType == "movie_part") parentId else JSONObject.NULL)
+                                .put("season_number", if (newType == "episode") seasonNo else JSONObject.NULL)
+                                .put("episode_number", if (newType == "episode") episodeNo else JSONObject.NULL)
+                                .put("part_number", if (newType == "movie_part") partNo else JSONObject.NULL)
+                                .put("episode_title", if (newType == "episode" || newType == "movie_part") episodeTitle.text.toString().trim().ifBlank { JSONObject.NULL } else JSONObject.NULL)
+                                .put("updated_at", java.time.Instant.now().toString())
+                            if (newType == "series") {
+                                update.put("video_path", JSONObject.NULL).put("playback_sources", JSONArray())
+                            }
+                            thread {
+                                val changed = request("/rest/v1/movies?id=eq.$movieId", "PATCH", update)
+                                runOnUiThread {
+                                    if (changed.first in 200..299) {
+                                        Toast.makeText(this, "Published content updated.", Toast.LENGTH_SHORT).show()
+                                        openTab("Library")
+                                    } else Toast.makeText(this, "Edit failed: " + changed.second.take(200), Toast.LENGTH_LONG).show()
+                                }
+                            }
+                        }.show()
+                }
+            } catch (e: Exception) {
+                runOnUiThread { Toast.makeText(this, "Could not open editor: " + (e.message ?: ""), Toast.LENGTH_LONG).show() }
+            }
         }
     }
 
