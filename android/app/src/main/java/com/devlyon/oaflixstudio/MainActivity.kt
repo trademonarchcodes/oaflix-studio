@@ -363,10 +363,11 @@ class MainActivity : Activity() {
             "Library" -> {
                 heading(if (isAdmin) "The catalogue" else "My films", if (isAdmin) "The complete OAFLIX content library" else "Your creator content workspace")
                 if (isAdmin) {
-                    loadList("/rest/v1/movies?select=*&order=created_at.desc&limit=30", "The catalogue is waiting for its next title.")
+                    loadPublishedMovies()
                     content.addView(button("＋  CREATE A SUBMISSION", { openTab("Submit") }, true))
                 } else {
                     loadCreatorSubmissions()
+                    loadPublishedMovies()
                 }
             }
             "Reviews" -> {
@@ -786,6 +787,67 @@ class MainActivity : Activity() {
             } catch (e: Exception) {
                 runOnUiThread { status.setTextColor(red); status.text = e.message ?: "Submission failed." }
             }
+        }
+    }
+
+    private fun loadPublishedMovies() {
+        val loading = text("Loading published content…", 12f, muted); content.addView(loading)
+        thread {
+            try {
+                val path = if (isAdmin)
+                    "/rest/v1/movies?select=id,title,synopsis,content_type,producer,submission_id,release_date&is_published=eq.true&order=created_at.desc&limit=100"
+                else
+                    "/rest/v1/movies?select=id,title,synopsis,content_type,producer,submission_id,release_date,movie_submissions!inner(publisher_id)&movie_submissions.publisher_id=eq.$userId&is_published=eq.true&order=created_at.desc&limit=100"
+                val result = request(path)
+                if (result.first !in 200..299) throw Exception(result.second)
+                val rows = JSONArray(result.second)
+                runOnUiThread {
+                    content.removeView(loading)
+                    if (rows.length() == 0) content.addView(text("No published titles are available to manage yet.", 12f, muted))
+                    for (i in 0 until rows.length()) {
+                        val row = rows.getJSONObject(i); val id = row.optString("id")
+                        val tile = column().apply { setPadding(dp(14), dp(12), dp(14), dp(12)); background = surface(panel) }
+                        tile.addView(text(row.optString("title", "Untitled"), 15f, white, true))
+                        tile.addView(text(row.optString("content_type", "movie").replace('_',' ').uppercase() + "  •  " + row.optString("producer"), 10f, muted))
+                        tile.addView(button("EDIT PUBLISHED TITLE", {
+                            val wrap = column()
+                            val title = EditText(this).apply { setText(row.optString("title")); setTextColor(white); hint = "Title" }
+                            val synopsis = EditText(this).apply { setText(row.optString("synopsis")); setTextColor(white); hint = "Synopsis"; minLines = 4; gravity = Gravity.TOP }
+                            wrap.addView(title); wrap.addView(synopsis)
+                            android.app.AlertDialog.Builder(this).setTitle("Edit published content").setView(wrap)
+                                .setNegativeButton("Cancel", null).setPositiveButton("Save changes") { _, _ ->
+                                    val update = JSONObject().put("title", title.text.toString().trim()).put("synopsis", synopsis.text.toString().trim()).put("updated_at", java.time.Instant.now().toString())
+                                    thread {
+                                        val changed = request("/rest/v1/movies?id=eq.$id", "PATCH", update)
+                                        runOnUiThread { if (changed.first in 200..299) openTab("Library") else Toast.makeText(this, "Edit failed: " + changed.second.take(160), Toast.LENGTH_LONG).show() }
+                                    }
+                                }.show()
+                        }, true))
+                        tile.addView(button("PERMANENTLY DELETE", {
+                            android.app.AlertDialog.Builder(this).setTitle("Delete this title permanently?")
+                                .setMessage("This also removes its child episodes or parts and their stored media files.")
+                                .setNegativeButton("Cancel", null).setPositiveButton("Delete permanently") { _, _ ->
+                                    thread {
+                                        try {
+                                            val deleted = request("/rest/v1/rpc/studio_delete_movie_content", "POST", JSONObject().put("p_movie_id", id))
+                                            if (deleted.first !in 200..299) throw Exception(deleted.second)
+                                            val paths = JSONArray(deleted.second)
+                                            for (p in 0 until paths.length()) {
+                                                val objectPath = paths.optString(p)
+                                                val encoded = objectPath.split("/").joinToString("/") { java.net.URLEncoder.encode(it, "UTF-8").replace("+", "%20") }
+                                                val conn = (URL("$base/storage/v1/object/oaflix-media/$encoded").openConnection() as HttpURLConnection)
+                                                conn.requestMethod = "DELETE"; conn.setRequestProperty("apikey", key); conn.setRequestProperty("Authorization", "Bearer $token")
+                                                runCatching { conn.responseCode }; conn.disconnect()
+                                            }
+                                            runOnUiThread { Toast.makeText(this, "Content permanently deleted.", Toast.LENGTH_SHORT).show(); openTab("Library") }
+                                        } catch (e: Exception) { runOnUiThread { Toast.makeText(this, "Delete failed: " + (e.message ?: ""), Toast.LENGTH_LONG).show() } }
+                                    }
+                                }.show()
+                        }))
+                        content.addView(tile, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(9) })
+                    }
+                }
+            } catch (e: Exception) { runOnUiThread { content.removeView(loading); content.addView(text("Published content unavailable: " + (e.message ?: ""), 12f, red)) } }
         }
     }
 
