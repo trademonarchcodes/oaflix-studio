@@ -56,13 +56,14 @@ class MainActivity : Activity() {
     private var userId = ""
     private var userEmail = ""
     private var role = ""
-    private lateinit var root: LinearLayout
+    private lateinit var root: android.widget.FrameLayout
     private lateinit var content: LinearLayout
     private lateinit var nav: LinearLayout
     private var currentTab = "Overview"
     private var isWideLayout = false
     private val useSidebar: Boolean get() = isWideLayout || isSuperAdmin || isModerator
     private var sidebarExpanded = true
+    private var drawerScrim: View? = null
     private val metricValueViews = mutableMapOf<String, TextView>()
     private var selectedPosterUri: Uri? = null
     private var studioDownloadManager: DownloadManager? = null
@@ -154,10 +155,12 @@ class MainActivity : Activity() {
             setOnClickListener { action() }
         }
     private fun shell() {
-        root = column().apply {
-            background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                intArrayOf(Color.rgb(8, 9, 12), Color.rgb(15, 16, 21), Color.rgb(9, 10, 13)))
+        root = android.widget.FrameLayout(this).apply {
+            setBackgroundColor(bg)
         }
+        val shellBackground = GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                intArrayOf(Color.rgb(8, 9, 12), Color.rgb(15, 16, 21), Color.rgb(9, 10, 13)))
+        root.background = shellBackground
         setContentView(root)
     }
     private fun showIntro() {
@@ -317,7 +320,7 @@ class MainActivity : Activity() {
     private fun showDashboard() {
         shell()
         isWideLayout = resources.configuration.screenWidthDp >= 600
-        root.orientation = if (useSidebar) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+        
         val workspace = column().apply { setBackgroundColor(bg) }
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -329,6 +332,17 @@ class MainActivity : Activity() {
         val brand = column()
         brand.addView(text("OAFLIX", 21f, white, true).apply { letterSpacing = .08f })
         brand.addView(text(when { isSuperAdmin -> "STUDIO  /  ADMIN COMMAND"; isModerator -> "STUDIO  /  REVIEW DESK"; else -> "STUDIO  /  CREATOR WORKSPACE" }, 9f, redSoft, true).apply { letterSpacing = .12f })
+        if (useSidebar) {
+            val menu = TextView(this).apply {
+                text = "☰"; textSize = 27f; gravity = Gravity.CENTER
+                setTextColor(white); typeface = Typeface.create("sans-serif-black", Typeface.BOLD)
+                contentDescription = "Open navigation menu"
+                setPadding(dp(10), dp(4), dp(14), dp(4))
+                isClickable = true; isFocusable = true
+                setOnClickListener { toggleAdminDrawer(true) }
+            }
+            header.addView(menu, LinearLayout.LayoutParams(dp(52), dp(48)))
+        }
         header.addView(brand, LinearLayout.LayoutParams(0, -2, 1f))
         val rolePill = TextView(this).apply {
             text = "●  " + role.replace('_',' ').uppercase()
@@ -355,18 +369,32 @@ class MainActivity : Activity() {
             setPadding(dp(if (useSidebar) 8 else 10), dp(if (useSidebar) 14 else 7), dp(if (useSidebar) 8 else 10), dp(if (useSidebar) 14 else 7))
             elevation = dp(18).toFloat()
         }
+        root.addView(workspace, android.widget.FrameLayout.LayoutParams(-1, -1))
         if (useSidebar) {
-            sidebarExpanded = isWideLayout
-            root.addView(nav, LinearLayout.LayoutParams(if (sidebarExpanded) dp(232) else dp(76), -1))
-            root.addView(workspace, LinearLayout.LayoutParams(0, -1, 1f))
+            sidebarExpanded = true
+            nav.visibility = View.GONE
+            val scrim = View(this).apply {
+                setBackgroundColor(0x99000000.toInt())
+                visibility = View.GONE
+                isClickable = true
+                setOnClickListener { toggleAdminDrawer(false) }
+            }
+            root.addView(scrim, android.widget.FrameLayout.LayoutParams(-1, -1))
+            drawerScrim = scrim
+            root.addView(nav, android.widget.FrameLayout.LayoutParams(dp(292), -1, Gravity.START or Gravity.TOP))
+            nav.elevation = dp(28).toFloat()
         } else {
             workspace.addView(nav, LinearLayout.LayoutParams(-1, dp(76)))
-            root.addView(workspace, LinearLayout.LayoutParams(-1, -1))
         }
         currentTab = "Overview"
         renderTab(currentTab)
         buildNav()
         loadOverview()
+    }
+
+    private fun toggleAdminDrawer(show: Boolean) {
+        nav.visibility = if (show) View.VISIBLE else View.GONE
+        drawerScrim?.visibility = if (show) View.VISIBLE else View.GONE
     }
 
     private fun buildNav() {
@@ -380,16 +408,11 @@ class MainActivity : Activity() {
             } else brand.addView(text("O", 21f, redSoft, true), LinearLayout.LayoutParams(-1, dp(42)))
             top.addView(brand, LinearLayout.LayoutParams(0, -2, 1f))
             val toggle = TextView(this).apply {
-                text = if (sidebarExpanded) "❮" else "❯"
-                textSize = 19f; gravity = Gravity.CENTER; setTextColor(white)
+                text = "✕"; textSize = 21f; gravity = Gravity.CENTER; setTextColor(white)
                 typeface = Typeface.create("sans-serif-black", Typeface.BOLD)
                 background = GradientDrawable().apply { cornerRadius = dp(11).toFloat(); setColor(Color.rgb(48, 49, 56)); setStroke(dp(1), Color.rgb(83, 84, 94)) }
-                isClickable = true; isFocusable = true; contentDescription = if (sidebarExpanded) "Collapse sidebar" else "Expand sidebar"
-                setOnClickListener {
-                    sidebarExpanded = !sidebarExpanded
-                    (nav.layoutParams as? LinearLayout.LayoutParams)?.let { lp -> lp.width = dp(if (sidebarExpanded) 232 else 76); nav.layoutParams = lp }
-                    buildNav()
-                }
+                isClickable = true; isFocusable = true; contentDescription = "Close navigation menu"
+                setOnClickListener { toggleAdminDrawer(false) }
             }
             top.addView(toggle, LinearLayout.LayoutParams(dp(40), dp(40)))
             nav.addView(top, LinearLayout.LayoutParams(-1, -2))
