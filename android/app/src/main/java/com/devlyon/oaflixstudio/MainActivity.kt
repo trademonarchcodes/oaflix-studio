@@ -455,6 +455,7 @@ class MainActivity : Activity() {
                 Triple("Home", "🏠", "Overview"),
                 Triple("Library", "🎬", "Library"),
                 Triple("Reviews", "✔", "Reviews"),
+                Triple("Approved", "✓", "Approved"),
                 Triple("Creators", "👥", "Creators"),
                 Triple("Analytics", "📊", "Analytics"),
                 Triple("Genres", "🏷", "Genres"),
@@ -616,6 +617,10 @@ class MainActivity : Activity() {
             "Reviews" -> {
                 heading("Review queue", "Creator submissions awaiting moderation")
                 loadReviewQueue()
+            }
+            "Approved" -> {
+                heading("Approved titles", "Submissions that have passed review and are approved for the OAFLIX catalogue.")
+                loadApprovedQueue()
             }
             "Creators" -> {
                 heading("Creator community", "Membership, roles and access controls")
@@ -1784,6 +1789,56 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun refreshNotificationBell() {
+        thread {
+            try {
+                val result = request("/rest/v1/studio_notifications?select=id&user_id=eq.$userId&read_at=is.null&limit=100")
+                if (result.first !in 200..299) return@thread
+                val count = JSONArray(result.second).length()
+                runOnUiThread {
+                    unreadNotificationCount = count
+                    notificationBellBadge?.apply {
+                        text = if (count > 9) "9+" else count.toString()
+                        visibility = if (count > 0) View.VISIBLE else View.GONE
+                        contentDescription = "$count unread notifications"
+                    }
+                }
+            } catch (_: Exception) { }
+        }
+    }
+
+    private fun loadApprovedQueue() {
+        val loading = text("Loading approved submissions…", 13f, muted)
+        content.addView(loading)
+        thread {
+            try {
+                val result = request("/rest/v1/movie_submissions?select=id,title,producer,status,content_type,created_at,requested_release_at&status=in.(approved,published)&order=created_at.desc&limit=100")
+                val rows = JSONArray(result.second)
+                runOnUiThread {
+                    content.removeView(loading)
+                    if (result.first !in 200..299) { content.addView(text("Unable to load approved titles. " + result.second.take(160), 13f, red)); return@runOnUiThread }
+                    if (rows.length() == 0) {
+                        val empty = column().apply { gravity = Gravity.CENTER; setPadding(dp(22), dp(30), dp(22), dp(30)); background = surface(panel, Color.rgb(61,43,47)) }
+                        empty.addView(text("✓", 30f, redSoft, true))
+                        empty.addView(text("NO APPROVED SUBMISSIONS YET", 11f, white, true))
+                        empty.addView(text("Once a submission is approved, it will appear here.", 12f, muted))
+                        content.addView(empty)
+                    }
+                    for (i in 0 until rows.length()) {
+                        val row = rows.getJSONObject(i)
+                        val tile = column().apply { setPadding(dp(16), dp(15), dp(16), dp(15)); background = surface(panel, Color.rgb(65,42,46)) }
+                        tile.addView(text(row.optString("title", "Untitled"), 16f, white, true))
+                        tile.addView(text("BY  " + row.optString("producer", "Unknown creator"), 10f, muted))
+                        tile.addView(text("✓  " + row.optString("status", "approved").uppercase(), 10f, Color.rgb(111,220,166), true).apply { setPadding(0, dp(8), 0, dp(4)) })
+                        val date = row.optString("requested_release_at", "")
+                        if (date.isNotBlank() && date != "null") tile.addView(text("Release: " + date.replace("T"," ").take(16), 10f, muted))
+                        content.addView(tile, LinearLayout.LayoutParams(-1,-2).apply { bottomMargin = dp(9) })
+                    }
+                }
+            } catch (e: Exception) { runOnUiThread { content.removeView(loading); content.addView(text(e.message ?: "Approved titles unavailable.", 13f, red)) } }
+        }
+    }
+
     private fun loadReviewQueue() {
         val loading = text("Loading secure review queue…", 13f, muted)
         content.addView(loading)
@@ -2478,7 +2533,7 @@ class MainActivity : Activity() {
     }
     private fun openTab(tab: String) {
         val allowed = when {
-            isSuperAdmin -> setOf("Overview", "Library", "Reviews", "Creators", "Analytics", "Applications", "Feedback", "Genres", "Submit", "Learn", "More")
+            isSuperAdmin -> setOf("Overview", "Library", "Reviews", "Approved", "Creators", "Analytics", "Applications", "Feedback", "Genres", "Submit", "Learn", "More")
             isModerator -> setOf("Overview", "Reviews", "More")
             else -> setOf("Overview", "Library", "Submit", "Learn", "More")
         }
