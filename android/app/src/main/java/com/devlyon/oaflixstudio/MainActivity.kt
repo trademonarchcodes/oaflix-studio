@@ -1371,8 +1371,16 @@ class MainActivity : Activity() {
                     }
                     val parentPicker = Spinner(this).apply {
                         adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item,
-                            listOf("No parent title") + parentPairs.map { it.second })
+                            listOf("Choose an existing series") + parentPairs.map { it.second })
                     }
+                    val chooseSeriesArt = button("CHOOSE COVER ART FOR NEW SERIES", {
+                        chooseSubmissionFile(posterPickerCode, "image/*")
+                    })
+                    val createSeries = button("＋  CREATE A NEW SERIES TITLE", {
+                        createSeriesDraft { _, seriesName ->
+                            Toast.makeText(this, "$seriesName submitted for review. Once approved, reopen this editor to attach the episode.", Toast.LENGTH_LONG).show()
+                        }
+                    }, true)
                     val currentParent = movie.optString("parent_content_id", "")
                     parentPicker.setSelection((parentPairs.indexOfFirst { it.first == currentParent } + 1).coerceAtLeast(0))
                     val season = editField(if (movie.isNull("season_number")) "" else movie.optInt("season_number").toString(), "Season number", numeric = true)
@@ -1387,6 +1395,8 @@ class MainActivity : Activity() {
                         val needsParent = type == "episode" || type == "movie_part"
                         parentLabel.visibility = if (needsParent) View.VISIBLE else View.GONE
                         parentPicker.visibility = if (needsParent) View.VISIBLE else View.GONE
+                        chooseSeriesArt.visibility = if (type == "episode") View.VISIBLE else View.GONE
+                        createSeries.visibility = if (type == "episode") View.VISIBLE else View.GONE
                         seasonLabel.visibility = if (type == "episode") View.VISIBLE else View.GONE
                         season.visibility = if (type == "episode") View.VISIBLE else View.GONE
                         episode.visibility = if (type == "episode") View.VISIBLE else View.GONE
@@ -1403,6 +1413,7 @@ class MainActivity : Activity() {
                     wrap.addView(runtime); wrap.addView(rating)
                     wrap.addView(text("CONTENT TYPE", 9f, redSoft, true)); wrap.addView(typePicker)
                     wrap.addView(parentLabel); wrap.addView(parentPicker)
+                    wrap.addView(chooseSeriesArt); wrap.addView(createSeries)
                     wrap.addView(seasonLabel); wrap.addView(season); wrap.addView(episode)
                     wrap.addView(partLabel); wrap.addView(part); wrap.addView(episodeTitle)
                     syncEditorFields()
