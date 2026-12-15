@@ -65,6 +65,11 @@ insert into public.content_genres(name,sort_order)
 select distinct trim(g),row_number() over(order by trim(g))::integer
 from public.movies m cross join lateral unnest(m.genres) g
 where trim(g)<>'' on conflict(name) do nothing;
+insert into public.content_genres(name,sort_order) values
+('Action',10),('Adventure',20),('Animation',30),('Comedy',40),('Crime',50),
+('Documentary',60),('Drama',70),('Family',80),('Fantasy',90),('Horror',100),
+('Mystery',110),('Romance',120),('Thriller',130),('Nollywood',140)
+on conflict(name) do nothing;
 
 drop policy if exists "Publishers can read own approved movies" on public.movies;
 create policy "Publishers can read own approved movies" on public.movies for select to authenticated
