@@ -913,7 +913,7 @@ class MainActivity : Activity() {
                             .put("cast_names", JSONArray())
                             .put("content_warnings", JSONArray())
                             .put("content_type", "series")
-                            .put("status", "pending")
+                            .put("status", "draft")
                             .put("playback_sources", JSONArray())
                             .put("subtitle_tracks", JSONArray())
                             .put("audio_tracks", JSONArray())
@@ -925,7 +925,7 @@ class MainActivity : Activity() {
                         val (uploadCode, uploadRaw) = uploadStudioObject(poster, "$basePath/poster.$extension", posterMime)
                         if (uploadCode !in 200..299) throw Exception("Series artwork upload failed: " + uploadRaw.take(160))
                         val (savedCode, savedRaw) = request("/rest/v1/movie_submissions?id=eq.$id", "PATCH",
-                            JSONObject().put("poster_path", "$basePath/poster.$extension"))
+                            JSONObject().put("poster_path", "$basePath/poster.$extension").put("status", "pending"))
                         if (savedCode !in 200..299) throw Exception("Series was created but its artwork could not be saved: " + savedRaw.take(160))
                         runOnUiThread {
                             Toast.makeText(this, "Series title submitted for review. It is ready to attach to this episode.", Toast.LENGTH_LONG).show()
