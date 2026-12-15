@@ -6,6 +6,7 @@ android {
     namespace = "com.devlyon.oaflixstudio"
     compileSdk = 35
     defaultConfig {
+        buildConfigField("String", "UPDATE_MANIFEST_URL", "\"https://raw.githubusercontent.com/trademonarchcodes/oaflix-studio/main/update.json\"")
         applicationId = "com.devlyon.oaflixstudio"
         minSdk = 23
         targetSdk = 35
