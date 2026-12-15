@@ -571,7 +571,7 @@ class MainActivity : Activity() {
         form.addView(contentType, LinearLayout.LayoutParams(-1, dp(52)))
         form.addView(parentTitle, LinearLayout.LayoutParams(-1, dp(52)))
         form.addView(parentLoadStatus)
-        form.addView(text("OPTIONAL PRE-ROLL INTRO / RECAP", 9f, redSoft, true).apply { setPadding(0, dp(10), 0, dp(4)) })
+        form.addView(text("OPTIONAL PUBLISHER INTRO / RECAP · SKIPPABLE", 9f, redSoft, true).apply { setPadding(0, dp(10), 0, dp(4)) })
         form.addView(introAsset, LinearLayout.LayoutParams(-1, dp(52)))
         form.addView(introAssetStatus)
         listOf(seasonInput, episodeInput, partInput, episodeTitleInput).forEach { form.addView(it, LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(7) }) }
@@ -619,7 +619,7 @@ class MainActivity : Activity() {
                         val id = row.optString("id")
                         if (id.isNotBlank()) found["movie:" + id] = row.optString("title", "Untitled movie")
                     }
-                    val (introCode, introRaw) = request("/rest/v1/video_intros?select=id,title,intro_kind&is_active=eq.true&order=title.asc&limit=200")
+                    val (introCode, introRaw) = request("/rest/v1/video_intros?select=id,title,intro_kind&is_active=eq.true&intro_kind=neq.brand&order=title.asc&limit=200")
                     if (introCode !in 200..299) throw Exception("Intro library lookup failed ($introCode): " + introRaw.take(140))
                     val introRows = JSONArray(introRaw)
                     val introFound = mutableListOf<Pair<String,String>>()
@@ -640,7 +640,7 @@ class MainActivity : Activity() {
                         introAssets.addAll(introFound)
                         introAsset.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item,
                             listOf("Use platform default / no custom intro") + introAssets.map { it.second })
-                        introAssetStatus.text = if (introAssets.isEmpty()) "No custom intros uploaded yet. Admin can add them in the Intro Library." else "${introAssets.size} intro asset(s) available."
+                        introAssetStatus.text = if (introAssets.isEmpty()) "No publisher intros uploaded yet. The official OAFLIX opening plays automatically and cannot be replaced here." else "${introAssets.size} skippable publisher intro(s) available. The OAFLIX opening always plays first."
                     }
                 } catch (e: Exception) {
                     runOnUiThread { parentLoadStatus.text = "Could not load parent titles: " + (e.message ?: "Please refresh and try again.") }
