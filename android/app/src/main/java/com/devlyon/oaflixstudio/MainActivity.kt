@@ -60,6 +60,7 @@ class MainActivity : Activity() {
     private lateinit var content: LinearLayout
     private lateinit var nav: LinearLayout
     private var currentTab = "Overview"
+    private var isWideLayout = false
     private val metricValueViews = mutableMapOf<String, TextView>()
     private var selectedPosterUri: Uri? = null
     private var studioDownloadManager: DownloadManager? = null
@@ -95,17 +96,20 @@ class MainActivity : Activity() {
     private val renditionPickerCodes = mapOf("1080p" to 4103, "720p" to 4104, "480p" to 4105, "360p" to 4106)
     private val subtitlePickerCodes = mapOf("English" to 4110, "French" to 4111, "Yoruba" to 4112, "Spanish" to 4113)
     private val audioPickerCodes = mapOf("English" to 4120, "French" to 4121, "Yoruba" to 4122)
-    // OAFLIX Viewer visual language: cinematic black, oxblood surfaces and signal red.
-    private val bg = Color.rgb(16, 8, 8)
-    private val panel = Color.rgb(29, 17, 17)
-    private val panelRaised = Color.rgb(39, 20, 22)
+    // OAFLIX Studio design tokens: charcoal foundations, signal red and cool neutral typography.
+    private val bg = Color.rgb(9, 10, 13)
+    private val panel = Color.rgb(20, 22, 27)
+    private val panelRaised = Color.rgb(29, 32, 39)
     private val red = Color.rgb(229, 9, 20)
-    private val redSoft = Color.rgb(255, 104, 112)
-    private val muted = Color.rgb(184, 166, 166)
-    private val white = Color.rgb(255, 245, 245)
+    private val redSoft = Color.rgb(255, 112, 122)
+    private val muted = Color.rgb(161, 168, 180)
+    private val white = Color.rgb(248, 249, 252)
     private val displayFace = Typeface.create("sans-serif-black", Typeface.NORMAL)
     private val bodyFace = Typeface.create("sans-serif", Typeface.NORMAL)
-    private val isAdmin: Boolean get() = role == "super_admin" || role == "moderator"
+    private val isSuperAdmin: Boolean get() = role == "super_admin"
+    private val isModerator: Boolean get() = role == "moderator"
+    private val isCreator: Boolean get() = role == "creator"
+    // Kept for legacy data-loading paths; role-specific screens use explicit checks.
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -150,7 +154,7 @@ class MainActivity : Activity() {
     private fun shell() {
         root = column().apply {
             background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                intArrayOf(Color.rgb(9, 8, 10), Color.rgb(19, 10, 12), Color.rgb(11, 9, 12)))
+                intArrayOf(Color.rgb(8, 9, 12), Color.rgb(15, 16, 21), Color.rgb(9, 10, 13)))
         }
         setContentView(root)
     }
@@ -263,48 +267,55 @@ class MainActivity : Activity() {
     private fun surface(color: Int = panel, stroke: Int = Color.rgb(75, 37, 40)): GradientDrawable =
         GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
-            cornerRadius = dp(20).toFloat()
+            cornerRadius = dp(17).toFloat()
             setColor(color)
             setStroke(dp(1), stroke)
         }
 
     private fun showDashboard() {
         shell()
+        isWideLayout = resources.configuration.screenWidthDp >= 600
+        root.orientation = if (isWideLayout) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+        val workspace = column().apply { background = bg }
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(22), dp(16), dp(22), dp(13))
-            setBackgroundColor(bg)
+            background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(Color.rgb(25, 13, 17), Color.rgb(12, 10, 12)))
         }
         val brand = column()
         brand.addView(text("OAFLIX", 21f, white, true).apply { letterSpacing = .08f })
-        brand.addView(text(if (isAdmin) "STUDIO  /  COMMAND" else "STUDIO  /  CREATOR", 9f, redSoft, true).apply { letterSpacing = .14f })
+        brand.addView(text(when { isSuperAdmin -> "STUDIO  /  ADMIN COMMAND"; isModerator -> "STUDIO  /  REVIEW DESK"; else -> "STUDIO  /  CREATOR WORKSPACE" }, 9f, redSoft, true).apply { letterSpacing = .12f })
         header.addView(brand, LinearLayout.LayoutParams(0, -2, 1f))
         val rolePill = TextView(this).apply {
-            text = if (isAdmin) "●  " + role.replace('_',' ').uppercase() else "●  CREATOR"
+            text = "●  " + role.replace('_',' ').uppercase()
             textSize = 9f; setTextColor(redSoft); gravity = Gravity.CENTER
             setPadding(dp(12), dp(8), dp(12), dp(8)); background = surface(panelRaised, Color.rgb(93, 38, 43))
             typeface = bodyFace
         }
         header.addView(rolePill)
-        header.background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-            intArrayOf(Color.rgb(21, 12, 15), Color.rgb(12, 10, 12)))
-        root.addView(header)
-        root.addView(View(this).apply { setBackgroundColor(Color.rgb(115, 31, 43)) }, LinearLayout.LayoutParams(-1, dp(1)))
-        val scroller = ScrollView(this).apply { clipToPadding = false }
-        content = column().apply { setPadding(dp(20), dp(22), dp(20), dp(30)) }
+        workspace.addView(header)
+        workspace.addView(View(this).apply { setBackgroundColor(Color.rgb(115, 31, 43)) }, LinearLayout.LayoutParams(-1, dp(1)))
+        val scroller = ScrollView(this).apply { clipToPadding = false; fillViewport = true }
+        content = column().apply { setPadding(if (isWideLayout) dp(30) else dp(20), dp(24), if (isWideLayout) dp(30) else dp(20), dp(34)) }
         scroller.addView(content)
-        root.addView(scroller, LinearLayout.LayoutParams(-1, 0, 1f))
+        workspace.addView(scroller, LinearLayout.LayoutParams(-1, 0, 1f))
         nav = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                intArrayOf(Color.rgb(22, 12, 15), Color.rgb(10, 9, 11)))
-            setPadding(dp(8), dp(8), dp(8), dp(8))
-            setPadding(dp(8), dp(8), dp(8), dp(8))
+            orientation = if (isWideLayout) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+            gravity = if (isWideLayout) Gravity.TOP else Gravity.CENTER
+            background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                intArrayOf(Color.rgb(23, 13, 16), Color.rgb(10, 9, 11)))
+            setPadding(dp(10), dp(12), dp(10), dp(12))
             elevation = dp(18).toFloat()
         }
-        root.addView(nav, LinearLayout.LayoutParams(-1, dp(78)))
+        if (isWideLayout) {
+            root.addView(nav, LinearLayout.LayoutParams(dp(224), -1))
+            root.addView(workspace, LinearLayout.LayoutParams(0, -1, 1f))
+        } else {
+            workspace.addView(nav, LinearLayout.LayoutParams(-1, dp(76)))
+            root.addView(workspace, LinearLayout.LayoutParams(-1, -1))
+        }
         currentTab = "Overview"
         renderTab(currentTab)
         buildNav()
@@ -313,46 +324,68 @@ class MainActivity : Activity() {
 
     private fun buildNav() {
         nav.removeAllViews()
-        val items = if (isAdmin) listOfNotNull(
-            Triple("Home", "⌂", "Overview"),
-            Triple("Library", "▣", "Library"),
-            Triple("Reviews", "✓", "Reviews"),
-            Triple("Creators", "♙", "Creators"),
-            if (role == "super_admin") Triple("Genres", "≡", "Genres") else null,
-            Triple("More", "•••", "More")
-        ) else listOf(
-            Triple("Home", "⌂", "Overview"),
-            Triple("My Films", "▣", "Library"),
-            Triple("Submit", "＋", "Submit"),
-            Triple("Learn", "✦", "Learn"),
-            Triple("More", "•••", "More")
-        )
+        if (isWideLayout) {
+            val brand = column().apply { setPadding(dp(12), dp(8), dp(8), dp(24)) }
+            brand.addView(text("OAFLIX", 22f, white, true).apply { letterSpacing = .1f })
+            brand.addView(text("STUDIO", 9f, redSoft, true).apply { letterSpacing = .28f })
+            nav.addView(brand, LinearLayout.LayoutParams(-1, -2))
+            nav.addView(View(this).apply { setBackgroundColor(Color.rgb(86, 34, 41)) },
+                LinearLayout.LayoutParams(-1, dp(1)).apply { bottomMargin = dp(14) })
+        }
+        val items = when {
+            isSuperAdmin -> listOf(
+                Triple("Home", "⌂", "Overview"),
+                Triple("Library", "▣", "Library"),
+                Triple("Reviews", "✓", "Reviews"),
+                Triple("Creators", "♙", "Creators"),
+                Triple("Genres", "≡", "Genres"),
+                Triple("More", "•••", "More")
+            )
+            isModerator -> listOf(
+                Triple("Home", "⌂", "Overview"),
+                Triple("Assigned reviews", "✓", "Reviews"),
+                Triple("More", "•••", "More")
+            )
+            else -> listOf(
+                Triple("Home", "⌂", "Overview"),
+                Triple("My Films", "▣", "Library"),
+                Triple("Submit", "＋", "Submit"),
+                Triple("Learn", "✦", "Learn"),
+                Triple("More", "•••", "More")
+            )
+        }
         items.forEach { (item, symbol, destination) ->
             val selected = currentTab == destination
             val tile = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                gravity = Gravity.CENTER
-                setPadding(dp(2), dp(5), dp(2), dp(5))
+                orientation = if (isWideLayout) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+                gravity = if (isWideLayout) Gravity.CENTER_VERTICAL else Gravity.CENTER
+                setPadding(if (isWideLayout) dp(13) else dp(2), dp(10), dp(10), dp(10))
                 background = if (selected) surface(Color.rgb(55, 20, 25), Color.rgb(117, 37, 47))
-                    else GradientDrawable().apply { setColor(Color.TRANSPARENT); cornerRadius = dp(15).toFloat() }
+                    else GradientDrawable().apply { setColor(Color.TRANSPARENT); cornerRadius = dp(14).toFloat() }
                 isClickable = true; isFocusable = true
                 setOnClickListener { openTab(destination) }
             }
             val icon = TextView(this).apply {
-                text = symbol; textSize = 22f; gravity = Gravity.CENTER
+                text = symbol; textSize = if (isWideLayout) 20f else 22f; gravity = Gravity.CENTER
                 setTextColor(if (selected) redSoft else Color.rgb(185, 163, 163))
                 typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
                 includeFontPadding = false
             }
             val label = TextView(this).apply {
-                text = item; textSize = 9.5f; gravity = Gravity.CENTER
+                text = item; textSize = if (isWideLayout) 12f else 9.5f
+                gravity = if (isWideLayout) Gravity.CENTER_VERTICAL or Gravity.START else Gravity.CENTER
                 setTextColor(if (selected) white else muted)
                 typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
                 includeFontPadding = false
-                setPadding(0, dp(4), 0, 0)
+                setPadding(if (isWideLayout) dp(13) else 0, if (isWideLayout) 0 else dp(4), 0, 0)
             }
-            tile.addView(icon); tile.addView(label)
-            nav.addView(tile, LinearLayout.LayoutParams(0, -1, 1f).apply { setMargins(dp(3), 0, dp(3), 0) })
+            tile.addView(icon)
+            tile.addView(label, if (isWideLayout) LinearLayout.LayoutParams(0, -2, 1f) else LinearLayout.LayoutParams(-2, -2))
+            nav.addView(tile, if (isWideLayout) {
+                LinearLayout.LayoutParams(-1, dp(48)).apply { bottomMargin = dp(5) }
+            } else {
+                LinearLayout.LayoutParams(0, -1, 1f).apply { setMargins(dp(3), 0, dp(3), 0) }
+            })
         }
     }
 
@@ -366,9 +399,9 @@ class MainActivity : Activity() {
         val box = column().apply {
             setPadding(dp(20), dp(20), dp(20), dp(20))
             background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                intArrayOf(Color.rgb(76, 20, 28), Color.rgb(37, 15, 18), Color.rgb(27, 15, 16))).apply {
+                intArrayOf(Color.rgb(64, 13, 22), Color.rgb(35, 18, 24), Color.rgb(23, 23, 30))).apply {
                 cornerRadius = dp(22).toFloat()
-                setStroke(dp(1), Color.rgb(112, 43, 49))
+                setStroke(dp(1), Color.rgb(111, 43, 53))
             }
         }
         box.addView(text(kicker.uppercase(), 9f, Color.rgb(255, 164, 164), true).apply { letterSpacing = .18f })
@@ -383,8 +416,9 @@ class MainActivity : Activity() {
 
     private fun metricCard(title: String, value: String, note: String): LinearLayout {
         val c = column().apply {
-            setPadding(dp(15), dp(14), dp(15), dp(14))
-            background = surface(panel, Color.rgb(66, 37, 39))
+            setPadding(dp(17), dp(16), dp(17), dp(16))
+            background = surface(panel, Color.rgb(52, 55, 64))
+            elevation = dp(2).toFloat()
         }
         c.addView(text(title.uppercase(), 8.5f, muted, true).apply { letterSpacing = .08f })
         val number = text(value, 25f, white, true).apply { setPadding(0, dp(8), 0, dp(2)) }
@@ -406,36 +440,49 @@ class MainActivity : Activity() {
         content.removeAllViews()
         when (tab) {
             "Overview" -> {
-                content.addView(text(if (isAdmin) "THE STUDIO AT A GLANCE" else "YOUR CREATOR SPACE", 9f, redSoft, true).apply { letterSpacing = .2f })
-                content.addView(text(if (isAdmin) "Command centre." else "Create something unforgettable.", if (isAdmin) 31f else 28f, white, true).apply { setPadding(0, dp(8), 0, dp(5)) })
+                content.addView(text(when { isSuperAdmin -> "THE STUDIO AT A GLANCE"; isModerator -> "YOUR ASSIGNED REVIEW DESK"; else -> "YOUR CREATOR SPACE" }, 9f, redSoft, true).apply { letterSpacing = .2f })
+                content.addView(text(when { isSuperAdmin -> "Command centre."; isModerator -> "Review with confidence."; else -> "Create something unforgettable." }, if (isSuperAdmin) 31f else 28f, white, true).apply { setPadding(0, dp(8), 0, dp(5)) })
                 content.addView(text(userEmail, 11f, muted).apply { setPadding(0, 0, 0, dp(18)) })
-                if (isAdmin) {
-                    heroPanel("OAFLIX STUDIO", "Your platform.\nYour vision.", "Oversee the catalogue, review new submissions and keep the creator community moving.", "OPEN REVIEW QUEUE   →", "Reviews")
-                    sectionLabel("Platform pulse")
-                    metricRow(Triple("Published titles", "…", "Catalogue"), Triple("Pending reviews", "…", "Needs attention"))
-                    metricRow(Triple("Studio members", "…", "Active access"), Triple("Unread updates", "…", "Your inbox"))
-                    sectionLabel("Management shortcuts")
-                    actionTile("▣", "Manage catalogue", "Films, artwork and metadata", "Library")
-                    actionTile("✓", "Moderate submissions", "Review and make publishing decisions", "Reviews")
-                    actionTile("♙", "Creator access", "Memberships and invitations", "Creators")
-                } else {
-                    heroPanel("YOUR NEXT STORY STARTS HERE", "Make it.\nShare it.\nOwn the moment.", "Your workspace for building films, tracking submissions and growing your craft.", "START A SUBMISSION   →", "Submit")
-                    sectionLabel("Your workspace")
-                    metricRow(Triple("My submissions", "—", "Your projects"), Triple("Learning", "→", "Build your skills"))
-                    sectionLabel("Keep creating")
-                    actionTile("▣", "My films", "Your content and submission history", "Library")
-                    actionTile("＋", "Submit a film", "Send your next project to OAFLIX", "Submit")
-                    actionTile("✦", "OAFLIX LEARN", "Courses and creative development", "Learn")
+                when {
+                    isSuperAdmin -> {
+                        heroPanel("OAFLIX STUDIO", "Your platform.\nYour vision.", "Oversee the catalogue, review new submissions and keep the creator community moving.", "OPEN REVIEW QUEUE   →", "Reviews")
+                        sectionLabel("Platform pulse")
+                        metricRow(Triple("Published titles", "…", "Catalogue"), Triple("Pending reviews", "…", "Needs attention"))
+                        metricRow(Triple("Studio members", "…", "Active access"), Triple("Unread updates", "…", "Your inbox"))
+                        sectionLabel("Management shortcuts")
+                        actionTile("▣", "Manage catalogue", "Films, artwork and metadata", "Library")
+                        actionTile("✓", "Moderate submissions", "Review and make publishing decisions", "Reviews")
+                        actionTile("♙", "Creator access", "Memberships and invitations", "Creators")
+                    }
+                    isModerator -> {
+                        heroPanel("MODERATION WORKSPACE", "Your reviews.\nYour focus.", "Work through submissions assigned to you. Administrative publishing controls remain with Super Admins.", "OPEN ASSIGNED QUEUE   →", "Reviews")
+                        sectionLabel("Your review desk")
+                        metricRow(Triple("Assigned reviews", "…", "Awaiting your review"), Triple("Unread updates", "…", "Your inbox"))
+                        sectionLabel("Quick access")
+                        actionTile("✓", "Open assigned reviews", "Review only submissions assigned to you", "Reviews")
+                    }
+                    else -> {
+                        heroPanel("YOUR NEXT STORY STARTS HERE", "Make it.\nShare it.\nOwn the moment.", "Your workspace for building films, tracking submissions and growing your craft.", "START A SUBMISSION   →", "Submit")
+                        sectionLabel("Your workspace")
+                        metricRow(Triple("My submissions", "—", "Your projects"), Triple("Learning", "→", "Build your skills"))
+                        sectionLabel("Keep creating")
+                        actionTile("▣", "My films", "Your content and submission history", "Library")
+                        actionTile("＋", "Submit a film", "Send your next project to OAFLIX", "Submit")
+                        actionTile("✦", "OAFLIX LEARN", "Courses and creative development", "Learn")
+                    }
                 }
             }
             "Library" -> {
-                heading(if (isAdmin) "The catalogue" else "My films", if (isAdmin) "The complete OAFLIX content library" else "Your creator content workspace")
-                if (isAdmin) {
+                if (isSuperAdmin) {
+                    heading("The catalogue", "The complete OAFLIX content library")
                     loadPublishedMovies()
                     content.addView(button("＋  CREATE A SUBMISSION", { openTab("Submit") }, true))
-                } else {
+                } else if (isCreator) {
+                    heading("My films", "Your creator content workspace")
                     loadCreatorSubmissions()
                     loadPublishedMovies()
+                } else {
+                    heading("Restricted section", "Your role does not include catalogue management.")
                 }
             }
             "Reviews" -> {
@@ -444,11 +491,11 @@ class MainActivity : Activity() {
             }
             "Creators" -> {
                 heading("Creator community", "Membership, roles and access controls")
-                loadCreators()
+                if (isSuperAdmin) loadCreators() else content.addView(text("Only Super Admins can manage creator access.", 12f, muted))
             }
             "Genres" -> {
                 heading("Genre management", "Manage the categories publishers can assign to titles")
-                if (role == "super_admin") loadGenres() else content.addView(text("Only administrators can manage genres.", 12f, muted))
+                if (isSuperAdmin) loadGenres() else content.addView(text("Only Super Admins can manage genres.", 12f, muted))
             }
             "Submit" -> {
                 heading("Submit a film", "Prepare your title and send it securely for review")
@@ -1729,11 +1776,24 @@ class MainActivity : Activity() {
         content.addView(text(subtitle, 12f, muted).apply { setPadding(0, 0, 0, dp(20)) })
         content.addView(View(this).apply { background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(red, Color.TRANSPARENT)) }, LinearLayout.LayoutParams(dp(76), dp(3)).apply { bottomMargin = dp(16) })
     }
-    private fun openTab(tab: String) { currentTab = tab; renderTab(tab); buildNav() }
+    private fun openTab(tab: String) {
+        val allowed = when {
+            isSuperAdmin -> setOf("Overview", "Library", "Reviews", "Creators", "Genres", "Submit", "Learn", "More")
+            isModerator -> setOf("Overview", "Reviews", "More")
+            else -> setOf("Overview", "Library", "Submit", "Learn", "More")
+        }
+        if (tab !in allowed) {
+            Toast.makeText(this, "This section is not available for your Studio role.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        currentTab = tab
+        renderTab(tab)
+        buildNav()
+    }
     private fun loadOverview() {
         val paths: List<String>
         val labels: List<String>
-        if (isAdmin) {
+        if (isSuperAdmin) {
             paths = listOf(
                 "/rest/v1/movies?select=id&is_published=eq.true",
                 "/rest/v1/movie_submissions?select=id&status=eq.pending",
@@ -1741,6 +1801,12 @@ class MainActivity : Activity() {
                 "/rest/v1/studio_notifications?select=id&user_id=eq.$userId&read_at=is.null"
             )
             labels = listOf("Published titles", "Pending reviews", "Studio members", "Unread updates")
+        } else if (isModerator) {
+            paths = listOf(
+                "/rest/v1/studio_submission_assignments?select=submission_id&moderator_id=eq.$userId",
+                "/rest/v1/studio_notifications?select=id&user_id=eq.$userId&read_at=is.null"
+            )
+            labels = listOf("Assigned reviews", "Unread updates")
         } else {
             paths = listOf(
                 "/rest/v1/movie_submissions?select=id&publisher_id=eq.$userId",
