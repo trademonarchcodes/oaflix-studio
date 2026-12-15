@@ -761,14 +761,23 @@ class MainActivity : Activity() {
     }
     private fun openTab(tab: String) { currentTab = tab; renderTab(tab); buildNav() }
     private fun loadOverview() {
-        if (!isAdmin) return
-        val paths = listOf(
-            "/rest/v1/movies?select=id&limit=1",
-            "/rest/v1/movie_submissions?select=id&limit=1",
-            "/rest/v1/studio_memberships?select=id&status=eq.active&limit=1",
-            "/rest/v1/studio_notifications?select=id&user_id=eq.$userId&read_at=is.null&limit=1"
-        )
-        val labels = listOf("Published titles", "Pending reviews", "Studio members", "Unread updates")
+        val paths: List<String>
+        val labels: List<String>
+        if (isAdmin) {
+            paths = listOf(
+                "/rest/v1/movies?select=id&is_published=eq.true",
+                "/rest/v1/movie_submissions?select=id&status=eq.pending",
+                "/rest/v1/studio_memberships?select=id&status=eq.active",
+                "/rest/v1/studio_notifications?select=id&user_id=eq.$userId&read_at=is.null"
+            )
+            labels = listOf("Published titles", "Pending reviews", "Studio members", "Unread updates")
+        } else {
+            paths = listOf(
+                "/rest/v1/movie_submissions?select=id&publisher_id=eq.$userId",
+                "/rest/v1/studio_courses?select=id&status=eq.published"
+            )
+            labels = listOf("My submissions", "Learning")
+        }
         thread {
             val counts = paths.map { p ->
                 try {
@@ -780,8 +789,8 @@ class MainActivity : Activity() {
                 } catch (_: Exception) { "—" }
             }
             runOnUiThread {
-                if (currentTab == "Overview") {
-                    labels.forEachIndexed { index, label -> metricValueViews[label]?.text = counts[index] }
+                if (currentTab == "Overview") labels.forEachIndexed { index, label ->
+                    metricValueViews[label]?.text = counts[index]
                 }
             }
         }
