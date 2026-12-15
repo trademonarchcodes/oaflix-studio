@@ -13,6 +13,7 @@ const pageMeta = {
   overview: ["Overview", "YOUR CONTROL ROOM", "Good to see you.", "Your OAFLIX workspace at a glance."],
   library: ["Content Library", "YOUR CATALOGUE", "Content Library", "Browse titles already in the OAFLIX catalogue."],
   upload: ["Upload Content", "CREATOR WORKSPACE", "Bring a new story to OAFLIX.", "Create a submission and prepare it for review."],
+  genres: ["Genre Management", "CATALOGUE TAXONOMY", "Keep discovery organised.", "Create, rename and remove viewer genres."],
   reviews: ["Submission Reviews", "MODERATION QUEUE", "Review submissions.", "Inspect creator work and record review decisions."],
   publishing: ["Publishing", "RELEASE CONTROL", "Plan what goes live.", "Publish approved titles to the OAFLIX Viewer catalogue."],
   media: ["Media Library", "YOUR ASSETS", "Every asset, organised.", "Manage private artwork and video assets."],
@@ -763,6 +764,7 @@ async function showPage(key) {
     if (key === "overview") return await loadOverview();
     if (key === "library") return await loadLibrary();
     if (key === "upload") return await loadUpload();
+    if (key === "genres") return await loadGenres();
     if (key === "reviews") return await loadReviews();
     if (key === "publishing") return await loadPublishing();
     if (key === "creators") return await loadCreators();
@@ -808,7 +810,7 @@ pageContent.addEventListener("click", event => {
 window.addEventListener("studio:authorized", event => {
   studio = event.detail;
   nav.querySelectorAll("[data-page]").forEach(button => {
-    const adminOnly = ["publishing", "creators", "archive"].includes(button.dataset.page);
+    const adminOnly = ["publishing", "creators", "archive", "genres"].includes(button.dataset.page);
     const moderatorOnly = button.dataset.page === "reviews";
     button.hidden = (adminOnly && studio.role !== "super_admin") ||
       (moderatorOnly && studio.role === "creator");
