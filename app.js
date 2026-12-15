@@ -167,22 +167,78 @@ async function loadLibrary() {
       (studio.role==="super_admin"?(activeArchives.has(movie.id)?'<span class="status-pill draft">Archived</span>':'<button class="mini-action danger" data-archive-movie="'+movie.id+'">Archive</button>'):"");
     return '<tr><td><strong>'+escapeHtml(movie.title)+'</strong><small>'+escapeHtml(movie.producer||"—")+' · '+escapeHtml((movie.content_type||"movie").replace("_"," "))+'</small></td><td>'+escapeHtml(movie.status||"—")+'</td><td><span class="status-pill '+(movie.is_published?"approved":"draft")+'">'+(movie.is_published?"Published":"Unpublished")+'</span></td><td>'+moneylessNumber(movie.views_count)+'</td><td>'+dateLabel(movie.created_at)+'</td><td>'+actions+'</td></tr>';
   });
-  document.querySelector("#libraryRows").innerHTML=table(["TITLE","TYPE","VISIBILITY","VIEWS","ADDED","ACTION"],rows,"No catalogue titles are available to your account yet.");
+  const {data:genreRows}=await supabase.from("content_genres").select("name").eq("is_active",true).order("sort_order").order("name");
+  const genreOptions=(genreRows||[]).map(g=>'<option value="'+escapeHtml(g.name)+'">'+escapeHtml(g.name)+'</option>').join("");
+  document.querySelector("#libraryRows").innerHTML=table(["TITLE","TYPE","VISIBILITY","VIEWS","ADDED","ACTION"],rows,"No catalogue titles are available to your account yet.")+
+    '<dialog class="edit-content-dialog" id="editContentDialog"><form id="editContentForm" class="studio-form" method="dialog"><h2>Edit published content</h2><input type="hidden" name="id"><div class="form-grid"><label>Title<input name="title" required maxlength="160"></label><label>Producer<input name="producer" maxlength="120"></label><label class="wide">Synopsis<textarea name="synopsis" rows="4" maxlength="5000"></textarea></label><label>Genres<select name="genres" multiple size="5">'+genreOptions+'</select></label><label>Replace cover artwork<input name="poster" type="file" accept="image/jpeg,image/png,image/webp"></label><label class="wide">Replace video file<input name="video" type="file" accept="video/mp4,video/webm,video/quicktime"><small class="form-hint">Leave empty to keep the current video. A replacement video updates the original playback source.</small></label></div><div class="form-actions"><button class="button button-secondary" type="button" data-close-edit>Cancel</button><button class="button button-primary" type="submit">Save changes</button></div><p class="auth-message" id="editContentMessage" role="status"></p></form></dialog>';
+  document.querySelector("#editContentForm").addEventListener("submit",saveMovieEdit);
 }
 
 async function editMovieContent(id) {
-  const {data:movie,error}=await supabase.from("movies").select("id,title,producer,synopsis,genres").eq("id",id).single();
+  const {data:movie,error}=await supabase.from("movies").select("*").eq("id",id).single();
   if(error){showError(error);return;}
-  const title=prompt("Title:",movie.title);if(title===null)return;
-  const producer=prompt("Producer:",movie.producer||"");if(producer===null)return;
-  const synopsis=prompt("Synopsis:",movie.synopsis||"");if(synopsis===null)return;
-  const genreText=prompt("Genres (comma-separated):",(movie.genres||[]).join(", "));if(genreText===null)return;
-  const {error:updateError}=await supabase.from("movies").update({
-    title:title.trim(),producer:producer.trim(),synopsis,
-    genres:genreText.split(",").map(x=>x.trim()).filter(Boolean),updated_at:new Date().toISOString()
-  }).eq("id",id);
-  if(updateError){showError(updateError);return;}
-  await loadLibrary();
+  const form=document.querySelector("#editContentForm");
+  if(!form)return;
+  form.elements.id.value=movie.id;
+  form.elements.title.value=movie.title||"";
+  form.elements.producer.value=movie.producer||"";
+  form.elements.synopsis.value=movie.synopsis||"";
+  const selected=new Set(movie.genres||[]);
+  Array.from(form.elements.genres.options).forEach(option=>{option.selected=selected.has(option.value);});
+  form.elements.poster.value="";
+  form.elements.video.value="";
+  document.querySelector("#editContentMessage").textContent="";
+  document.querySelector("#editContentDialog").showModal();
+}
+
+async function saveMovieEdit(event) {
+  event.preventDefault();
+  const form=event.currentTarget;
+  const message=document.querySelector("#editContentMessage");
+  const button=form.querySelector('button[type="submit"]');
+  const values=Object.fromEntries(new FormData(form).entries());
+  const posterFile=form.elements.poster.files[0];
+  const videoFile=form.elements.video.files[0];
+  if(posterFile&&posterFile.size>10*1024*1024){message.textContent="Cover artwork must be 10 MB or smaller.";return;}
+  if(videoFile&&videoFile.size>50*1024*1024){message.textContent="Video files must be 50 MB or smaller on the current plan.";return;}
+  if(videoFile&&!["video/mp4","video/webm","video/quicktime"].includes(videoFile.type)){message.textContent="Video must be MP4, WebM or MOV.";return;}
+  const {data:movie,error}=await supabase.from("movies").select("*").eq("id",values.id).single();
+  if(error){showError(error);return;}
+  button.disabled=true;
+  const uploaded=[];
+  const removed=[];
+  try{
+    const base=studio.userId+"/studio-edits/"+movie.id+"/"+Date.now();
+    const patch={
+      title:values.title.trim(),producer:(values.producer||"").trim(),
+      synopsis:values.synopsis||"",
+      genres:Array.from(form.elements.genres.selectedOptions).map(option=>option.value),
+      updated_at:new Date().toISOString()
+    };
+    if(posterFile){
+      const path=await uploadStudioFile(posterFile,base+"/poster."+safeFileExtension(posterFile,"jpg"));
+      uploaded.push(path);patch.poster_path=path;removed.push(movie.poster_path);
+    }
+    if(videoFile){
+      const path=await uploadStudioFile(videoFile,base+"/video."+safeFileExtension(videoFile,"mp4"));
+      uploaded.push(path);patch.video_path=path;removed.push(movie.video_path);
+      const sources=Array.isArray(movie.playback_sources)?movie.playback_sources:[];
+      patch.playback_sources=[{label:"Original",path,default:true},...sources.filter(source=>Number(source.height)>0)];
+      sources.filter(source=>!Number(source.height)&&source.path).forEach(source=>removed.push(source.path));
+    }
+    const {error:updateError}=await supabase.from("movies").update(patch).eq("id",movie.id);
+    if(updateError)throw updateError;
+    const cleanup=removed.filter(Boolean);
+    if(cleanup.length){
+      const {error:cleanupError}=await supabase.storage.from("oaflix-media").remove(cleanup);
+      if(cleanupError)message.textContent="Saved. Some replaced files could not be removed: "+cleanupError.message;
+    }
+    document.querySelector("#editContentDialog").close();
+    await loadLibrary();
+  }catch(error){
+    if(uploaded.length)await supabase.storage.from("oaflix-media").remove(uploaded);
+    message.textContent=error.message||"Could not save content changes.";
+  }finally{button.disabled=false;}
 }
 
 async function permanentlyDeleteMovie(id) {
@@ -875,6 +931,8 @@ pageContent.addEventListener("click", event => {
   if (editMovie) return editMovieContent(editMovie.dataset.editMovie);
   const deleteMovie = event.target.closest("[data-delete-movie]");
   if (deleteMovie) return permanentlyDeleteMovie(deleteMovie.dataset.deleteMovie);
+  const closeEdit = event.target.closest("[data-close-edit]");
+  if (closeEdit) { document.querySelector("#editContentDialog")?.close(); return; }
   const archive = event.target.closest("[data-archive-movie]");
   if (archive) return archiveMovie(archive.dataset.archiveMovie);
   const restore = event.target.closest("[data-restore-movie]");
