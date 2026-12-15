@@ -6,6 +6,10 @@ The redesign is being implemented incrementally on `main`. The current work is s
 
 ## Implemented in source
 
+- Reworked the Super Admin overview into a creator-platform command centre with clearer platform pulse, review, catalogue, creator-network and audience-intelligence entry points.
+- Added a Super Admin-only Audience & Views analytics destination backed by the existing `movie_views` events written by OAFLIX Viewer; it distinguishes unique signed-in audience from total view events and calculates repeat views and average views per viewer.
+- Added a seven-day recorded-view trend and most-viewed title ranking, using the existing Viewer event table and movie catalogue. No synthetic analytics or new database tables were introduced.
+
 - Introduced explicit role predicates for `super_admin`, `moderator`, and `creator`.
 - Updated the header subtitle and role badge to identify the actual membership role.
 - Added distinct navigation destinations for Super Admin, Moderator, and Creator.
@@ -36,5 +40,7 @@ The redesign is being implemented incrementally on `main`. The current work is s
 - Review role-specific reachability of secondary modules without removing existing functionality.
 
 ## Testing status
+
+- A production build is running for the UI and analytics changes. The full regression suite remains outstanding; do not distribute this build until the signed APK and role/data-access checks are verified.
 
 Per the owner's preferred delivery workflow, comprehensive testing is deferred until the complete redesign is implemented. No claim is made that this branch has passed a build or end-to-end regression test yet.
