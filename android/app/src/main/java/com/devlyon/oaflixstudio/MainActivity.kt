@@ -2914,6 +2914,11 @@ class MainActivity : Activity() {
                         val titleLine = item.getChildAt(0) as? LinearLayout
                         if (titleLine != null && titleLine.childCount > 1) titleLine.removeViewAt(1)
                         if (item.childCount > 3) item.removeViewAt(3)
+                        unreadNotificationCount = (unreadNotificationCount - 1).coerceAtLeast(0)
+                        notificationBellBadge?.apply {
+                            text = if (unreadNotificationCount > 9) "9+" else unreadNotificationCount.toString()
+                            visibility = if (unreadNotificationCount > 0) View.VISIBLE else View.GONE
+                        }
                         Toast.makeText(this, "Marked as read", Toast.LENGTH_SHORT).show()
                     } else Toast.makeText(this, "Could not mark as read. Check permissions.", Toast.LENGTH_LONG).show()
                 }
