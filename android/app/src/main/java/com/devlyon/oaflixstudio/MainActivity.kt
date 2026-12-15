@@ -96,14 +96,14 @@ class MainActivity : Activity() {
     private val renditionPickerCodes = mapOf("1080p" to 4103, "720p" to 4104, "480p" to 4105, "360p" to 4106)
     private val subtitlePickerCodes = mapOf("English" to 4110, "French" to 4111, "Yoruba" to 4112, "Spanish" to 4113)
     private val audioPickerCodes = mapOf("English" to 4120, "French" to 4121, "Yoruba" to 4122)
-    // OAFLIX Viewer visual language: cinematic black, oxblood surfaces and signal red.
-    private val bg = Color.rgb(16, 8, 8)
-    private val panel = Color.rgb(29, 17, 17)
-    private val panelRaised = Color.rgb(39, 20, 22)
+    // OAFLIX Studio design tokens: charcoal foundations, signal red and cool neutral typography.
+    private val bg = Color.rgb(9, 10, 13)
+    private val panel = Color.rgb(20, 22, 27)
+    private val panelRaised = Color.rgb(29, 32, 39)
     private val red = Color.rgb(229, 9, 20)
-    private val redSoft = Color.rgb(255, 104, 112)
-    private val muted = Color.rgb(184, 166, 166)
-    private val white = Color.rgb(255, 245, 245)
+    private val redSoft = Color.rgb(255, 112, 122)
+    private val muted = Color.rgb(161, 168, 180)
+    private val white = Color.rgb(248, 249, 252)
     private val displayFace = Typeface.create("sans-serif-black", Typeface.NORMAL)
     private val bodyFace = Typeface.create("sans-serif", Typeface.NORMAL)
     private val isSuperAdmin: Boolean get() = role == "super_admin"
@@ -154,7 +154,7 @@ class MainActivity : Activity() {
     private fun shell() {
         root = column().apply {
             background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                intArrayOf(Color.rgb(9, 8, 10), Color.rgb(19, 10, 12), Color.rgb(11, 9, 12)))
+                intArrayOf(Color.rgb(8, 9, 12), Color.rgb(15, 16, 21), Color.rgb(9, 10, 13)))
         }
         setContentView(root)
     }
@@ -267,7 +267,7 @@ class MainActivity : Activity() {
     private fun surface(color: Int = panel, stroke: Int = Color.rgb(75, 37, 40)): GradientDrawable =
         GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
-            cornerRadius = dp(20).toFloat()
+            cornerRadius = dp(17).toFloat()
             setColor(color)
             setStroke(dp(1), stroke)
         }
@@ -399,9 +399,9 @@ class MainActivity : Activity() {
         val box = column().apply {
             setPadding(dp(20), dp(20), dp(20), dp(20))
             background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                intArrayOf(Color.rgb(76, 20, 28), Color.rgb(37, 15, 18), Color.rgb(27, 15, 16))).apply {
+                intArrayOf(Color.rgb(64, 13, 22), Color.rgb(35, 18, 24), Color.rgb(23, 23, 30))).apply {
                 cornerRadius = dp(22).toFloat()
-                setStroke(dp(1), Color.rgb(112, 43, 49))
+                setStroke(dp(1), Color.rgb(111, 43, 53))
             }
         }
         box.addView(text(kicker.uppercase(), 9f, Color.rgb(255, 164, 164), true).apply { letterSpacing = .18f })
@@ -416,8 +416,9 @@ class MainActivity : Activity() {
 
     private fun metricCard(title: String, value: String, note: String): LinearLayout {
         val c = column().apply {
-            setPadding(dp(15), dp(14), dp(15), dp(14))
-            background = surface(panel, Color.rgb(66, 37, 39))
+            setPadding(dp(17), dp(16), dp(17), dp(16))
+            background = surface(panel, Color.rgb(52, 55, 64))
+            elevation = dp(2).toFloat()
         }
         c.addView(text(title.uppercase(), 8.5f, muted, true).apply { letterSpacing = .08f })
         val number = text(value, 25f, white, true).apply { setPadding(0, dp(8), 0, dp(2)) }
