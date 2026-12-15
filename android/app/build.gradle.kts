@@ -12,10 +12,22 @@ android {
         versionCode = System.getenv("OAFLIX_STUDIO_VERSION_CODE")?.toIntOrNull() ?: 1
         versionName = System.getenv("OAFLIX_STUDIO_VERSION_NAME") ?: "1.0.0"
     }
+    signingConfigs {
+        create("release") {
+            val path = System.getenv("STUDIO_KEYSTORE_PATH")
+            if (!path.isNullOrBlank()) storeFile = file(path)
+            storePassword = System.getenv("STUDIO_KEYSTORE_PASSWORD")
+            keyAlias = System.getenv("STUDIO_KEY_ALIAS")
+            keyPassword = System.getenv("STUDIO_KEY_PASSWORD")
+        }
+    }
     buildFeatures { buildConfig = true }
     buildTypes {
         debug { applicationIdSuffix = ".debug"; versionNameSuffix = "-debug" }
-        release { isMinifyEnabled = false }
+        release {
+            signingConfig = signingConfigs.getByName("release")
+            isMinifyEnabled = false
+        }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
