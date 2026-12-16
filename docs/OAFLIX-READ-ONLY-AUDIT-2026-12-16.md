@@ -102,3 +102,23 @@ The first-pass note about callable SECURITY DEFINER RPC counts is a Supabase adv
 5. Validate with direct object URL attempts and role-matrix tests, not only UI tests.
 
 No production changes were made during this verification pass.
+
+
+## Implementation update — 16 December 2026
+
+The first P0 parent-series embargo remediation has now been implemented:
+- Added `public.oaflix_movie_is_playable(uuid)` as a stable server-side predicate. It requires the episode itself and its parent series to be approved, published and within their release windows.
+- Replaced the authenticated Storage SELECT policy for `oaflix-media` to apply that predicate to main video, alternate playback renditions, subtitle tracks and audio tracks. Existing admin, publisher-own-folder, poster and trailer access branches were preserved.
+- Replaced the Viewer download INSERT policy so a viewer can only record a download for a currently playable title.
+- Applied the migration to Supabase project `ucmjkynbsuwvaqtfzrcq`. Structural checks passed, and the Supabase critical-security issue query returned no findings.
+- Updated Viewer `OaflixApi.movies()` to resolve its self-referenced parent series and mark an episode unavailable when the parent is missing, unpublished, unapproved or not yet released. Android release workflow is running; its APK is not yet verified.
+- Updated and deployed `oaflix-send-push` Edge Function version 7. Episode release notifications are rescheduled to the parent series release time, or skipped when the parent is absent/unavailable.
+
+### Remaining work — not represented as complete
+- Publish Now for already approved/scheduled catalogue items needs its own audited RPC and explicit role checks; the current review RPC only handles the submission approval path.
+- Studio UI still exposes only Movie and Series episode in the creator submission type selector. The six-category UX and the existing course workflow need an integrated design.
+- Animation, Short clips and Sermons need compatible schema and Viewer presentation; Courses should continue to use the existing `studio_courses` domain.
+- Dedicated Shorts feed, clip candidates, AI analysis job/result records, manual review screens and local/free processing runtime are not implemented.
+- The broader RPC grant inventory, all table/policy paths and role-matrix testing remain incomplete.
+
+No claim is made that the full OAFLIX content platform is finished.
