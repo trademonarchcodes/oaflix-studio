@@ -78,3 +78,16 @@ Work is now being carried on the isolated `redesign/dashboard-rebuild` branch an
 - Obtain a successful Android compile result, then run the official signed release workflow only after the full redesign passes QA.
 
 This is an active implementation record. It does not claim the redesign is finished or production-ready.
+
+
+### Additional implementation updates
+
+- Replaced the audience activity bars with a custom red line/area chart that groups real events into seven date buckets for the selected 7/30/90/custom range.
+- Added poster thumbnails to Super Admin top-performing titles and published catalogue cards using the existing `poster_url` values.
+- Added a Super Admin feature/unfeature action backed by the existing `movies.is_featured` field.
+- Updated Creator performance totals so approved submissions are not counted as published unless their linked movie record is actually live.
+- Expanded the Creator overview to include the creator's own published catalogue artwork.
+- Refined the compact header, mobile profile dropdown, desktop four-column metric grid and small-phone drawer width.
+- Changed the shared button and panel defaults toward the reference's neutral charcoal surfaces.
+
+The signed production APK is still intentionally withheld until the remaining screens and the latest compile/QA checks are complete.
