@@ -54,6 +54,8 @@ class MainActivity : Activity() {
     private val prefs by lazy { getSharedPreferences("studio_session", Context.MODE_PRIVATE) }
     private var token = ""
     private var userId = ""
+    private var pendingPushTargetTab = ""
+    private var pendingPushNotificationId = ""
     private var userEmail = ""
     private var role = ""
     private lateinit var root: android.widget.FrameLayout
@@ -144,6 +146,8 @@ class MainActivity : Activity() {
         window.statusBarColor = bg
         window.navigationBarColor = bg
         window.decorView.systemUiVisibility = 0
+        pendingPushTargetTab = intent?.getStringExtra("push_target_tab").orEmpty()
+        pendingPushNotificationId = intent?.getStringExtra("push_notification_id").orEmpty()
         showIntro()
         studioDownloadManager = getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
         val downloadFilter = IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE)
@@ -158,6 +162,14 @@ class MainActivity : Activity() {
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        pendingPushTargetTab = intent.getStringExtra("push_target_tab").orEmpty()
+        pendingPushNotificationId = intent.getStringExtra("push_notification_id").orEmpty()
+        if (token.isNotBlank() && ::root.isInitialized) handlePendingPushNavigation()
+    }
+
     override fun onStart() {
         super.onStart()
         if (token.isNotBlank() && ::root.isInitialized) startNotificationRefresh()
@@ -166,6 +178,40 @@ class MainActivity : Activity() {
     override fun onStop() {
         notificationRefreshHandler.removeCallbacks(notificationRefreshRunnable)
         super.onStop()
+    }
+
+    private fun signOutStudio() {
+        thread {
+            runCatching { StudioPushSync.unregister(applicationContext) }
+            runOnUiThread {
+                token = ""
+                userId = ""
+                role = ""
+                prefs.edit().clear().apply()
+                tabHistory.clear()
+                showLogin()
+            }
+        }
+    }
+
+    private fun handlePendingPushNavigation() {
+        val target = pendingPushTargetTab
+        val allowed = when {
+            isSuperAdmin -> setOf("Overview", "Library", "Reviews", "Approved", "Creators", "Analytics", "Applications", "Feedback", "Genres", "Submit", "Series", "Upload Content", "Learn", "Notifications", "Profile", "Account Profile", "My Studio", "Settings", "Update")
+            isModerator -> setOf("Overview", "Reviews", "Notifications", "Profile", "Account Profile", "My Studio", "Settings", "Update")
+            else -> setOf("Overview", "Library", "Submit", "Series", "Upload Content", "Learn", "Notifications", "Profile", "Account Profile", "My Studio", "Settings", "Update")
+        }
+        if (target.isNotBlank()) openTab(if (target in allowed) target else "Notifications")
+        val notificationId = pendingPushNotificationId
+        if (notificationId.isNotBlank()) {
+            thread {
+                runCatching {
+                    request("/rest/v1/studio_notifications?id=eq.$notificationId&user_id=eq.$userId", "PATCH", JSONObject().put("read_at", java.time.Instant.now().toString()))
+                }
+            }
+        }
+        pendingPushTargetTab = ""
+        pendingPushNotificationId = ""
     }
 
     private fun startNotificationRefresh() {
@@ -452,6 +498,13 @@ class MainActivity : Activity() {
         refreshNotificationBell()
         loadOverview()
         startNotificationRefresh()
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 812)
+        }
+        com.google.firebase.messaging.FirebaseMessaging.getInstance().token.addOnSuccessListener { fcmToken ->
+            Thread { runCatching { StudioPushSync.register(applicationContext, fcmToken) } }.start()
+        }
+        if (pendingPushTargetTab.isNotBlank() || pendingPushNotificationId.isNotBlank()) handlePendingPushNavigation()
     }
 
     private fun toggleAdminDrawer(show: Boolean) {
@@ -708,7 +761,7 @@ class MainActivity : Activity() {
                 heading("Settings", "Manage your Studio session and app preferences.")
                 actionTile("↻", "App updates", "Check for the latest Studio build", "Update")
                 content.addView(button("SIGN OUT", {
-                    token = ""; prefs.edit().clear().apply(); tabHistory.clear(); showLogin()
+                    signOutStudio()
                 }, true), LinearLayout.LayoutParams(-1, dp(50)).apply { topMargin = dp(14) })
             }
             "Update" -> {
