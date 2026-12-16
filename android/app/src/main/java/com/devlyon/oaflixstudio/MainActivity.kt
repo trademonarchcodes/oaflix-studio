@@ -216,7 +216,7 @@ class MainActivity : Activity() {
     private fun handlePendingPushNavigation() {
         val target = pendingPushTargetTab
         val allowed = when {
-            isSuperAdmin -> setOf("Overview", "Library", "Reviews", "Approved", "Creators", "Analytics", "Applications", "Feedback", "Genres", "Brand Intro", "Submit", "Series", "Upload Content", "Learn", "Notifications", "Profile", "Account Profile", "My Studio", "Settings", "Update", "More")
+            isSuperAdmin -> setOf("Overview", "Library", "Reviews", "Approved", "Creators", "Analytics", "Applications", "Feedback", "Genres", "Audit Logs", "Brand Intro", "Submit", "Series", "Upload Content", "Learn", "Notifications", "Profile", "Account Profile", "My Studio", "Settings", "Update", "More")
             isModerator -> setOf("Overview", "Reviews", "Notifications", "Profile", "Account Profile", "My Studio", "Settings", "Update", "More")
             else -> setOf("Overview", "Library", "Submit", "Series", "Upload Content", "Learn", "Notifications", "Profile", "Account Profile", "My Studio", "Settings", "Update", "More")
         }
@@ -622,6 +622,7 @@ class MainActivity : Activity() {
                 Triple("Feedback", "✉", "Feedback"),
                 Triple("Platform Analytics", "▥", "Analytics"),
                 Triple("Genres", "≡", "Genres"),
+                Triple("Audit Logs", "▤", "Audit Logs"),
                 Triple("Brand Intro", "▶", "Brand Intro"),
                 Triple("My Profile", "♙", "Profile"),
                 Triple("More", "•••", "More")
@@ -653,7 +654,7 @@ class MainActivity : Activity() {
                         4 -> "PEOPLE & COMMUNITY"
                         7 -> "ANALYTICS"
                         8 -> "PLATFORM CONTROL"
-                        10 -> "ACCOUNT"
+                        11 -> "ACCOUNT"
                         else -> null
                     }
                     isModerator -> when (index) {
@@ -1180,6 +1181,39 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun loadAuditLogs() {
+        val loading = text("Loading administrative audit history…", 12f, muted)
+        content.addView(loading)
+        thread {
+            try {
+                val (code, raw) = request("/rest/v1/studio_audit_logs?select=id,actor_id,action,entity_type,entity_id,metadata,created_at&order=created_at.desc&limit=100")
+                if (code !in 200..299) throw Exception("Audit history could not be loaded.")
+                val rows = JSONArray(raw)
+                runOnUiThread {
+                    content.removeView(loading)
+                    if (rows.length() == 0) content.addView(text("No audit events have been recorded yet.", 12f, muted))
+                    for (i in 0 until rows.length()) {
+                        val row = rows.optJSONObject(i) ?: continue
+                        val tile = column().apply {
+                            setPadding(dp(14), dp(12), dp(14), dp(12))
+                            background = surface(panel, Color.rgb(58, 58, 65))
+                        }
+                        tile.addView(text(row.optString("action", "Platform action").replace('_', ' ').uppercase(), 10f, redSoft, true))
+                        tile.addView(text(row.optString("entity_type", "platform").replace('_', ' ') + " · " +
+                            row.optString("entity_id", "—"), 11f, white, true))
+                        tile.addView(text("Actor: " + row.optString("actor_id", "system").take(8) +
+                            "  ·  " + row.optString("created_at", "").replace("T", " ").take(16), 9f, muted))
+                        val metadata = row.optJSONObject("metadata")
+                        if (metadata != null && metadata.length() > 0) tile.addView(text(metadata.toString(), 9f, muted).apply { maxLines = 2 })
+                        content.addView(tile, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(7) })
+                    }
+                }
+            } catch (e: Exception) {
+                runOnUiThread { content.removeView(loading); content.addView(text(e.message ?: "Audit history unavailable.", 12f, red)) }
+            }
+        }
+    }
+
     private fun loadReferenceRecentActivity() {
         val panelView = referencePanel("RECENT ACTIVITY", "Latest updates from your Studio inbox")
         panelView.addView(text("Loading recent activity…", 10f, muted))
@@ -1396,6 +1430,10 @@ class MainActivity : Activity() {
                 heading("Genre management", "Manage the categories publishers can assign to titles")
                 if (isSuperAdmin) loadGenres() else content.addView(text("Only Super Admins can manage genres.", 12f, muted))
             }
+            "Audit Logs" -> {
+                heading("Security & audit logs", "A read-only record of administrative actions and platform changes.")
+                if (isSuperAdmin) loadAuditLogs() else content.addView(text("Only Super Admins can view audit logs.", 12f, muted))
+            }
             "Submit" -> {
                 heading("Create or upload content", "Series titles and episode videos have separate workspaces to keep your uploads organised.")
                 actionTile("▤", "Create a series", "Set up the series title and cover artwork first", "Series")
@@ -1472,6 +1510,7 @@ class MainActivity : Activity() {
             actionTile("✦", "Creator applications", "Review creator access requests", "Applications")
             actionTile("✉", "Viewer feedback", "Read reports, suggestions and viewer messages", "Feedback")
             actionTile("≡", "Genres", "Manage content categories", "Genres")
+            actionTile("▤", "Audit logs", "Review administrative actions and security events", "Audit Logs")
             actionTile("✦", "Featured titles", "Manage titles promoted on OAFLIX Viewer", "Library")
             actionTile("▶", "Brand intro", "Manage the official OAFLIX opening video", "Brand Intro")
             actionTile("▥", "Analytics", "Audience reach and content performance", "Analytics")
@@ -3674,7 +3713,7 @@ class MainActivity : Activity() {
     }
     private fun openTab(tab: String) {
         val allowed = when {
-            isSuperAdmin -> setOf("Overview", "Library", "Reviews", "Approved", "Creators", "Analytics", "Applications", "Feedback", "Genres", "Submit", "Series", "Upload Content", "Learn", "Notifications", "Profile", "Account Profile", "My Studio", "Settings", "Update")
+            isSuperAdmin -> setOf("Overview", "Library", "Reviews", "Approved", "Creators", "Analytics", "Applications", "Feedback", "Genres", "Audit Logs", "Submit", "Series", "Upload Content", "Learn", "Notifications", "Profile", "Account Profile", "My Studio", "Settings", "Update")
             isModerator -> setOf("Overview", "Reviews", "Notifications", "Profile", "Account Profile", "My Studio", "Settings", "Update")
             else -> setOf("Overview", "Library", "Submit", "Series", "Upload Content", "Learn", "Notifications", "Profile", "Account Profile", "My Studio", "Settings", "Update")
         }
