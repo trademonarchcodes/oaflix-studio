@@ -3002,6 +3002,8 @@ class MainActivity : Activity() {
                 var totalLikes = 0L
                 var totalPlays = 0
                 var totalDownloads = 0
+                var activeWatchProgress = 0
+                var averageCompletion = 0
                 if (submissionIds.isNotEmpty()) {
                     val inList = submissionIds.joinToString(",")
                     val moviesResult = request("/rest/v1/movies?select=id,views_count,likes_count,submission_id&submission_id=in.($inList)")
@@ -3021,6 +3023,12 @@ class MainActivity : Activity() {
                         if (downloadsResult.first in 200..299) totalDownloads = JSONArray(downloadsResult.second).length()
                     }
                 }
+                val creatorAnalytics = request("/rest/v1/rpc/studio_creator_analytics", "POST", JSONObject())
+                if (creatorAnalytics.first in 200..299) {
+                    val analytics = JSONObject(creatorAnalytics.second)
+                    activeWatchProgress = analytics.optInt("active_progress", 0)
+                    averageCompletion = analytics.optInt("average_completion_percent", 0)
+                }
                 val draftCount = statusCounts["draft"] ?: 0
                 val pendingCount = statusCounts["pending"] ?: 0
                 val publishedCount = (statusCounts["approved"] ?: 0) + (statusCounts["published"] ?: 0)
@@ -3032,6 +3040,7 @@ class MainActivity : Activity() {
                     sectionLabel("CREATOR PROGRESS")
                     metricRow(Triple("Published", publishedCount.toString(), "Approved titles"), Triple("In review", pendingCount.toString(), "Awaiting moderation"))
                     metricRow(Triple("Drafts", draftCount.toString(), "Still in progress"), Triple("Submissions", submissions.length().toString(), "All your projects"))
+                    metricRow(Triple("Watch progress", activeWatchProgress.toString(), "Viewer progress records"), Triple("Average completion", "$averageCompletion%", "Average across saved viewing sessions"))
                     content.addView(text("Performance figures are based on activity recorded by OAFLIX Viewer. Download tracking begins with the latest Viewer update.", 10f, muted).apply { setPadding(0, dp(10), 0, 0) })
                 }
             } catch (e: Exception) {
