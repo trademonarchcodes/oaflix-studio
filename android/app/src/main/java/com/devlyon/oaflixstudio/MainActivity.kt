@@ -2110,6 +2110,20 @@ class MainActivity : Activity() {
                 val (code, raw) = request("/rest/v1/movie_submissions?select=id,title,producer,synopsis,publisher_id,status,content_type,created_at,poster_path,video_path,parent_content_id,parent_submission_id,requested_release_at&status=in.(pending,rejected)&order=created_at.desc&limit=50$filter")
                 if (code !in 200..299) throw Exception("Review queue request failed (HTTP $code): " + raw.take(220))
                 val rows = JSONArray(raw)
+                if (isSuperAdmin) {
+                    for (index in rows.length() - 1 downTo 0) {
+                        val rejected = rows.optJSONObject(index) ?: continue
+                        if (rejected.optString("status") != "rejected") continue
+                        val rejectedId = rejected.optString("id")
+                        try {
+                            deleteSubmissionMediaFiles(rejectedId)
+                            val purged = request("/rest/v1/rpc/studio_purge_rejected_submission", "POST", JSONObject().put("p_submission_id", rejectedId))
+                            if (purged.first in 200..299) rows.remove(index)
+                        } catch (_: Exception) {
+                            // Keep the rejected record visible if any file could not be removed.
+                        }
+                    }
+                }
                 runOnUiThread {
                     content.removeView(loading)
                     if (rows.length() == 0) {
