@@ -1853,7 +1853,7 @@ class MainActivity : Activity() {
         val ratingInput = field("Content rating (e.g. 13+)")
         val contentType = Spinner(this).apply {
             adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item,
-                listOf("Movie", "Series episode"))
+                listOf("Movie", "Episode in a Series", "Movie Part", "Animation", "Short Clip", "Sermon"))
         }
         val parentTitle = Spinner(this)
         val parentLoadStatus = text("Loading available parent titles…", 10f, muted)
@@ -1889,12 +1889,15 @@ class MainActivity : Activity() {
         form.addView(publisherIntroStatus)
         listOf(seasonInput, episodeInput, partInput, episodeTitleInput).forEach { form.addView(it, LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(7) }) }
         fun syncTypeFields() {
-            val isSeriesEpisode = contentType.selectedItemPosition == 1
-            parentTitle.visibility = if (isSeriesEpisode) View.VISIBLE else View.GONE
+            val selectedType = contentType.selectedItemPosition
+            val isSeriesEpisode = selectedType == 1
+            val isMoviePart = selectedType == 2
+            val needsParent = isSeriesEpisode || isMoviePart
+            parentTitle.visibility = if (needsParent) View.VISIBLE else View.GONE
             seasonInput.visibility = if (isSeriesEpisode) View.VISIBLE else View.GONE
             episodeInput.visibility = if (isSeriesEpisode) View.VISIBLE else View.GONE
-            partInput.visibility = View.GONE
-            episodeTitleInput.visibility = if (isSeriesEpisode) View.VISIBLE else View.GONE
+            partInput.visibility = if (isMoviePart) View.VISIBLE else View.GONE
+            episodeTitleInput.visibility = if (needsParent) View.VISIBLE else View.GONE
         }
         contentType.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
             override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
@@ -2252,7 +2255,14 @@ class MainActivity : Activity() {
     ) {
         val titleValue = titleInput.text.toString().trim()
         val producerValue = producerInput.text.toString().trim()
-        val type = if (contentType.selectedItemPosition == 1) "episode" else "movie"
+        val type = when (contentType.selectedItemPosition) {
+            1 -> "episode"
+            2 -> "movie_part"
+            3 -> "animation"
+            4 -> "short_clip"
+            5 -> "sermon"
+            else -> "movie"
+        }
         val parentKey = parentTitles.getOrNull(parentTitle.selectedItemPosition - 1)?.first
         val parentContentId = parentKey?.takeIf { it.startsWith("movie:") || it.startsWith("series:") }?.substringAfter(":")
         val parentSubmissionId = parentKey?.takeIf { it.startsWith("submission:") }?.removePrefix("submission:")
@@ -2314,7 +2324,7 @@ class MainActivity : Activity() {
                     .put("genres", JSONArray(genresInput.text.toString().split(",").map { it.trim() }.filter { it.isNotBlank() }))
                     .put("content_rating", ratingInput.text.toString().trim().ifBlank { JSONObject.NULL })
                     .put("content_type", type)
-                    .put("parent_content_id", if (type == "episode") parentContentId ?: JSONObject.NULL else JSONObject.NULL)
+                    .put("parent_content_id", if (type == "episode" || type == "movie_part") parentContentId ?: JSONObject.NULL else JSONObject.NULL)
                     .put("parent_submission_id", if (type == "episode") parentSubmissionId ?: JSONObject.NULL else JSONObject.NULL)
                     .put("intro_id", introId ?: JSONObject.NULL)
                     .put("season_number", seasonNo ?: JSONObject.NULL).put("episode_number", episodeNo ?: JSONObject.NULL)
