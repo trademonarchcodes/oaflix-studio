@@ -477,7 +477,9 @@ class MainActivity : Activity() {
             header.addView(button("⌕  Search", { showGlobalSearchDialog() }), LinearLayout.LayoutParams(dp(142), dp(42)).apply { leftMargin = dp(10) })
         } else {
             header.addView(button("⌕", { showGlobalSearchDialog() }), LinearLayout.LayoutParams(dp(36), dp(38)).apply { leftMargin = dp(3) })
-            lateinit var profileButton: TextView\n            profileButton = button("♙", { showProfileMenu(profileButton) })\n            header.addView(profileButton, LinearLayout.LayoutParams(dp(36), dp(38)).apply { leftMargin = dp(3) })
+            lateinit var profileButton: TextView
+            profileButton = button("♙", { showProfileMenu(profileButton) })
+            header.addView(profileButton, LinearLayout.LayoutParams(dp(36), dp(38)).apply { leftMargin = dp(3) })
         }
         val bellWrap = android.widget.FrameLayout(this).apply {
             isClickable = true; isFocusable = true
