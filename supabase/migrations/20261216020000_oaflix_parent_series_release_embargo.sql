@@ -66,6 +66,27 @@ create policy "OAFLIX users read authorized media"
         where m.video_path = objects.name
           and public.oaflix_movie_is_playable(m.id)
       )
+      or exists (
+        select 1
+        from public.movies m
+        cross join lateral jsonb_array_elements(coalesce(m.playback_sources, '[]'::jsonb)) rendition
+        where rendition->>'path' = objects.name
+          and public.oaflix_movie_is_playable(m.id)
+      )
+      or exists (
+        select 1
+        from public.movies m
+        cross join lateral jsonb_array_elements(coalesce(m.subtitle_tracks, '[]'::jsonb)) subtitle
+        where subtitle->>'path' = objects.name
+          and public.oaflix_movie_is_playable(m.id)
+      )
+      or exists (
+        select 1
+        from public.movies m
+        cross join lateral jsonb_array_elements(coalesce(m.audio_tracks, '[]'::jsonb)) audio
+        where audio->>'path' = objects.name
+          and public.oaflix_movie_is_playable(m.id)
+      )
     )
   );
 
