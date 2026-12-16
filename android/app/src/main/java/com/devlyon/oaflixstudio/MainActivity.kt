@@ -131,13 +131,13 @@ class MainActivity : Activity() {
     private val subtitlePickerCodes = mapOf("English" to 4110, "French" to 4111, "Yoruba" to 4112, "Spanish" to 4113)
     private val audioPickerCodes = mapOf("English" to 4120, "French" to 4121, "Yoruba" to 4122)
     // OAFLIX Studio design tokens: charcoal foundations, signal red and cool neutral typography.
-    private val bg = Color.rgb(9, 10, 13)
-    private val panel = Color.rgb(20, 22, 27)
-    private val panelRaised = Color.rgb(29, 32, 39)
-    private val red = Color.rgb(229, 9, 20)
-    private val redSoft = Color.rgb(255, 112, 122)
-    private val muted = Color.rgb(161, 168, 180)
-    private val white = Color.rgb(248, 249, 252)
+    private val bg = Color.rgb(8, 8, 9)
+    private val panel = Color.rgb(24, 24, 28)
+    private val panelRaised = Color.rgb(31, 31, 36)
+    private val red = Color.rgb(215, 25, 32)
+    private val redSoft = Color.rgb(255, 94, 101)
+    private val muted = Color.rgb(161, 161, 170)
+    private val white = Color.rgb(255, 255, 255)
     private val displayFace = Typeface.create("sans-serif-black", Typeface.NORMAL)
     private val bodyFace = Typeface.create("sans-serif", Typeface.NORMAL)
     private val isSuperAdmin: Boolean get() = role == "super_admin"
@@ -434,15 +434,15 @@ class MainActivity : Activity() {
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(22), dp(16), dp(22), dp(13))
+            setPadding(if (isWideLayout) dp(22) else dp(10), if (isWideLayout) dp(16) else dp(9), if (isWideLayout) dp(22) else dp(10), if (isWideLayout) dp(13) else dp(9))
             background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
                 intArrayOf(Color.rgb(25, 13, 17), Color.rgb(12, 10, 12)))
         }
         val brand = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        brand.addView(OaflixBrandMark.image(this, 48), LinearLayout.LayoutParams(dp(48), dp(48)))
+        brand.addView(OaflixBrandMark.image(this, if (isWideLayout) 48 else 36), LinearLayout.LayoutParams(dp(if (isWideLayout) 48 else 36), dp(if (isWideLayout) 48 else 36)))
         val brandCaption = column().apply { setPadding(dp(8), 0, 0, 0) }
-        brandCaption.addView(text("OAFLIX", 18f, white, true).apply { letterSpacing = .04f })
-        brandCaption.addView(text("STUDIO  /  " + when { isSuperAdmin -> "ADMIN"; isModerator -> "MODERATION"; else -> "CREATOR" }, 8f, redSoft, true).apply { letterSpacing = .10f })
+        brandCaption.addView(text("OAFLIX", if (isWideLayout) 18f else 15f, white, true).apply { letterSpacing = .04f })
+        brandCaption.addView(text("STUDIO  /  " + when { isSuperAdmin -> "ADMIN"; isModerator -> "MODERATION"; else -> "CREATOR" }, 7f, redSoft, true).apply { letterSpacing = .06f })
         brand.addView(brandCaption)
         if (useSidebar) {
             val menu = TextView(this).apply {
@@ -453,7 +453,7 @@ class MainActivity : Activity() {
                 isClickable = true; isFocusable = true
                 setOnClickListener { toggleAdminDrawer(true) }
             }
-            header.addView(menu, LinearLayout.LayoutParams(dp(52), dp(48)))
+            header.addView(menu, LinearLayout.LayoutParams(dp(if (isWideLayout) 52 else 40), dp(44)))
         }
         header.addView(brand, LinearLayout.LayoutParams(0, -2, 1f))
         val rolePill = TextView(this).apply {
@@ -462,14 +462,14 @@ class MainActivity : Activity() {
             setPadding(dp(12), dp(8), dp(12), dp(8)); background = surface(panelRaised, Color.rgb(93, 38, 43))
             typeface = bodyFace
         }
-        rolePill.isClickable = true
+        rolePill.visibility = if (isWideLayout) View.VISIBLE else View.GONE\n        rolePill.isClickable = true
         rolePill.isFocusable = true
         rolePill.setOnClickListener { showProfileMenu(rolePill) }
         header.addView(rolePill)
         if (isWideLayout) {
             header.addView(button("⌕  Search", { showGlobalSearchDialog() }), LinearLayout.LayoutParams(dp(142), dp(42)).apply { leftMargin = dp(10) })
         } else {
-            header.addView(button("⌕", { showGlobalSearchDialog() }), LinearLayout.LayoutParams(dp(42), dp(42)).apply { leftMargin = dp(5) })
+            header.addView(button("⌕", { showGlobalSearchDialog() }), LinearLayout.LayoutParams(dp(36), dp(38)).apply { leftMargin = dp(3) })\n            header.addView(button("♙", { showProfileMenu(brand) }), LinearLayout.LayoutParams(dp(36), dp(38)).apply { leftMargin = dp(3) })
         }
         val bellWrap = android.widget.FrameLayout(this).apply {
             isClickable = true; isFocusable = true
@@ -480,7 +480,7 @@ class MainActivity : Activity() {
             text = "🔔"; textSize = 23f; gravity = Gravity.CENTER
             setTextColor(white); contentDescription = "Notifications"
         }
-        bellWrap.addView(bell, android.widget.FrameLayout.LayoutParams(dp(48), dp(48)))
+        bellWrap.addView(bell, android.widget.FrameLayout.LayoutParams(dp(if (isWideLayout) 48 else 40), dp(if (isWideLayout) 48 else 40)))
         val bellBadge = TextView(this).apply {
             text = ""; textSize = 9f; gravity = Gravity.CENTER
             setTextColor(white); setPadding(dp(4), 0, dp(4), 0)
@@ -489,7 +489,7 @@ class MainActivity : Activity() {
         }
         notificationBellBadge = bellBadge
         bellWrap.addView(bellBadge, android.widget.FrameLayout.LayoutParams(dp(19), dp(19), Gravity.TOP or Gravity.END))
-        header.addView(bellWrap, LinearLayout.LayoutParams(dp(48), dp(48)).apply { leftMargin = dp(8) })
+        header.addView(bellWrap, LinearLayout.LayoutParams(dp(if (isWideLayout) 48 else 40), dp(if (isWideLayout) 48 else 40)).apply { leftMargin = dp(if (isWideLayout) 8 else 3) })
         workspace.addView(header)
         workspace.addView(View(this).apply { setBackgroundColor(Color.rgb(115, 31, 43)) }, LinearLayout.LayoutParams(-1, dp(1)))
         val scroller = ScrollView(this).apply { clipToPadding = false; isFillViewport = true }
