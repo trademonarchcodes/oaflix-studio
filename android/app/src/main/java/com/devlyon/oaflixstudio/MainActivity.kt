@@ -93,6 +93,7 @@ class MainActivity : Activity() {
     private var notificationBellBadge: TextView? = null
     private var unreadNotificationCount = 0
     private var submissionInProgress = false
+    private var seriesCreationInProgress = false
     private val notificationRefreshHandler = Handler(Looper.getMainLooper())
     private val notificationRefreshRunnable = object : Runnable {
         override fun run() {
@@ -2159,15 +2160,22 @@ class MainActivity : Activity() {
         wrap.addView(text("CREATE A SERIES TITLE", 10f, redSoft, true))
         wrap.addView(text("This creates the parent series with your selected cover artwork. Your episode will be linked to it.", 11f, muted))
         wrap.addView(seriesTitle); wrap.addView(producer); wrap.addView(synopsis)
-        AlertDialog.Builder(this).setTitle("New series")
+        val dialog = AlertDialog.Builder(this).setTitle("New series")
             .setView(wrap).setNegativeButton("Cancel", null)
-            .setPositiveButton("CREATE SERIES") { _, _ ->
+            .setPositiveButton("CREATE SERIES", null).create()
+        dialog.setOnShowListener {
+            val submit = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+            submit.setOnClickListener {
+                if (seriesCreationInProgress) return@setOnClickListener
                 val name = seriesTitle.text.toString().trim()
                 val producerName = producer.text.toString().trim()
                 if (name.isBlank() || producerName.isBlank()) {
                     Toast.makeText(this, "Series title and producer are required.", Toast.LENGTH_LONG).show()
-                    return@setPositiveButton
+                    return@setOnClickListener
                 }
+                seriesCreationInProgress = true
+                submit.isEnabled = false
+                submit.text = "SUBMITTING…"
                 thread {
                     try {
                         val payload = JSONObject()
@@ -2195,16 +2203,27 @@ class MainActivity : Activity() {
                             JSONObject().put("poster_path", "$basePath/poster.$extension").put("status", "pending"))
                         if (savedCode !in 200..299) throw Exception("Series was created but its artwork could not be saved: " + savedRaw.take(160))
                         runOnUiThread {
+                            seriesCreationInProgress = false
+                            submit.text = "SUBMITTED ✓"
                             selectedPosterUri = null
                             seriesCoverStatus?.text = "No series cover selected."
-                            Toast.makeText(this, "Series title submitted for review. It is ready to attach to an episode.", Toast.LENGTH_LONG).show()
+                            Toast.makeText(this, "Success! Your series has been submitted for review and is ready for episodes.", Toast.LENGTH_LONG).show()
+                            dialog.dismiss()
                             onCreated(id, name)
                         }
                     } catch (e: Exception) {
-                        runOnUiThread { Toast.makeText(this, e.message ?: "Could not create the series.", Toast.LENGTH_LONG).show() }
+                        runOnUiThread {
+                            seriesCreationInProgress = false
+                            submit.isEnabled = true
+                            submit.text = "CHECK MY SUBMISSIONS"
+                            submit.setOnClickListener { dialog.dismiss(); openTab("My Submissions") }
+                            Toast.makeText(this, friendlyErrorMessage(e, "We couldn't confirm that the series was created. Check My Submissions before trying again."), Toast.LENGTH_LONG).show()
+                        }
                     }
                 }
-            }.show()
+            }
+        }
+        dialog.show()
     }
 
     private fun chooseSubmissionFile(requestCode: Int, mime: String) {
