@@ -16,6 +16,11 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.LinearGradient
+import android.graphics.Shader
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -910,6 +915,72 @@ class MainActivity : Activity() {
         val custom = button("CUSTOM", { showCustomDashboardRange() }, dashboardRangeStart != null)
         row.addView(custom, LinearLayout.LayoutParams(0, dp(39), 1.25f))
         content.addView(row, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
+    }
+
+    private fun referenceLineChart(values: List<Int>, labels: List<String>): View {
+        return object : View(this) {
+            private val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.rgb(54, 54, 62)
+                strokeWidth = dp(1).toFloat()
+            }
+            private val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = red
+                style = Paint.Style.STROKE
+                strokeWidth = dp(2).toFloat()
+                strokeCap = Paint.Cap.ROUND
+                strokeJoin = Paint.Join.ROUND
+            }
+            private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(255, 110, 116) }
+            private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = muted
+                textSize = dp(9).toFloat()
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            }
+            override fun onDraw(canvas: Canvas) {
+                super.onDraw(canvas)
+                if (values.isEmpty()) return
+                val left = dp(28).toFloat()
+                val right = (width - dp(8)).toFloat()
+                val top = dp(10).toFloat()
+                val bottom = (height - dp(25)).toFloat()
+                val plotHeight = (bottom - top).coerceAtLeast(dp(20).toFloat())
+                val plotWidth = (right - left).coerceAtLeast(dp(20).toFloat())
+                for (grid in 0..3) {
+                    val y = top + plotHeight * grid / 3f
+                    canvas.drawLine(left, y, right, y, gridPaint)
+                }
+                val maximum = (values.maxOrNull() ?: 0).coerceAtLeast(1).toFloat()
+                val points = values.mapIndexed { index, value ->
+                    val x = if (values.size == 1) left else left + plotWidth * index / (values.size - 1).toFloat()
+                    val y = bottom - (value / maximum) * plotHeight
+                    x to y
+                }
+                val line = Path().apply {
+                    points.forEachIndexed { index, point ->
+                        if (index == 0) moveTo(point.first, point.second) else lineTo(point.first, point.second)
+                    }
+                }
+                val fill = Path().apply {
+                    moveTo(points.first().first, bottom)
+                    points.forEach { lineTo(it.first, it.second) }
+                    lineTo(points.last().first, bottom)
+                    close()
+                }
+                val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    shader = LinearGradient(left, top, left, bottom,
+                        intArrayOf(Color.argb(105, 215, 25, 32), Color.argb(5, 215, 25, 32)),
+                        null, Shader.TileMode.CLAMP)
+                }
+                canvas.drawPath(fill, fillPaint)
+                canvas.drawPath(line, linePaint)
+                points.forEach { canvas.drawCircle(it.first, it.second, dp(3).toFloat(), dotPaint) }
+                labels.forEachIndexed { index, label ->
+                    val x = if (labels.size == 1) left else left + plotWidth * index / (labels.size - 1).toFloat()
+                    val textWidth = labelPaint.measureText(label)
+                    canvas.drawText(label, (x - textWidth / 2).coerceIn(left, right - textWidth), height - dp(5).toFloat(), labelPaint)
+                }
+            }
+        }
     }
 
     private fun loadAdminReferenceMetrics() {
@@ -3703,21 +3774,10 @@ class MainActivity : Activity() {
                         }.sumOf { it.value }
                         Triple(bucketStart, bucketEnd, count)
                     }
-                    val maxPlays = bucketValues.maxOfOrNull { it.third }?.coerceAtLeast(1) ?: 1
-                    bucketValues.forEach { (bucketStart, bucketEnd, count) ->
-                        val label = if (bucketStart == bucketEnd) bucketStart.toString().substring(5) else
-                            bucketStart.toString().substring(5) + "–" + bucketEnd.toString().substring(5)
-                        val line = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-                        line.addView(text(label, 8f, muted), LinearLayout.LayoutParams(dp(76), -2))
-                        val bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
-                            max = maxPlays; progress = count
-                            progressTintList = android.content.res.ColorStateList.valueOf(red)
-                            progressBackgroundTintList = android.content.res.ColorStateList.valueOf(Color.rgb(56, 48, 52))
-                        }
-                        line.addView(bar, LinearLayout.LayoutParams(0, dp(7), 1f).apply { leftMargin = dp(5); rightMargin = dp(8) })
-                        line.addView(text(count.toString(), 9f, white, true), LinearLayout.LayoutParams(dp(28), -2))
-                        card.addView(line, LinearLayout.LayoutParams(-1, dp(19)))
-                    }
+                    val chartValues = bucketValues.map { it.third }
+                    val chartLabels = bucketValues.map { it.first.toString().substring(5) }
+                    card.addView(referenceLineChart(chartValues, chartLabels),
+                        LinearLayout.LayoutParams(-1, dp(178)).apply { topMargin = dp(3) })
                     card.addView(text("Activity reflects recorded movie-view events. Audience counts distinct signed-in accounts.", 9f, muted).apply { setPadding(0, dp(8), 0, 0) })
                 }
             } catch (e: Exception) {
