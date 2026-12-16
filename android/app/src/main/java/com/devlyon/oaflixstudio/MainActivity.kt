@@ -1399,7 +1399,7 @@ class MainActivity : Activity() {
                 loadReferenceRecentActivity()
             }
             else -> {
-                sectionLabel("YOUR PERFORMANCE")
+                sectionLabel("CREATOR OVERVIEW")
                 referenceMetricGrid(listOf(
                     Triple("Published titles", "…", "Your approved work"),
                     Triple("Total views", "…", "Audience reach"),
