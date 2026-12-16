@@ -451,7 +451,7 @@ class MainActivity : Activity() {
                 contentDescription = "Open navigation menu"
                 setPadding(dp(10), dp(4), dp(14), dp(4))
                 isClickable = true; isFocusable = true
-                setOnClickListener { toggleAdminDrawer(true) }
+                setOnClickListener { if (isWideLayout) toggleAdminDrawer(!sidebarExpanded) else toggleAdminDrawer(true) }
             }
             header.addView(menu, LinearLayout.LayoutParams(dp(if (isWideLayout) 52 else 40), dp(44)))
         }
