@@ -3957,7 +3957,7 @@ class MainActivity : Activity() {
                     metricRow(Triple("Published", publishedCount.toString(), "Live in OAFLIX Viewer"), Triple("Approved", approvedCount.toString(), "Passed review, not necessarily live"))
                     metricRow(Triple("In review", pendingCount.toString(), "Awaiting moderation"), Triple("Drafts", draftCount.toString(), "Still in progress"))
                     metricRow(Triple("Submissions", submissions.length().toString(), "All your projects"), Triple("Watch progress", activeWatchProgress.toString(), "Viewer progress records"))
-                    metricRow(Triple("Average completion", "$averageCompletion%", "Average across saved viewing sessions"), Triple("Downloads", totalDownloads.toString(), "Offline downloads"))
+                    card("Average completion", "$averageCompletion%", "Average across saved viewing sessions")
                     content.addView(text("Performance and viewing progress are calculated securely from OAFLIX Viewer activity for your published titles.", 10f, muted).apply { setPadding(0, dp(10), 0, 0) })
                 }
             } catch (e: Exception) {
