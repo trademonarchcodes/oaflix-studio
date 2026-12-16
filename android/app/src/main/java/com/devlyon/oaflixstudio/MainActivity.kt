@@ -2476,6 +2476,33 @@ class MainActivity : Activity() {
         return code to response
     }
 
+    private fun previewPrivateVideo(objectPath: String, title: String) {
+        if (!isSuperAdmin && !isModerator) return
+        val path = objectPath.trim().removePrefix("/")
+        if (path.isBlank() || path == "null") { Toast.makeText(this, "No uploaded video is available to preview.", Toast.LENGTH_LONG).show(); return }
+        thread {
+            try {
+                val encodedPath = path.split("/").joinToString("/") { java.net.URLEncoder.encode(it, "UTF-8").replace("+", "%20") }
+                val connection = (URL("$base/storage/v1/object/sign/oaflix-media/$encodedPath").openConnection() as HttpURLConnection)
+                connection.requestMethod = "POST"; connection.connectTimeout = 15000; connection.readTimeout = 20000
+                connection.setRequestProperty("apikey", key); connection.setRequestProperty("Authorization", "Bearer $token")
+                connection.setRequestProperty("Content-Type", "application/json"); connection.doOutput = true
+                connection.outputStream.use { it.write(JSONObject().put("expiresIn", 900).toString().toByteArray(Charsets.UTF_8)) }
+                val status = connection.responseCode
+                val raw = (if (status in 200..299) connection.inputStream else connection.errorStream)?.bufferedReader()?.use { it.readText() }.orEmpty()
+                connection.disconnect()
+                if (status !in 200..299) throw Exception("Secure preview link could not be created (HTTP $status).")
+                val json = JSONObject(raw)
+                val signedPath = json.optString("signedURL").ifBlank { json.optString("signedUrl") }
+                if (signedPath.isBlank()) throw Exception("The secure preview link was missing.")
+                val previewUrl = if (signedPath.startsWith("http")) signedPath else base + (if (signedPath.startsWith("/")) "" else "/") + signedPath
+                runOnUiThread {
+                    try { startActivity(Intent.createChooser(Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(previewUrl), "video/*").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), "Preview $title")) }
+                    catch (_: Exception) { Toast.makeText(this, "No compatible video player is installed.", Toast.LENGTH_LONG).show() }
+                }
+            } catch (e: Exception) { runOnUiThread { Toast.makeText(this, friendlyErrorMessage(e, "Could not open the secure video preview."), Toast.LENGTH_LONG).show() } }
+        }
+    }
     private fun saveNativeSubmission(
         titleInput: EditText, producerInput: EditText, directorInput: EditText,
         runtimeInput: EditText, introStartInput: EditText, introEndInput: EditText, synopsisInput: EditText, genresInput: EditText,
@@ -3312,6 +3339,12 @@ class MainActivity : Activity() {
         content.addView(title,LinearLayout.LayoutParams(-1,dp(52)).apply{bottomMargin=dp(8)})
         content.addView(button("CHOOSE OFFICIAL INTRO VIDEO",{chooseSubmissionFile(brandIntroPickerCode,"video/*")},true))
         content.addView(selected)
+        content.addView(button("▶  PREVIEW SELECTED INTRO", {
+            val chosen = selectedBrandIntroUri
+            if (chosen == null) Toast.makeText(this, "Choose an intro video first.", Toast.LENGTH_SHORT).show()
+            else try { startActivity(Intent.createChooser(Intent(Intent.ACTION_VIEW).setDataAndType(chosen, "video/*").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Preview OAFLIX opening")) }
+            catch (_: Exception) { Toast.makeText(this, "No compatible video player is installed.", Toast.LENGTH_LONG).show() }
+        }))
         content.addView(text("MP4, WebM or MOV · maximum source size 2 GB · large videos are compressed for upload.",10f,muted))
         val progress=text("",11f,muted);content.addView(progress)
         content.addView(button("UPLOAD & SET AS OFFICIAL OAFLIX INTRO",{
@@ -3342,9 +3375,20 @@ class MainActivity : Activity() {
         val history=text("Loading current official intro…",12f,muted);content.addView(history,LinearLayout.LayoutParams(-1,-2).apply{topMargin=dp(18)})
         thread{
             try{
-                val r=request("/rest/v1/video_intros?select=id,title,is_active,is_default,created_at&intro_kind=eq.brand&order=created_at.desc&limit=20")
+                val r=request("/rest/v1/video_intros?select=id,title,storage_path,is_active,is_default,created_at&intro_kind=eq.brand&order=created_at.desc&limit=20")
                 val rows=JSONArray(r.second)
-                runOnUiThread{history.text=if(r.first in 200..299&&rows.length()>0)(0 until rows.length()).joinToString("\n"){i->val row=rows.getJSONObject(i);(if(row.optBoolean("is_default"))"● CURRENT DEFAULT  " else "○ ARCHIVED  ")+row.optString("title")}else if(r.first in 200..299)"No official intro uploaded yet." else "Could not load intro history."}
+                runOnUiThread {
+                    history.text = if (r.first in 200..299) "OFFICIAL INTRO LIBRARY · " + rows.length() + " video(s)" else "Could not load intro history."
+                    if (r.first in 200..299) for (i in 0 until rows.length()) {
+                        val row = rows.getJSONObject(i)
+                        val entry = column().apply { setPadding(dp(13), dp(11), dp(13), dp(11)); background = surface(panel, Color.rgb(65,42,46)) }
+                        entry.addView(text((if (row.optBoolean("is_default")) "● CURRENT DEFAULT  " else "○ ARCHIVED  ") + row.optString("title"), 12f, white, true))
+                        entry.addView(text(if (row.optBoolean("is_active")) "ACTIVE" else "INACTIVE", 9f, muted))
+                        val path = row.optString("storage_path")
+                        if (path.isNotBlank() && path != "null") entry.addView(button("▶  PREVIEW THIS INTRO", { previewPrivateVideo(path, row.optString("title", "OAFLIX intro")) }))
+                        content.addView(entry, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(7) })
+                    }
+                }
             }catch(_:Exception){runOnUiThread{history.text="Could not load intro history."}}
         }
     }
@@ -3537,6 +3581,11 @@ class MainActivity : Activity() {
                         tile.addView(statusLabel, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(10); bottomMargin = dp(5) })
                         if (isSuperAdmin && item.optString("publisher_id") == userId && item.optString("status") in listOf("draft", "pending", "rejected")) {
                             tile.addView(button("EDIT MY SUBMISSION / REPLACE MEDIA", { editCreatorSubmission(item) }, true))
+                        }
+                        if (hasVideo && (isSuperAdmin || isModerator)) {
+                            tile.addView(button("▶  PREVIEW UPLOADED VIDEO", { previewPrivateVideo(item.optString("video_path"), item.optString("title", "submission")) }, true), LinearLayout.LayoutParams(-1, dp(46)).apply { topMargin = dp(10); bottomMargin = dp(4) })
+                        } else if (!hasVideo && contentType != "series") {
+                            tile.addView(text("VIDEO PREVIEW UNAVAILABLE — the publisher has not uploaded the main video yet.", 10f, muted))
                         }
                         val requestedDate = item.optString("requested_release_at", "")
                         if (requestedDate.isNotBlank() && requestedDate != "null") {
