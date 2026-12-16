@@ -630,6 +630,8 @@ class MainActivity : Activity() {
                         actionTile("▣", "Content library", "Manage films, series, artwork and metadata", "Library")
                         actionTile("✓", "Review centre", "Approve, schedule or return submissions", "Reviews")
                         actionTile("♙", "Creator network", "Memberships, applications and access", "Creators")
+                        actionTile("✦", "Creator applications", "Review requests to join the creator community", "Applications")
+                        actionTile("✉", "Viewer feedback", "Read viewer suggestions, reports and messages", "Feedback")
                         actionTile("▶", "Official OAFLIX intro", "Upload and manage the platform opening video", "Brand Intro")
                     }
                     isModerator -> {
