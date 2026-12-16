@@ -2025,9 +2025,49 @@ class MainActivity : Activity() {
                             } else JSONObject.NULL)
                             .put("p_admin_notes", notes.ifBlank { JSONObject.NULL })
                         val (code, raw) = request("/rest/v1/rpc/admin_review_movie_submission", "POST", payload)
+                        var rejectionCleanupNote = ""
+                        if (code in 200..299 && decision == "rejected") {
+                            try {
+                                val details = request("/rest/v1/movie_submissions?select=poster_path,video_path,trailer_path,playback_sources,subtitle_tracks,audio_tracks&id=eq.$id")
+                                if (details.first !in 200..299) throw Exception("Could not read rejected media paths.")
+                                val rows = JSONArray(details.second)
+                                val paths = linkedSetOf<String>()
+                                if (rows.length() > 0) {
+                                    val row = rows.getJSONObject(0)
+                                    listOf("poster_path", "video_path", "trailer_path").forEach { key ->
+                                        row.optString(key).takeIf { it.isNotBlank() && it != "null" }?.let { paths.add(it) }
+                                    }
+                                    listOf("playback_sources", "subtitle_tracks", "audio_tracks").forEach { key ->
+                                        val entries = row.optJSONArray(key) ?: JSONArray()
+                                        for (index in 0 until entries.length()) {
+                                            entries.optJSONObject(index)?.optString("path")?.takeIf { it.isNotBlank() }?.let { paths.add(it) }
+                                        }
+                                    }
+                                }
+                                val removed = request("/rest/v1/movie_submissions?id=eq.$id&status=eq.rejected", "DELETE")
+                                if (removed.first !in 200..299) throw Exception("Rejected record cleanup failed.")
+                                var failedFiles = 0
+                                paths.forEach { storedPath ->
+                                    val encoded = storedPath.split("/").joinToString("/") { java.net.URLEncoder.encode(it, "UTF-8").replace("+", "%20") }
+                                    val connection = URL("$base/storage/v1/object/oaflix-media/$encoded").openConnection() as HttpURLConnection
+                                    connection.requestMethod = "DELETE"
+                                    connection.connectTimeout = 15000
+                                    connection.readTimeout = 20000
+                                    connection.setRequestProperty("apikey", key)
+                                    connection.setRequestProperty("Authorization", "Bearer $token")
+                                    val fileStatus = connection.responseCode
+                                    if (fileStatus !in 200..299 && fileStatus != 404) failedFiles++
+                                    (if (fileStatus in 200..299) connection.inputStream else connection.errorStream)?.close()
+                                    connection.disconnect()
+                                }
+                                if (failedFiles > 0) rejectionCleanupNote = " Record removed; $failedFiles media file(s) need storage cleanup."
+                            } catch (cleanupError: Exception) {
+                                rejectionCleanupNote = " Rejection saved, but cleanup needs attention: " + (cleanupError.message ?: "unknown error")
+                            }
+                        }
                         runOnUiThread {
                             if (code in 200..299) {
-                                Toast.makeText(this, if (decision == "approved") "Approved and published successfully." else "Submission rejected.", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(this, if (decision == "approved") "Approved and published successfully." else "Submission rejected." + rejectionCleanupNote, Toast.LENGTH_LONG).show()
                                 openTab(if (decision == "approved") "Approved" else "Reviews")
                             } else {
                                 val detail = try {
