@@ -2643,6 +2643,13 @@ class MainActivity : Activity() {
                 }
             } catch (e: Exception) {
                 runOnUiThread {
+                    submissionInProgress = false
+                    actionButtons.forEach { it.isEnabled = false; it.alpha = 0.72f }
+                    actionButtons.lastOrNull()?.apply {
+                        isEnabled = true
+                        text = "CHECK MY SUBMISSIONS"
+                        setOnClickListener { openTab("My Submissions") }
+                    }
                     status.setTextColor(red)
                     status.text = friendlyErrorMessage(e, "We couldn't confirm that your submission went through. Check My Submissions before trying again.")
                 }
