@@ -107,9 +107,12 @@ class MainActivity : Activity() {
         }
     }
     private var selectedVideoUri: Uri? = null
+    private var selectedPublisherIntroUri: Uri? = null
+    private var publisherIntroFileStatus: TextView? = null
     private var selectedBrandIntroUri: Uri? = null
     private var brandIntroFileStatus: TextView? = null
     private val brandIntroPickerCode = 4199
+    private val publisherIntroPickerCode = 4201
     private val renditionUris = linkedMapOf<String, Uri>()
     private val subtitleUris = linkedMapOf<String, Uri>()
     private val audioUris = linkedMapOf<String, Uri>()
@@ -898,6 +901,16 @@ class MainActivity : Activity() {
         form.addView(text("OPTIONAL PUBLISHER INTRO / RECAP · SKIPPABLE", 9f, redSoft, true).apply { setPadding(0, dp(10), 0, dp(4)) })
         form.addView(introAsset, LinearLayout.LayoutParams(-1, dp(52)))
         form.addView(introAssetStatus)
+        val publisherIntroStatus = text("No separate intro video selected.", 10f, muted)
+        publisherIntroFileStatus = publisherIntroStatus
+        form.addView(button("CHOOSE SEPARATE INTRO VIDEO", {
+            chooseSubmissionFile(publisherIntroPickerCode, "video/*")
+            publisherIntroStatus.text = "Choose a short intro or recap video in the file picker."
+        }))
+        form.addView(publisherIntroStatus)
+        form.addView(button("UPLOAD INTRO TO MY LIBRARY", {
+            uploadPublisherIntro(introAsset, introAssets, introAssetStatus, publisherIntroStatus)
+        }))
         listOf(seasonInput, episodeInput, partInput, episodeTitleInput).forEach { form.addView(it, LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(7) }) }
         fun syncTypeFields() {
             val isSeriesEpisode = contentType.selectedItemPosition == 1
@@ -1042,6 +1055,60 @@ class MainActivity : Activity() {
         content.addView(form)
     }
 
+    private fun uploadPublisherIntro(
+        spinner: Spinner,
+        introAssets: MutableList<Pair<String, String>>,
+        status: TextView,
+        fileStatus: TextView
+    ) {
+        val source = selectedPublisherIntroUri
+        if (source == null) {
+            Toast.makeText(this, "Choose a separate intro video first.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val sourceMime = contentResolver.getType(source) ?: ""
+        if (sourceMime !in listOf("video/mp4", "video/webm", "video/quicktime") || fileSize(source) > 2L * 1024 * 1024 * 1024) {
+            Toast.makeText(this, "Intro video must be MP4, WebM or MOV and no larger than 2 GB.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val title = displayFile(source).substringBefore(" •").substringBeforeLast('.').ifBlank { "My publisher intro" }
+        status.text = "Preparing your separate intro video…"
+        thread {
+            try {
+                val prepared = compressVideoForUpload(source, status)
+                val compressed = prepared != source
+                val mime = if (compressed) "video/mp4" else sourceMime
+                val ext = when (mime) { "video/webm" -> "webm"; "video/quicktime" -> "mov"; else -> "mp4" }
+                val path = "$userId/studio/intros/publisher-${System.currentTimeMillis()}.$ext"
+                val upload = uploadStudioObject(prepared, path, mime)
+                if (compressed) prepared.path?.let { File(it).delete() }
+                if (upload.first !in 200..299) throw Exception("Intro upload failed: " + upload.second.take(150))
+                val payload = JSONObject()
+                    .put("title", title)
+                    .put("intro_kind", "publisher")
+                    .put("storage_path", path)
+                    .put("is_active", true)
+                    .put("is_default", false)
+                    .put("created_by", userId)
+                val saved = request("/rest/v1/video_intros?select=id,title,intro_kind", "POST", payload)
+                if (saved.first !in 200..299) throw Exception("Intro uploaded but could not be added to your library: " + saved.second.take(160))
+                val id = JSONArray(saved.second).getJSONObject(0).getString("id")
+                runOnUiThread {
+                    introAssets.add(id to "$title · publisher")
+                    spinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item,
+                        listOf("Use platform default / no custom intro") + introAssets.map { it.second })
+                    spinner.setSelection(introAssets.size)
+                    selectedPublisherIntroUri = null
+                    fileStatus.text = "Saved separately and selected for this submission: $title"
+                    status.text = "Your publisher intro is ready. It will play separately before the main episode video."
+                    Toast.makeText(this, "Publisher intro added to your library.", Toast.LENGTH_LONG).show()
+                }
+            } catch (e: Exception) {
+                runOnUiThread { status.text = e.message ?: "Could not upload the publisher intro." }
+            }
+        }
+    }
+
     private fun createSeriesDraft(onCreated: (String, String) -> Unit) {
         val poster = selectedPosterUri
         if (poster == null) {
@@ -1132,6 +1199,9 @@ class MainActivity : Activity() {
         } else if (requestCode == videoPickerCode) {
             selectedVideoUri = uri
             if (::videoFileStatus.isInitialized) videoFileStatus.text = displayFile(uri)
+        } else if (requestCode == publisherIntroPickerCode) {
+            selectedPublisherIntroUri = uri
+            runOnUiThread { publisherIntroFileStatus?.text = displayFile(uri) }
         } else if (requestCode == brandIntroPickerCode) {
             selectedBrandIntroUri = uri
             runOnUiThread { brandIntroFileStatus?.text = displayFile(uri) }
