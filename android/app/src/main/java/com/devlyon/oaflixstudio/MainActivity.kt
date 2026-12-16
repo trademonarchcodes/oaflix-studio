@@ -240,7 +240,7 @@ class MainActivity : Activity() {
         if (auth && token.isNotBlank()) c.setRequestProperty("Authorization", "Bearer $token")
         if (body != null) {
             c.doOutput = true; c.setRequestProperty("Content-Type", "application/json")
-            if (method == "POST" && path.startsWith("/rest/v1/movie_submissions?select=id")) {
+            if (method == "POST" && path.startsWith("/rest/v1/") && path.contains("?select=")) {
                 c.setRequestProperty("Prefer", "return=representation")
             }
             c.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
