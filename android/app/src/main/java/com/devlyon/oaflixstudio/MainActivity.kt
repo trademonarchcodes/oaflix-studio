@@ -217,8 +217,8 @@ class MainActivity : Activity() {
         val target = pendingPushTargetTab
         val allowed = when {
             isSuperAdmin -> setOf("Overview", "Library", "Reviews", "Approved", "Creators", "Analytics", "Applications", "Feedback", "Genres", "Audit Logs", "Brand Intro", "Submit", "Series", "Upload Content", "Learn", "Notifications", "Profile", "Account Profile", "My Studio", "Settings", "Update", "More")
-            isModerator -> setOf("Overview", "Reviews", "Notifications", "Profile", "Account Profile", "My Studio", "Settings", "Update", "More")
-            else -> setOf("Overview", "Library", "Submit", "Series", "Upload Content", "Learn", "Notifications", "Profile", "Account Profile", "My Studio", "Settings", "Update", "More")
+            isModerator -> setOf("Overview", "Reviews", "Notifications", "Profile", "Account Profile", "My Studio", "Settings", "Update")
+            else -> setOf("Overview", "Library", "Submit", "Series", "Upload Content", "My Submissions", "Learn", "Notifications", "Profile", "Account Profile", "My Studio", "Settings", "Update")
         }
         if (target.isNotBlank() || pendingPushNotificationId.isNotBlank()) openTab(if (target.isBlank() || target !in allowed) "Notifications" else target)
         val notificationId = pendingPushNotificationId
@@ -632,18 +632,20 @@ class MainActivity : Activity() {
                 Triple("Assigned Reviews", "✓", "Reviews"),
                 Triple("Notifications", "✉", "Notifications"),
                 Triple("My Profile", "♙", "Profile"),
-                Triple("More", "•••", "More")
+                Triple("Settings", "⚙", "Settings"),
+                Triple("App Updates", "↻", "Update")
             )
             else -> listOf(
                 Triple("Overview", "⌂", "Overview"),
                 Triple("My Content", "▣", "Library"),
-                Triple("Upload Content", "＋", "Submit"),
-                Triple("My Series", "▤", "Series"),
-                Triple("OAFLIX Learn", "✦", "Learn"),
+                Triple("Upload Movie", "＋", "Upload Content"),
+                Triple("Upload Series", "▤", "Series"),
+                Triple("My Submissions", "▤", "My Submissions"),
                 Triple("Analytics", "▥", "My Studio"),
                 Triple("Notifications", "✉", "Notifications"),
                 Triple("My Profile", "♙", "Profile"),
-                Triple("More", "•••", "More")
+                Triple("Settings", "⚙", "Settings"),
+                Triple("App Updates", "↻", "Update")
             )
         }
         items.forEachIndexed { index, (item, symbol, destination) ->
@@ -1440,11 +1442,18 @@ class MainActivity : Activity() {
                     loadPublishedMovies()
                     content.addView(button("＋  CREATE A SUBMISSION", { openTab("Submit") }, true))
                 } else if (isCreator) {
-                    heading("My films", "Your creator content workspace")
-                    loadCreatorSubmissions()
+                    heading("My content", "Your published titles and catalogue details.")
                     loadPublishedMovies()
                 } else {
                     heading("Restricted section", "Your role does not include catalogue management.")
+                }
+            }
+            "My Submissions" -> {
+                if (isCreator) {
+                    heading("My submissions", "Drafts, reviews and moderation decisions for your own projects.")
+                    loadCreatorSubmissions()
+                } else {
+                    heading("Restricted section", "Your role does not include creator submissions.")
                 }
             }
             "Reviews" -> {
