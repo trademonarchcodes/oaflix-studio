@@ -85,7 +85,7 @@ jobs:
           test -s android/app/src/main/res/drawable/ic_launcher_foreground.xml
       - name: Compile-check Studio Android source
         working-directory: android
-        run: gradle --no-daemon assembleDebug
+        run: gradle --no-daemon compileReleaseKotlin
       - name: Verify Studio production signing secrets
         env:
           KEYSTORE: ${{ secrets.STUDIO_ANDROID_KEYSTORE_BASE64 }}
