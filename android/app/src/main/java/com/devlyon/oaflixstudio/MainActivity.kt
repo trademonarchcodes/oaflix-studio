@@ -599,23 +599,33 @@ class MainActivity : Activity() {
         }
         val items = when {
             isSuperAdmin -> listOf(
-                Triple("Command centre", "⌂", "Overview"),
-                Triple("Review queue", "✓", "Reviews"),
-                Triple("Content library", "▣", "Library"),
-                Triple("Audience", "▥", "Analytics"),
+                Triple("Overview", "⌂", "Overview"),
+                Triple("Review Queue", "✓", "Reviews"),
+                Triple("Content Library", "▣", "Library"),
+                Triple("Approved Titles", "◉", "Approved"),
+                Triple("Creators", "♙", "Creators"),
+                Triple("Applications", "✦", "Applications"),
+                Triple("Feedback", "✉", "Feedback"),
+                Triple("Platform Analytics", "▥", "Analytics"),
+                Triple("Genres", "≡", "Genres"),
+                Triple("Brand Intro", "▶", "Brand Intro"),
                 Triple("More", "•••", "More")
             )
             isModerator -> listOf(
-                Triple("Review desk", "⌂", "Overview"),
-                Triple("Assigned queue", "✓", "Reviews"),
+                Triple("Overview", "⌂", "Overview"),
+                Triple("Assigned Reviews", "✓", "Reviews"),
                 Triple("Notifications", "✉", "Notifications"),
+                Triple("My Profile", "♙", "Profile"),
                 Triple("More", "•••", "More")
             )
             else -> listOf(
                 Triple("Overview", "⌂", "Overview"),
-                Triple("My content", "▣", "Library"),
-                Triple("Submit", "＋", "Submit"),
+                Triple("My Content", "▣", "Library"),
+                Triple("Upload Content", "＋", "Submit"),
+                Triple("My Series", "▤", "Series"),
+                Triple("OAFLIX Learn", "✦", "Learn"),
                 Triple("Notifications", "✉", "Notifications"),
+                Triple("My Profile", "♙", "Profile"),
                 Triple("More", "•••", "More")
             )
         }
@@ -662,7 +672,7 @@ class MainActivity : Activity() {
                 if (useSidebar) leftMargin = dp(6) else topMargin = dp(1)
             })
             nav.addView(tile, if (useSidebar) {
-                LinearLayout.LayoutParams(-1, dp(if (sidebarExpanded) 52 else 54)).apply { bottomMargin = dp(7) }
+                LinearLayout.LayoutParams(-1, dp(if (sidebarExpanded) 47 else 50)).apply { bottomMargin = dp(5) }
             } else {
                 LinearLayout.LayoutParams(0, -1, 1f).apply { setMargins(dp(3), 0, dp(3), 0) }
             })
