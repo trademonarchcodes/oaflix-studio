@@ -638,12 +638,40 @@ class MainActivity : Activity() {
                 Triple("Upload Content", "＋", "Submit"),
                 Triple("My Series", "▤", "Series"),
                 Triple("OAFLIX Learn", "✦", "Learn"),
+                Triple("Analytics", "▥", "My Studio"),
                 Triple("Notifications", "✉", "Notifications"),
                 Triple("My Profile", "♙", "Profile"),
                 Triple("More", "•••", "More")
             )
         }
-        items.forEach { (item, symbol, destination) ->
+        items.forEachIndexed { index, (item, symbol, destination) ->
+            if (isWideLayout && sidebarExpanded) {
+                val groupTitle = when {
+                    isSuperAdmin -> when (index) {
+                        1 -> "CONTENT MANAGEMENT"
+                        4 -> "PEOPLE & COMMUNITY"
+                        7 -> "ANALYTICS"
+                        8 -> "PLATFORM CONTROL"
+                        10 -> "ACCOUNT"
+                        else -> null
+                    }
+                    isModerator -> when (index) {
+                        1 -> "MODERATION"
+                        3 -> "ACCOUNT"
+                        else -> null
+                    }
+                    else -> when (index) {
+                        1 -> "MY WORKSPACE"
+                        5 -> "PERFORMANCE"
+                        6 -> "ACCOUNT"
+                        else -> null
+                    }
+                }
+                if (groupTitle != null) nav.addView(text(groupTitle, 8f, muted, true).apply {
+                    letterSpacing = .12f
+                    setPadding(dp(9), dp(11), 0, dp(5))
+                }, LinearLayout.LayoutParams(-1, -2))
+            }
             val selected = if (currentTab in setOf("Account Profile", "My Studio", "Settings", "Update")) destination == "Profile" else currentTab == destination
             val tile = LinearLayout(this).apply {
                 orientation = if (useSidebar) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
