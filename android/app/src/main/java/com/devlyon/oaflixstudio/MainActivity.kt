@@ -1993,7 +1993,7 @@ class MainActivity : Activity() {
         posterFileStatus = text("No cover artwork selected", 11f, muted)
         videoFileStatus = text("No video selected", 11f, muted)
         form.addView(text("03  /  RELEASE & MEDIA", 9f, redSoft, true).apply { setPadding(0, dp(16), 0, dp(7)) })
-        form.addView(text("Choose a preferred release date, then add cover artwork and your video file.", 11f, muted).apply { setPadding(0, 0, 0, dp(5)) })
+        form.addView(text("OAFLIX is landscape-first for full-length titles. Portrait video is reserved for Shorts. Upload the correct orientation; videos will never be cropped or stretched to fit.", 11f, muted).apply { setPadding(0, 0, 0, dp(5)) })
         form.addView(text("PREFERRED RELEASE DATE", 9f, muted, true).apply { setPadding(0, dp(10), 0, dp(3)) })
         form.addView(button("CHOOSE PREFERRED RELEASE DATE", {
             val today = Calendar.getInstance()
@@ -2360,6 +2360,41 @@ class MainActivity : Activity() {
             val videoType = video?.let { contentResolver.getType(it) } ?: ""
             if (posterType !in listOf("image/jpeg", "image/png", "image/webp")) { status.text = "Cover must be JPG, PNG or WebP."; return }
             if (type != "series" && videoType !in listOf("video/mp4", "video/webm", "video/quicktime")) { status.text = "Video must be MP4, WebM or MOV."; return }
+            if (type != "series" && video != null) {
+                val expectedOrientation = if (type == "short_clip") "Portrait" else "Landscape"
+                val mainDimensions = runCatching { readVideoDimensions(video) }.getOrElse {
+                    status.text = "OAFLIX could not read this video's dimensions. Please choose a standard MP4, WebM or MOV file."
+                    return
+                }
+                if (mainDimensions.orientation != expectedOrientation) {
+                    status.text = if (type == "short_clip") {
+                        "Short Clips must be portrait (vertical). Please upload a vertical 9:16 video."
+                    } else {
+                        "OAFLIX requires landscape video for full-length content. This file is ${mainDimensions.orientation.lowercase(Locale.US)}. Please upload a landscape video (16:9 recommended)."
+                    }
+                    return
+                }
+                for ((quality, renditionUri) in renditionUris) {
+                    val renditionDimensions = runCatching { readVideoDimensions(renditionUri) }.getOrElse {
+                        status.text = "OAFLIX could not read the $quality version's dimensions. Please choose another file."
+                        return
+                    }
+                    if (renditionDimensions.orientation != expectedOrientation) {
+                        status.text = "$quality version must also be $expectedOrientation to match the main video."
+                        return
+                    }
+                }
+                for ((language, audioUri) in audioUris) {
+                    val audioDimensions = runCatching { readVideoDimensions(audioUri) }.getOrElse {
+                        status.text = "OAFLIX could not read the $language alternate track's dimensions. Please choose another file."
+                        return
+                    }
+                    if (audioDimensions.orientation != expectedOrientation) {
+                        status.text = "$language alternate video must also be $expectedOrientation to match the main video."
+                        return
+                    }
+                }
+            }
             if (publisherIntro != null) {
                 val introMime = contentResolver.getType(publisherIntro) ?: ""
                 if (introMime !in listOf("video/mp4", "video/webm", "video/quicktime") || fileSize(publisherIntro) > 2L * 1024 * 1024 * 1024) {
