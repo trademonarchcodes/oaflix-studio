@@ -3472,6 +3472,11 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        val refreshedAccess = prefs.getString("access", "").orEmpty()
+        if (token.isNotBlank() && refreshedAccess.isNotBlank() && refreshedAccess != token) {
+            token = refreshedAccess
+            verifySession()
+        }
         if (pendingStudioInstallUri != null && (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || packageManager.canRequestPackageInstalls())) {
             installStudioUpdateIfAllowed()
         }
