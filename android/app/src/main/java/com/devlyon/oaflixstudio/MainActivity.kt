@@ -1841,6 +1841,34 @@ class MainActivity : Activity() {
             }.show()
     }
 
+    private fun cleanupOrphanSubmissionMedia() {
+        val listed = request("/rest/v1/rpc/studio_list_orphan_submission_media_paths", "POST", JSONObject())
+        if (listed.first !in 200..299) return
+        val paths = JSONArray(listed.second)
+        val cleanedSubmissionIds = linkedSetOf<String>()
+        for (index in 0 until paths.length()) {
+            val storedPath = paths.optString(index)
+            if (storedPath.isBlank()) continue
+            val encoded = storedPath.split("/").joinToString("/") { java.net.URLEncoder.encode(it, "UTF-8").replace("+", "%20") }
+            val connection = URL("$base/storage/v1/object/oaflix-media/$encoded").openConnection() as HttpURLConnection
+            connection.requestMethod = "DELETE"
+            connection.connectTimeout = 15000
+            connection.readTimeout = 20000
+            connection.setRequestProperty("apikey", key)
+            connection.setRequestProperty("Authorization", "Bearer $token")
+            val status = connection.responseCode
+            (if (status in 200..299) connection.inputStream else connection.errorStream)?.close()
+            connection.disconnect()
+            if (status in 200..299 || status == 404) {
+                val segments = storedPath.split("/")
+                if (segments.size >= 4) cleanedSubmissionIds.add(segments[2])
+            }
+        }
+        cleanedSubmissionIds.forEach { orphanId ->
+            request("/rest/v1/studio_notifications?user_id=eq.$userId&entity_type=eq.movie_submission&entity_id=eq.$orphanId", "DELETE")
+        }
+    }
+
     private fun deleteSubmissionMediaFiles(submissionId: String) {
         val listed = request("/rest/v1/rpc/studio_submission_media_paths", "POST", JSONObject().put("p_submission_id", submissionId))
         if (listed.first !in 200..299) throw Exception("Could not list every media file for cleanup: " + listed.second.take(180))
@@ -2033,6 +2061,7 @@ class MainActivity : Activity() {
         content.addView(loading)
         thread {
             try {
+                if (isSuperAdmin) cleanupOrphanSubmissionMedia()
                 var filter = ""
                 if (role == "moderator") {
                     val (assignmentCode, assignmentRaw) = request("/rest/v1/studio_submission_assignments?select=submission_id&moderator_id=eq.$userId")
