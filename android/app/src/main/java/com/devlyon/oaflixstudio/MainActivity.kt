@@ -2438,10 +2438,12 @@ class MainActivity : Activity() {
                     val (posterCode, posterRaw) = uploadStudioObject(poster, "$basePath/$posterName")
                     if (posterCode !in 200..299) throw Exception("Cover upload failed: " + posterRaw.take(180))
                     var videoName: String? = null
+                    var uploadedVideoDimensions: VideoDimensions? = null
                     if (video != null) {
                         val uploadVideo = compressVideoForUpload(video, status)
                         val wasCompressed = uploadVideo != video
                         val videoDimensions = readVideoDimensions(uploadVideo)
+                        uploadedVideoDimensions = videoDimensions
                         val requiredOrientation = if (type == "short_clip") "portrait" else "landscape"
                         if (videoDimensions.orientation.lowercase(Locale.US) != requiredOrientation) {
                             if (wasCompressed) uploadVideo.path?.let { File(it).delete() }
@@ -2477,17 +2479,20 @@ class MainActivity : Activity() {
                         uploadedPublisherIntroId = JSONArray(introRaw).getJSONObject(0).optString("id")
                     }
                     val renditionJson = JSONArray()
-                    if (videoName != null) renditionJson.put(
-                        JSONObject()
-                            .put("label", "Original")
-                            .put("height", JSONObject.NULL)
-                            .put("path", "$basePath/$videoName")
-                            .put("default", true)
-                            .put("width", videoDimensions.width)
-                            .put("height_pixels", videoDimensions.height)
-                            .put("orientation", videoDimensions.orientation.lowercase(Locale.US))
-                            .put("aspect_ratio", videoDimensions.aspectRatio)
-                    )
+                    if (videoName != null) {
+                        val dimensions = uploadedVideoDimensions ?: throw Exception("Uploaded video dimensions are unavailable.")
+                        renditionJson.put(
+                            JSONObject()
+                                .put("label", "Original")
+                                .put("height", JSONObject.NULL)
+                                .put("path", "$basePath/$videoName")
+                                .put("default", true)
+                                .put("width", dimensions.width)
+                                .put("height_pixels", dimensions.height)
+                                .put("orientation", dimensions.orientation.lowercase(Locale.US))
+                                .put("aspect_ratio", dimensions.aspectRatio)
+                        )
+                    }
                     renditionUris.forEach { (quality, uri) ->
                         val height = quality.removeSuffix("p").toInt()
                         val mime = contentResolver.getType(uri) ?: "video/mp4"
