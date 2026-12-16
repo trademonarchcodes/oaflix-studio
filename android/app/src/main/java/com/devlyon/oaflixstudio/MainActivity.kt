@@ -879,7 +879,7 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun referenceQuickAction(label: String, symbol: String, destination: String) {
+    private fun referenceQuickAction(label: String, symbol: String, destination: String, parent: LinearLayout = content) {
         val tile = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -896,7 +896,7 @@ class MainActivity : Activity() {
         tile.addView(text(symbol, 19f, white, true), LinearLayout.LayoutParams(dp(34), -2))
         tile.addView(text(label, 12f, white, true), LinearLayout.LayoutParams(0, -2, 1f))
         tile.addView(text("›", 22f, white, true))
-        content.addView(tile, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(7) })
+        parent.addView(tile, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(7) })
     }
 
 
@@ -940,7 +940,7 @@ class MainActivity : Activity() {
         }.show()
     }
 
-    private fun addDashboardRangeFilters() {
+    private fun addDashboardRangeFilters(parent: LinearLayout = content) {
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         listOf(7, 30, 90).forEach { days ->
             val active = dashboardRangeStart == null && dashboardRangeDays == days
@@ -950,7 +950,7 @@ class MainActivity : Activity() {
         }
         val custom = button("CUSTOM", { showCustomDashboardRange() }, dashboardRangeStart != null)
         row.addView(custom, LinearLayout.LayoutParams(0, dp(39), 1.25f))
-        content.addView(row, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
+        parent.addView(row, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
     }
 
     private fun referenceLineChart(values: List<Int>, labels: List<String>): View {
@@ -1219,10 +1219,10 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun loadReferenceRecentActivity() {
+    private fun loadReferenceRecentActivity(parent: LinearLayout = content) {
         val panelView = referencePanel("RECENT ACTIVITY", "Latest updates from your Studio inbox")
         panelView.addView(text("Loading recent activity…", 10f, muted))
-        content.addView(panelView, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
+        parent.addView(panelView, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
         thread {
             try {
                 val activity = mutableListOf<Triple<String, String, String>>()
@@ -1299,17 +1299,33 @@ class MainActivity : Activity() {
                     Triple("Total plays", "…", "Recorded plays in selected range")
                 ))
                 loadAdminReferenceMetrics()
+                val performanceAndActions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.TOP }
+                val performanceColumn = column()
+                val actionsColumn = column()
                 sectionLabel("PLATFORM PERFORMANCE")
-                addDashboardRangeFilters()
-                loadAdminAudienceSnapshot()
+                addDashboardRangeFilters(performanceColumn)
+                loadAdminAudienceSnapshot(performanceColumn)
                 sectionLabel("QUICK ACTIONS")
-                referenceQuickAction("Add movie", "＋", "Submit")
-                referenceQuickAction("Add series", "▤", "Series")
-                referenceQuickAction("Review submissions", "✓", "Reviews")
-                referenceQuickAction("Manage creators", "♙", "Creators")
+                listOf(
+                    Triple("Add movie", "＋", "Submit"),
+                    Triple("Add series", "▤", "Series"),
+                    Triple("Review submissions", "✓", "Reviews"),
+                    Triple("Manage creators", "♙", "Creators"),
+                    Triple("Send announcement", "✉", "Announcements")
+                ).forEach { referenceQuickAction(it.first, it.second, it.third, actionsColumn) }
+                performanceAndActions.addView(performanceColumn, LinearLayout.LayoutParams(0, -2, 1.75f).apply { rightMargin = dp(8) })
+                performanceAndActions.addView(actionsColumn, LinearLayout.LayoutParams(0, -2, 1f))
+                content.addView(performanceAndActions, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
+                val lowerPanels = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.TOP }
+                val activityColumn = column()
+                val topContentColumn = column()
+                sectionLabel("RECENT ACTIVITY")
+                loadReferenceRecentActivity(activityColumn)
                 sectionLabel("TOP PERFORMING CONTENT")
-                loadAdminContentPerformance()
-                loadReferenceRecentActivity()
+                loadAdminContentPerformance(topContentColumn)
+                lowerPanels.addView(activityColumn, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(8) })
+                lowerPanels.addView(topContentColumn, LinearLayout.LayoutParams(0, -2, 1f))
+                content.addView(lowerPanels, LinearLayout.LayoutParams(-1, -2))
             }
             isModerator -> {
                 sectionLabel("YOUR REVIEW DESK")
@@ -3833,14 +3849,14 @@ class MainActivity : Activity() {
             }
         }
     }
-    private fun loadAdminAudienceSnapshot() {
+    private fun loadAdminAudienceSnapshot(parent: LinearLayout = content) {
         val card = column().apply {
             setPadding(dp(16), dp(15), dp(16), dp(15))
             background = surface(panel, Color.rgb(66, 58, 62))
         }
         card.addView(text("LIVE AUDIENCE", 9f, redSoft, true).apply { letterSpacing = .16f })
         card.addView(text("Loading Viewer activity…", 12f, muted))
-        content.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
+        parent.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
         thread {
             try {
                 val today = java.time.LocalDate.now()
@@ -3914,9 +3930,9 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun loadAdminContentPerformance() {
+    private fun loadAdminContentPerformance(parent: LinearLayout = content) {
         val loading = text("Loading top-performing titles…", 12f, muted)
-        content.addView(loading)
+        parent.addView(loading)
         thread {
             try {
                 val (code, raw) = request("/rest/v1/movies?select=id,title,content_type,views_count,poster_url&is_published=eq.true&order=views_count.desc&limit=5")
@@ -3924,9 +3940,9 @@ class MainActivity : Activity() {
                 val rows = JSONArray(raw)
                 runOnUiThread {
                     if (currentTab != "Overview") return@runOnUiThread
-                    content.removeView(loading)
+                    parent.removeView(loading)
                     if (rows.length() == 0) {
-                        content.addView(text("Published titles will appear here as soon as content goes live.", 11f, muted))
+                        parent.addView(text("Published titles will appear here as soon as content goes live.", 11f, muted))
                         return@runOnUiThread
                     }
                     for (i in 0 until rows.length()) {
@@ -3949,11 +3965,11 @@ class MainActivity : Activity() {
                         details.addView(text(item.optString("content_type", "movie").replace('_',' ').uppercase(), 9f, muted))
                         line.addView(details, LinearLayout.LayoutParams(0, -2, 1f))
                         line.addView(text(item.optLong("views_count").toString() + " views", 10f, redSoft, true))
-                        content.addView(line, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
+                        parent.addView(line, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
                     }
                 }
             } catch (e: Exception) {
-                runOnUiThread { if (currentTab == "Overview") { content.removeView(loading); content.addView(text("Content performance unavailable: " + (e.message ?: ""), 11f, red)) } }
+                runOnUiThread { if (currentTab == "Overview") { parent.removeView(loading); parent.addView(text("Content performance unavailable: " + (e.message ?: ""), 11f, red)) } }
             }
         }
     }
