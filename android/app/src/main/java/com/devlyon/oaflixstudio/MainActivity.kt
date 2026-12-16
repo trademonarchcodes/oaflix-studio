@@ -183,6 +183,7 @@ class MainActivity : Activity() {
     private fun signOutStudio() {
         thread {
             runCatching { StudioPushSync.unregister(applicationContext) }
+            runCatching { com.google.firebase.messaging.FirebaseMessaging.getInstance().deleteToken() }
             runOnUiThread {
                 token = ""
                 userId = ""
