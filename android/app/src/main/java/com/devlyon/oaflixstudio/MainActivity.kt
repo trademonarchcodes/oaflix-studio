@@ -112,9 +112,6 @@ class MainActivity : Activity() {
     private var publisherIntroFileStatus: TextView? = null
     private var selectedBrandIntroUri: Uri? = null
     private var brandIntroFileStatus: TextView? = null
-    private var selectedPublisherIntroUri: Uri? = null
-    private var publisherIntroFileStatus: TextView? = null
-    private val publisherIntroPickerCode = 4198
     private val brandIntroPickerCode = 4199
     private val publisherIntroPickerCode = 4201
     private val renditionUris = linkedMapOf<String, Uri>()
@@ -906,9 +903,6 @@ class MainActivity : Activity() {
         form.addView(text("OPTIONAL PUBLISHER INTRO / RECAP · SKIPPABLE", 9f, redSoft, true).apply { setPadding(0, dp(10), 0, dp(4)) })
         form.addView(introAsset, LinearLayout.LayoutParams(-1, dp(52)))
         form.addView(introAssetStatus)
-        form.addView(button("UPLOAD MY OWN INTRO VIDEO", { chooseSubmissionFile(publisherIntroPickerCode, "video/*") }))
-        form.addView(publisherIntroStatus)
-        form.addView(text("Your creator intro is a separate short video. It is not the episode itself and does not change its season or episode number.", 10f, muted))
         val publisherIntroStatus = text("No separate intro video selected.", 10f, muted)
         publisherIntroFileStatus = publisherIntroStatus
         form.addView(button("CHOOSE SEPARATE INTRO VIDEO", {
