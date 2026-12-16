@@ -55,6 +55,8 @@ import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
+private data class VideoDimensions(val width: Int, val height: Int, val orientation: String, val aspectRatio: Double)
+
 class MainActivity : Activity() {
     private val base = "https://ucmjkynbsuwvaqtfzrcq.supabase.co"
     private val key = "sb_publishable_M-YFR6WlHVbmPQiq6GY3Yg_-6ec8GOP"
@@ -2145,7 +2147,19 @@ class MainActivity : Activity() {
             seriesCoverStatus?.text = displayFile(uri)
         } else if (requestCode == videoPickerCode) {
             selectedVideoUri = uri
-            if (::videoFileStatus.isInitialized) videoFileStatus.text = displayFile(uri)
+            if (::videoFileStatus.isInitialized) videoFileStatus.text = displayFile(uri) + " · Detecting orientation…"
+            thread {
+                val dimensions = runCatching { readVideoDimensions(uri) }.getOrNull()
+                runOnUiThread {
+                    if (selectedVideoUri == uri && ::videoFileStatus.isInitialized) {
+                        videoFileStatus.text = if (dimensions != null) {
+                            "${displayFile(uri)} · ${dimensions.orientation} (${dimensions.width}×${dimensions.height})"
+                        } else {
+                            displayFile(uri) + " · Orientation will be detected during upload"
+                        }
+                    }
+                }
+            }
         } else if (requestCode == brandIntroPickerCode) {
             selectedBrandIntroUri = uri
             runOnUiThread { brandIntroFileStatus?.text = displayFile(uri) }
@@ -2175,6 +2189,33 @@ class MainActivity : Activity() {
         }
         val mb = if (size > 0) " • %.1f MB".format(size / 1048576.0) else ""
         return name + mb
+    }
+
+    private fun readVideoDimensions(uri: Uri): VideoDimensions {
+        val retriever = MediaMetadataRetriever()
+        try {
+            retriever.setDataSource(this, uri)
+            var width = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull()
+                ?: throw Exception("Video width could not be read.")
+            var height = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull()
+                ?: throw Exception("Video height could not be read.")
+            val rotation = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
+            if (rotation == 90 || rotation == 270) {
+                val swap = width
+                width = height
+                height = swap
+            }
+            if (width <= 0 || height <= 0) throw Exception("Video dimensions are invalid.")
+            val ratio = width.toDouble() / height.toDouble()
+            val orientation = when {
+                ratio < 0.95 -> "Portrait"
+                ratio > 1.05 -> "Landscape"
+                else -> "Square"
+            }
+            return VideoDimensions(width, height, orientation, ratio)
+        } finally {
+            runCatching { retriever.release() }
+        }
     }
 
     private fun fileSize(uri: Uri): Long {
@@ -2365,6 +2406,7 @@ class MainActivity : Activity() {
                     if (video != null) {
                         val uploadVideo = compressVideoForUpload(video, status)
                         val wasCompressed = uploadVideo != video
+                        val videoDimensions = readVideoDimensions(uploadVideo)
                         val uploadMime = if (wasCompressed) "video/mp4" else (contentResolver.getType(uploadVideo) ?: "video/mp4")
                         runOnUiThread { status.text = "Uploading video (${"%.1f".format(fileSize(uploadVideo) / 1_000_000.0)} MB)… keep the app open." }
                         videoName = "video." + uploadMime.substringAfter("/").replace("quicktime", "mov")
@@ -2395,7 +2437,17 @@ class MainActivity : Activity() {
                         uploadedPublisherIntroId = JSONArray(introRaw).getJSONObject(0).optString("id")
                     }
                     val renditionJson = JSONArray()
-                    if (videoName != null) renditionJson.put(JSONObject().put("label", "Original").put("height", JSONObject.NULL).put("path", "$basePath/$videoName").put("default", true))
+                    if (videoName != null) renditionJson.put(
+                        JSONObject()
+                            .put("label", "Original")
+                            .put("height", JSONObject.NULL)
+                            .put("path", "$basePath/$videoName")
+                            .put("default", true)
+                            .put("width", videoDimensions.width)
+                            .put("height_pixels", videoDimensions.height)
+                            .put("orientation", videoDimensions.orientation.lowercase(Locale.US))
+                            .put("aspect_ratio", videoDimensions.aspectRatio)
+                    )
                     renditionUris.forEach { (quality, uri) ->
                         val height = quality.removeSuffix("p").toInt()
                         val mime = contentResolver.getType(uri) ?: "video/mp4"
