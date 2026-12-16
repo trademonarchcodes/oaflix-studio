@@ -143,6 +143,14 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = android.app.NotificationChannel(
+                "oaflix_studio_updates",
+                "Studio updates",
+                android.app.NotificationManager.IMPORTANCE_DEFAULT
+            ).apply { description = "Creator, moderation and administrator notifications" }
+            getSystemService(android.app.NotificationManager::class.java).createNotificationChannel(channel)
+        }
         window.statusBarColor = bg
         window.navigationBarColor = bg
         window.decorView.systemUiVisibility = 0
