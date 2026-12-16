@@ -489,13 +489,11 @@ class MainActivity : Activity() {
                 Triple("Creators", "👥", "Creators"),
                 Triple("Analytics", "📊", "Analytics"),
                 Triple("Genres", "🏷", "Genres"),
-                Triple("Notifications", "🔔", "Notifications"),
                 Triple("More", "•••", "More")
             )
             isModerator -> listOf(
                 Triple("Home", "🏠", "Overview"),
                 Triple("Assigned reviews", "✔", "Reviews"),
-                Triple("Notifications", "🔔", "Notifications"),
                 Triple("More", "•••", "More")
             )
             else -> listOf(
@@ -503,7 +501,6 @@ class MainActivity : Activity() {
                 Triple("My Films", "🎬", "Library"),
                 Triple("Submit", "✚", "Submit"),
                 Triple("Learn", "★", "Learn"),
-                Triple("Notifications", "🔔", "Notifications"),
                 Triple("More", "•••", "More")
             )
         }
@@ -2871,7 +2868,7 @@ class MainActivity : Activity() {
         content.addView(loading)
         thread {
             try {
-                val result = request("/rest/v1/studio_notifications?select=id,title,body,notification_type,created_at,read_at&user_id=eq.$userId&order=created_at.desc&limit=50")
+                val result = request("/rest/v1/studio_notifications?select=id,title,body,notification_type,entity_type,entity_id,created_at,read_at&user_id=eq.$userId&order=created_at.desc&limit=50")
                 if (result.first !in 200..299) throw Exception("Notifications request failed (HTTP ${result.first}): " + result.second.take(180))
                 val rows = JSONArray(result.second)
                 runOnUiThread {
@@ -2883,7 +2880,7 @@ class MainActivity : Activity() {
                         val row = rows.getJSONObject(i)
                         val id = row.optString("id")
                         val fresh = row.isNull("read_at")
-                        val item = column().apply { setPadding(dp(15), dp(13), dp(15), dp(13)); setBackgroundColor(if (fresh) Color.rgb(38,24,29) else panel); setOnClickListener { if (fresh) markNotificationRead(id, this) } }
+                        val item = column().apply { setPadding(dp(15), dp(13), dp(15), dp(13)); setBackgroundColor(if (fresh) Color.rgb(38,24,29) else panel); setOnClickListener { markNotificationRead(id, this, row.optString("entity_type"), row.optString("entity_id")) } }
                         val titleLine = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
                         titleLine.addView(text(row.optString("title", "Studio update"), 15f, white, true), LinearLayout.LayoutParams(0,-2,1f))
                         if (fresh) titleLine.addView(text("NEW", 9f, red, true))
@@ -3039,7 +3036,7 @@ class MainActivity : Activity() {
             }.show()
     }
 
-    private fun markNotificationRead(id: String, item: LinearLayout) {
+    private fun markNotificationRead(id: String, item: LinearLayout, entityType: String = "", entityId: String = "") {
         thread {
             try {
                 val body = JSONObject().put("read_at", java.time.Instant.now().toString())
@@ -3058,6 +3055,16 @@ class MainActivity : Activity() {
                         tabCountValues["Notifications"] = unreadNotificationCount
                         Toast.makeText(this, "Marked as read", Toast.LENGTH_SHORT).show()
                         refreshTabCounters()
+                        val kind = entityType.lowercase()
+                        val destination = when {
+                            kind.contains("submission") -> "Reviews"
+                            kind == "movie" || kind == "film" || kind == "episode" -> "Library"
+                            kind.contains("creator") || kind.contains("application") -> "Applications"
+                            kind.contains("feedback") -> "Feedback"
+                            kind.contains("course") -> "Learn"
+                            else -> if (entityId.isNotBlank()) "Library" else "Overview"
+                        }
+                        openTab(destination)
                     } else Toast.makeText(this, "Could not mark as read. Check permissions.", Toast.LENGTH_LONG).show()
                 }
             } catch (_: Exception) { runOnUiThread { Toast.makeText(this, "Could not update notification.", Toast.LENGTH_LONG).show() } }
