@@ -403,7 +403,17 @@ class MainActivity : Activity() {
             setStroke(dp(1), stroke)
         }
 
+    private fun ensureStudioNotificationChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val manager = getSystemService(android.app.NotificationManager::class.java)
+            manager.createNotificationChannel(android.app.NotificationChannel(
+                "oaflix_studio_updates", "Studio updates", android.app.NotificationManager.IMPORTANCE_DEFAULT
+            ).apply { description = "Creator, moderation and administrator notifications" })
+        }
+    }
+
     private fun showDashboard() {
+        ensureStudioNotificationChannel()
         shell()
         isWideLayout = resources.configuration.screenWidthDp >= 600
         
