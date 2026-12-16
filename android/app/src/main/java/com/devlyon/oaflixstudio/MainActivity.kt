@@ -650,7 +650,7 @@ class MainActivity : Activity() {
                 isFocusable = true
                 contentDescription = "Sign out of OAFLIX Studio"
                 setOnClickListener {
-                    androidx.appcompat.app.AlertDialog.Builder(this@MainActivity)
+                    AlertDialog.Builder(this@MainActivity)
                         .setTitle("Sign out?")
                         .setMessage("Are you sure you want to sign out of OAFLIX Studio?")
                         .setNegativeButton("Cancel", null)
