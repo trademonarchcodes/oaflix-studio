@@ -2922,7 +2922,7 @@ class MainActivity : Activity() {
                         val row = rows.getJSONObject(i)
                         val id = row.optString("id")
                         val fresh = row.isNull("read_at")
-                        val item = column().apply { setPadding(dp(15), dp(13), dp(15), dp(13)); setBackgroundColor(if (fresh) Color.rgb(38,24,29) else panel); setOnClickListener { markNotificationRead(id, this, row.optString("entity_type"), row.optString("entity_id")) } }
+                        val item = column().apply { setPadding(dp(15), dp(13), dp(15), dp(13)); setBackgroundColor(if (fresh) Color.rgb(38,24,29) else panel); setOnClickListener { markNotificationRead(id, this, row.optString("entity_type"), row.optString("entity_id"), row.optString("notification_type")) } }
                         val titleLine = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
                         titleLine.addView(text(row.optString("title", "Studio update"), 15f, white, true), LinearLayout.LayoutParams(0,-2,1f))
                         if (fresh) titleLine.addView(text("NEW", 9f, red, true))
@@ -3078,7 +3078,7 @@ class MainActivity : Activity() {
             }.show()
     }
 
-    private fun markNotificationRead(id: String, item: LinearLayout, entityType: String = "", entityId: String = "") {
+    private fun markNotificationRead(id: String, item: LinearLayout, entityType: String = "", entityId: String = "", notificationType: String = "") {
         thread {
             try {
                 val body = JSONObject().put("read_at", java.time.Instant.now().toString())
@@ -3099,7 +3099,7 @@ class MainActivity : Activity() {
                         refreshTabCounters()
                         val kind = entityType.lowercase()
                         val destination = when {
-                            kind.contains("submission") -> "Reviews"
+                            kind.contains("submission") -> if (notificationType.contains("approved") || notificationType.contains("published")) "Approved" else "Reviews"
                             kind == "movie" || kind == "film" || kind == "episode" -> "Library"
                             kind.contains("creator") || kind.contains("application") -> "Applications"
                             kind.contains("feedback") -> "Feedback"
