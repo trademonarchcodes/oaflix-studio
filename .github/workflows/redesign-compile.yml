@@ -6,6 +6,9 @@ on:
     paths:
       - "android/**"
       - ".github/workflows/redesign-compile.yml"
+  pull_request:
+    branches:
+      - main
   workflow_dispatch:
 permissions:
   contents: read
