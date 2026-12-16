@@ -122,3 +122,14 @@ The first P0 parent-series embargo remediation has now been implemented:
 - The broader RPC grant inventory, all table/policy paths and role-matrix testing remain incomplete.
 
 No claim is made that the full OAFLIX content platform is finished.
+
+
+## Build verification update — 16 December 2026
+
+- Studio production-signed Android build completed successfully for commit `5055c76bc0ce58e9aa940fb3bd7d1249b9bd310a`; release `studio-android-build-184` was published with APK signature/package verification completed.
+- Viewer signed release build completed successfully for commit `9daf4bcf20aa29eab5fb5b5ff38b4a5e7d131d0a`; release `v1.3.35` was published after APK verification.
+- A subsequent Viewer commit adds dedicated Animation and Sermons home rails; its release workflow is still running and must be checked separately before distributing that build.
+- Studio submission UI now includes Movie, Series, Episode in a Series, Movie Part, Animation, Short Clip and Sermon. Courses remain in the existing OAFLIX Learn course/module/lesson system rather than being duplicated as movie submissions.
+- The database allow-list and existing `admin_review_movie_submission` RPC now accept Animation, Short Clip and Sermon. The Publish Now action is present in the Studio UI and calls a role-checked, audited RPC.
+
+AI analysis and AI-generated Shorts candidate processing are intentionally not marked complete. The requested provider/runtime decision is deferred until the user discussion; no paid API or paid fallback has been added. Full role-matrix and device-level regression testing also remains necessary.
