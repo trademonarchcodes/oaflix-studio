@@ -2496,6 +2496,37 @@ class MainActivity : Activity() {
                             })
                             val release = row.optString("release_date", "")
                             if (release.isNotBlank() && release != "null") tile.addView(text("RELEASE DATE  •  " + release.take(10), 9f, muted, true))
+                            val scheduledForFuture = release.isNotBlank() && release != "null" &&
+                                runCatching { java.time.OffsetDateTime.parse(release).isAfter(java.time.OffsetDateTime.now()) }.getOrDefault(false)
+                            if (isSuperAdmin && scheduledForFuture) {
+                                tile.addView(button("PUBLISH NOW", {
+                                    AlertDialog.Builder(this)
+                                        .setTitle("Release this title now?")
+                                        .setMessage("This will make the already-approved scheduled title available immediately. An episode still cannot go live before its parent series.")
+                                        .setNegativeButton("Cancel", null)
+                                        .setPositiveButton("PUBLISH NOW") { _, _ ->
+                                            thread {
+                                                try {
+                                                    val (publishCode, publishRaw) = request(
+                                                        "/rest/v1/rpc/admin_publish_movie_now",
+                                                        "POST",
+                                                        JSONObject().put("p_movie_id", id)
+                                                    )
+                                                    if (publishCode !in 200..299) throw Exception(
+                                                        runCatching { JSONObject(publishRaw).optString("message") }.getOrNull()
+                                                            ?.takeIf { it.isNotBlank() } ?: publishRaw.take(220)
+                                                    )
+                                                    runOnUiThread {
+                                                        Toast.makeText(this, "Title released. Viewer notifications have been brought forward where pending.", Toast.LENGTH_LONG).show()
+                                                        openTab("Library")
+                                                    }
+                                                } catch (e: Exception) {
+                                                    runOnUiThread { Toast.makeText(this, e.message ?: "Could not release title now.", Toast.LENGTH_LONG).show() }
+                                                }
+                                            }
+                                        }.show()
+                                }, true))
+                            }
                             tile.addView(button("EDIT TITLE & METADATA", { showEditPublishedMovie(row) }, true))
                             if (isSuperAdmin) {
                                 val featuredNow = row.optBoolean("is_featured", false)
