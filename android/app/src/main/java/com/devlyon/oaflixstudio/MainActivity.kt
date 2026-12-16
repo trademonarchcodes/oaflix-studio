@@ -757,15 +757,21 @@ class MainActivity : Activity() {
             results.removeAllViews()
             thread {
                 try {
-                    val encoded = term.replace("%", "").replace(",", " ").replace("*", "")
-                    val endpoint = if (isCreator) {
-                        "/rest/v1/movie_submissions?select=id,title,content_type,status&publisher_id=eq.$userId&title=ilike.*$encoded*&order=created_at.desc&limit=15"
+                    val encoded = java.net.URLEncoder.encode(term, "UTF-8").replace("+", "%20")
+                    val (code, raw) = if (isCreator) {
+                        request("/rest/v1/movie_submissions?select=id,title,content_type,status&publisher_id=eq.$userId&title=ilike.*$encoded*&order=created_at.desc&limit=15")
                     } else if (isModerator) {
-                        "/rest/v1/movie_submissions?select=id,title,content_type,status&status=eq.pending&title=ilike.*$encoded*&order=created_at.desc&limit=15"
+                        val (assignmentCode, assignmentRaw) = request("/rest/v1/studio_submission_assignments?select=submission_id&moderator_id=eq.$userId&limit=500")
+                        if (assignmentCode !in 200..299) throw Exception("Your assigned records could not be searched.")
+                        val assignments = JSONArray(assignmentRaw)
+                        val assignedIds = (0 until assignments.length()).mapNotNull { assignments.optJSONObject(it)?.optString("submission_id")?.takeIf { id -> id.isNotBlank() && id != "null" } }
+                        if (assignedIds.isEmpty()) 200 to "[]" else {
+                            val idFilter = assignedIds.joinToString(",")
+                            request("/rest/v1/movie_submissions?select=id,title,content_type,status&id=in.($idFilter)&title=ilike.*$encoded*&order=created_at.desc&limit=15")
+                        }
                     } else {
-                        "/rest/v1/movies?select=id,title,content_type,is_published&title=ilike.*$encoded*&order=updated_at.desc&limit=15"
+                        request("/rest/v1/movies?select=id,title,content_type,is_published&title=ilike.*$encoded*&order=updated_at.desc&limit=15")
                     }
-                    val (code, raw) = request(endpoint)
                     if (code !in 200..299) throw Exception("Search could not be completed.")
                     val rows = JSONArray(raw)
                     runOnUiThread {
