@@ -622,7 +622,7 @@ class MainActivity : Activity() {
                 isVerticalScrollBarEnabled = true
                 setPadding(0, 0, 0, dp(12))
                 descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
-                addView(menuItems, ScrollView.LayoutParams(-1, -2))
+                addView(menuItems, ViewGroup.LayoutParams(-1, -2))
             }
             nav.addView(menuScroll, LinearLayout.LayoutParams(-1, 0, 1f))
         } else {
