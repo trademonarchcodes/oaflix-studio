@@ -775,14 +775,7 @@ class MainActivity : Activity() {
                 heading("My Studio", "Track the performance and progress of your published work.")
                 loadCreatorStudioMetrics()
             }
-            "Settings" -> {
-                addSubpageBackButton()
-                heading("Settings", "Manage your Studio session and app preferences.")
-                actionTile("↻", "App updates", "Check for the latest Studio build", "Update")
-                content.addView(button("SIGN OUT", {
-                    signOutStudio()
-                }, true), LinearLayout.LayoutParams(-1, dp(50)).apply { topMargin = dp(14) })
-            }
+            "Settings" -> renderSettings()
             "Update" -> {
                 addSubpageBackButton()
                 heading("Studio updates", "Keep OAFLIX Studio current and secure.")
@@ -884,6 +877,160 @@ class MainActivity : Activity() {
                 content.addView(text("OAFLIX Studio • Designed for the people behind the stories.", 10f, muted).apply { setPadding(0, dp(16), 0, 0) })
             }
         }
+    }
+
+    private fun renderSettings() {
+        addSubpageBackButton()
+        heading("Settings", "Your account, security, notifications and app preferences.")
+        sectionLabel("ACCOUNT")
+        actionTile("♙", "Account profile", "View your signed-in identity and Studio role", "Account Profile")
+        actionTile("◷", "Creator performance", "Your Studio activity and published-content metrics", "My Studio")
+
+        sectionLabel("SECURITY")
+        val security = column().apply {
+            setPadding(dp(16), dp(15), dp(16), dp(15))
+            background = surface(panel, Color.rgb(67, 48, 53))
+        }
+        security.addView(text("PASSWORD & SIGN-IN", 9f, redSoft, true))
+        security.addView(text("Change your OAFLIX Studio password securely through your active Supabase session.", 11f, muted).apply {
+            setPadding(0, dp(6), 0, dp(12))
+        })
+        security.addView(button("CHANGE PASSWORD", { showPasswordChangeDialog() }, true), LinearLayout.LayoutParams(-1, dp(46)))
+        content.addView(security, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
+
+        sectionLabel("NOTIFICATIONS")
+        val notifications = column().apply {
+            setPadding(dp(16), dp(15), dp(16), dp(15))
+            background = surface(panel, Color.rgb(67, 48, 53))
+        }
+        notifications.addView(text("STUDIO ALERTS", 9f, redSoft, true))
+        notifications.addView(text("Review decisions, creator updates and platform alerts appear in your Studio inbox. Android controls whether push alerts may appear on this device.", 11f, muted).apply {
+            setPadding(0, dp(6), 0, dp(12))
+        })
+        notifications.addView(button("OPEN ANDROID NOTIFICATION SETTINGS", {
+            try {
+                val intent = if (Build.VERSION.SDK_INT >= 26) {
+                    Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, packageName)
+                } else {
+                    Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))
+                }
+                startActivity(intent)
+            } catch (_: Exception) {
+                Toast.makeText(this, "Unable to open Android notification settings.", Toast.LENGTH_SHORT).show()
+            }
+        }), LinearLayout.LayoutParams(-1, dp(46)))
+        notifications.addView(button("VIEW STUDIO INBOX", { openTab("Notifications") }), LinearLayout.LayoutParams(-1, dp(46)).apply { topMargin = dp(8) })
+        content.addView(notifications, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
+
+        sectionLabel("APPEARANCE")
+        card("Studio appearance", "Cinematic dark", "OAFLIX Studio currently uses its consistent dark interface across all roles and screens.")
+        sectionLabel("STORAGE")
+        val storage = column().apply {
+            setPadding(dp(16), dp(15), dp(16), dp(15))
+            background = surface(panel, Color.rgb(67, 48, 53))
+        }
+        storage.addView(text("TEMPORARY APP CACHE", 9f, redSoft, true))
+        storage.addView(text("Clear temporary cached files only. Your account, submissions, uploaded media and downloaded release files are not deleted.", 11f, muted).apply {
+            setPadding(0, dp(6), 0, dp(12))
+        })
+        storage.addView(button("CLEAR TEMPORARY CACHE", {
+            AlertDialog.Builder(this)
+                .setTitle("Clear temporary cache?")
+                .setMessage("This removes temporary app cache files only. Your account and Studio content remain untouched.")
+                .setNegativeButton("CANCEL", null)
+                .setPositiveButton("CLEAR") { _, _ ->
+                    val cleared = runCatching {
+                        val a = cacheDir.deleteRecursively()
+                        val b = externalCacheDir?.deleteRecursively() ?: true
+                        a || b
+                    }.getOrDefault(false)
+                    Toast.makeText(this, if (cleared) "Temporary cache cleared." else "No temporary cache needed clearing.", Toast.LENGTH_SHORT).show()
+                }.show()
+        }), LinearLayout.LayoutParams(-1, dp(46)))
+        content.addView(storage, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
+
+        sectionLabel("HELP & ABOUT")
+        actionTile("↻", "App updates", "Check for the latest signed Studio release", "Update")
+        card("App version", "${BuildConfig.VERSION_NAME}", "Build ${BuildConfig.VERSION_CODE} • ${packageName}")
+        card("Signed-in account", userEmail, "Role: ${role.replace('_', ' ').uppercase()}")
+
+        if (isSuperAdmin) {
+            sectionLabel("ADMINISTRATION")
+            actionTile("♙", "Creator access", "Manage active Studio memberships and roles", "Creators")
+            actionTile("✦", "Creator applications", "Review requests to join the creator community", "Applications")
+            actionTile("✉", "Viewer feedback", "Review viewer reports and suggestions", "Feedback")
+            actionTile("≡", "Genres", "Manage the catalogue genre list", "Genres")
+            actionTile("▶", "Brand intro", "Manage the official OAFLIX opening video", "Brand Intro")
+            actionTile("▥", "Audience analytics", "View real audience and content performance", "Analytics")
+        } else if (isModerator) {
+            sectionLabel("MODERATION ACCESS")
+            actionTile("✓", "Assigned review queue", "Open only the submissions assigned to you", "Reviews")
+        }
+
+        sectionLabel("SESSION")
+        content.addView(button("SIGN OUT OF OAFLIX STUDIO", { signOutStudio() }, true),
+            LinearLayout.LayoutParams(-1, dp(50)).apply { topMargin = dp(2) })
+        content.addView(text("Your role and access are verified against your active Studio membership when you sign in.", 10f, muted).apply {
+            setPadding(0, dp(12), 0, 0)
+        })
+    }
+
+    private fun showPasswordChangeDialog() {
+        val wrap = column().apply { setPadding(dp(8), dp(8), dp(8), dp(4)) }
+        val password = EditText(this).apply {
+            hint = "New password"
+            setTextColor(white); setHintTextColor(muted)
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+            background = surface(panel, Color.rgb(75, 37, 40))
+        }
+        val confirm = EditText(this).apply {
+            hint = "Confirm new password"
+            setTextColor(white); setHintTextColor(muted)
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+            background = surface(panel, Color.rgb(75, 37, 40))
+        }
+        val status = text("Use at least 8 characters.", 10f, muted)
+        wrap.addView(password, LinearLayout.LayoutParams(-1, dp(52)).apply { bottomMargin = dp(9) })
+        wrap.addView(confirm, LinearLayout.LayoutParams(-1, dp(52)))
+        wrap.addView(status)
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Change password")
+            .setView(wrap)
+            .setNegativeButton("CANCEL", null)
+            .setPositiveButton("UPDATE PASSWORD", null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val next = password.text.toString()
+                if (next.length < 8) {
+                    status.setTextColor(redSoft); status.text = "Password must contain at least 8 characters."
+                } else if (next != confirm.text.toString()) {
+                    status.setTextColor(redSoft); status.text = "The passwords do not match."
+                } else {
+                    status.setTextColor(muted); status.text = "Updating your password securely…"
+                    dialog.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled = false
+                    thread {
+                        val result = runCatching {
+                            val (code, body) = request("/auth/v1/user", "PUT", JSONObject().put("password", next))
+                            if (code !in 200..299) throw Exception(runCatching { JSONObject(body).optString("message", "Password update failed.") }.getOrDefault("Password update failed."))
+                        }
+                        runOnUiThread {
+                            if (result.isSuccess) {
+                                dialog.dismiss()
+                                Toast.makeText(this, "Password updated successfully.", Toast.LENGTH_LONG).show()
+                            } else {
+                                status.setTextColor(redSoft)
+                                status.text = result.exceptionOrNull()?.message ?: "Password update failed."
+                                dialog.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled = true
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        dialog.show()
     }
 
     private fun actionTile(symbol: String, title: String, subtitle: String, destination: String) {
