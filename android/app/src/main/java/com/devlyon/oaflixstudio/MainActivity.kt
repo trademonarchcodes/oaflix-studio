@@ -1899,6 +1899,29 @@ class MainActivity : Activity() {
             }.show()
     }
 
+    private fun deleteSubmissionMediaFiles(submissionId: String) {
+        val listed = request("/rest/v1/rpc/studio_submission_media_paths", "POST", JSONObject().put("p_submission_id", submissionId))
+        if (listed.first !in 200..299) throw Exception("Could not list every media file for cleanup: " + listed.second.take(180))
+        val paths = JSONArray(listed.second)
+        val failures = mutableListOf<String>()
+        for (index in 0 until paths.length()) {
+            val storedPath = paths.optString(index)
+            if (storedPath.isBlank()) continue
+            val encoded = storedPath.split("/").joinToString("/") { java.net.URLEncoder.encode(it, "UTF-8").replace("+", "%20") }
+            val connection = URL("$base/storage/v1/object/oaflix-media/$encoded").openConnection() as HttpURLConnection
+            connection.requestMethod = "DELETE"
+            connection.connectTimeout = 15000
+            connection.readTimeout = 20000
+            connection.setRequestProperty("apikey", key)
+            connection.setRequestProperty("Authorization", "Bearer $token")
+            val status = connection.responseCode
+            if (status !in 200..299 && status != 404) failures.add("$storedPath (HTTP $status)")
+            (if (status in 200..299) connection.inputStream else connection.errorStream)?.close()
+            connection.disconnect()
+        }
+        if (failures.isNotEmpty()) throw Exception("Could not delete ${failures.size} media file(s): " + failures.take(2).joinToString("; "))
+    }
+
     private fun deleteCreatorSubmission(item: JSONObject) {
         val id=item.optString("id")
         if(id.isBlank() || item.optString("status") !in listOf("draft","pending","rejected"))return
@@ -1907,6 +1930,7 @@ class MainActivity : Activity() {
             .setNegativeButton("Cancel",null).setPositiveButton("DELETE"){_,_->
                 thread {
                     try{
+                        deleteSubmissionMediaFiles(id)
                         val deleted=request("/rest/v1/rpc/studio_delete_own_submission","POST",JSONObject().put("p_submission_id",id))
                         if(deleted.first !in 200..299)throw Exception("Delete failed: "+deleted.second.take(220))
                         runOnUiThread{Toast.makeText(this,"Submission, media files and related records permanently deleted.",Toast.LENGTH_LONG).show();openTab("Library")}
@@ -2202,6 +2226,7 @@ class MainActivity : Activity() {
                         var rejectionCleanupNote = ""
                         if (code in 200..299 && decision == "rejected") {
                             try {
+                                deleteSubmissionMediaFiles(id)
                                 val purged = request(
                                     "/rest/v1/rpc/studio_purge_rejected_submission",
                                     "POST",
