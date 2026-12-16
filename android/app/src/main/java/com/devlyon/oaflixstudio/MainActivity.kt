@@ -15,6 +15,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
+import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -3725,12 +3726,29 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun loadReferencePoster(image: ImageView, source: String) {
+        if (source.isBlank() || source == "null") return
+        image.tag = source
+        thread {
+            val bitmap = try {
+                val connection = (URL(source).openConnection() as HttpURLConnection)
+                connection.connectTimeout = 7000
+                connection.readTimeout = 9000
+                connection.setRequestProperty("Accept", "image/*")
+                connection.inputStream.use { BitmapFactory.decodeStream(it) }.also { connection.disconnect() }
+            } catch (_: Exception) { null }
+            if (bitmap != null) runOnUiThread {
+                if (image.tag == source) image.setImageBitmap(bitmap)
+            }
+        }
+    }
+
     private fun loadAdminContentPerformance() {
         val loading = text("Loading top-performing titles…", 12f, muted)
         content.addView(loading)
         thread {
             try {
-                val (code, raw) = request("/rest/v1/movies?select=id,title,content_type,views_count&is_published=eq.true&order=views_count.desc&limit=5")
+                val (code, raw) = request("/rest/v1/movies?select=id,title,content_type,views_count,poster_url&is_published=eq.true&order=views_count.desc&limit=5")
                 if (code !in 200..299) throw Exception(raw.take(140))
                 val rows = JSONArray(raw)
                 runOnUiThread {
@@ -3747,6 +3765,14 @@ class MainActivity : Activity() {
                             setPadding(dp(13), dp(11), dp(13), dp(11))
                             background = surface(panel, Color.rgb(54, 49, 53))
                         }
+                        val poster = ImageView(this).apply {
+                            scaleType = ImageView.ScaleType.CENTER_CROP
+                            background = surface(Color.rgb(35, 35, 40), Color.rgb(58, 58, 65))
+                            clipToOutline = true
+                            contentDescription = item.optString("title", "Content") + " poster"
+                        }
+                        loadReferencePoster(poster, item.optString("poster_url", ""))
+                        line.addView(poster, LinearLayout.LayoutParams(dp(56), dp(78)).apply { rightMargin = dp(12) })
                         val details = column()
                         details.addView(text(item.optString("title", "Untitled"), 12f, white, true))
                         details.addView(text(item.optString("content_type", "movie").replace('_',' ').uppercase(), 9f, muted))
