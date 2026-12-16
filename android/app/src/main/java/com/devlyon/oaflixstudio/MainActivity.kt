@@ -1351,32 +1351,42 @@ class MainActivity : Activity() {
                     Triple("Total plays", "…", "Recorded plays in selected range")
                 ))
                 loadAdminReferenceMetrics()
-                val performanceAndActions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.TOP }
+                val dashboardWide = resources.configuration.screenWidthDp >= 760
+                val performanceAndActions = LinearLayout(this).apply { orientation = if (dashboardWide) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL; gravity = Gravity.TOP }
                 val performanceColumn = column()
                 val actionsColumn = column()
-                sectionLabel("PLATFORM PERFORMANCE")
+                performanceColumn.addView(text("PLATFORM PERFORMANCE", 9f, redSoft, true))
                 addDashboardRangeFilters(performanceColumn)
                 loadAdminAudienceSnapshot(performanceColumn)
-                sectionLabel("QUICK ACTIONS")
+                actionsColumn.addView(text("QUICK ACTIONS", 9f, redSoft, true))
                 listOf(
                     Triple("Add movie", "＋", "Submit"),
                     Triple("Add series", "▤", "Series"),
                     Triple("Review submissions", "✓", "Reviews"),
-                    Triple("Manage creators", "♙", "Creators"),
-                    Triple("Send announcement", "✉", "Announcements")
+                    Triple("Manage creators", "♙", "Creators")
                 ).forEach { referenceQuickAction(it.first, it.second, it.third, actionsColumn) }
-                performanceAndActions.addView(performanceColumn, LinearLayout.LayoutParams(0, -2, 1.75f).apply { rightMargin = dp(8) })
-                performanceAndActions.addView(actionsColumn, LinearLayout.LayoutParams(0, -2, 1f))
+                if (dashboardWide) {
+                    performanceAndActions.addView(performanceColumn, LinearLayout.LayoutParams(0, -2, 1.75f).apply { rightMargin = dp(8) })
+                    performanceAndActions.addView(actionsColumn, LinearLayout.LayoutParams(0, -2, 1f))
+                } else {
+                    performanceAndActions.addView(performanceColumn, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
+                    performanceAndActions.addView(actionsColumn, LinearLayout.LayoutParams(-1, -2))
+                }
                 content.addView(performanceAndActions, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
-                val lowerPanels = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.TOP }
+                val lowerPanels = LinearLayout(this).apply { orientation = if (dashboardWide) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL; gravity = Gravity.TOP }
                 val activityColumn = column()
                 val topContentColumn = column()
-                sectionLabel("RECENT ACTIVITY")
+                activityColumn.addView(text("RECENT ACTIVITY", 9f, redSoft, true))
                 loadReferenceRecentActivity(activityColumn)
-                sectionLabel("TOP PERFORMING CONTENT")
+                topContentColumn.addView(text("TOP PERFORMING CONTENT", 9f, redSoft, true))
                 loadAdminContentPerformance(topContentColumn)
-                lowerPanels.addView(activityColumn, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(8) })
-                lowerPanels.addView(topContentColumn, LinearLayout.LayoutParams(0, -2, 1f))
+                if (dashboardWide) {
+                    lowerPanels.addView(activityColumn, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(8) })
+                    lowerPanels.addView(topContentColumn, LinearLayout.LayoutParams(0, -2, 1f))
+                } else {
+                    lowerPanels.addView(activityColumn, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
+                    lowerPanels.addView(topContentColumn, LinearLayout.LayoutParams(-1, -2))
+                }
                 content.addView(lowerPanels, LinearLayout.LayoutParams(-1, -2))
             }
             isModerator -> {
