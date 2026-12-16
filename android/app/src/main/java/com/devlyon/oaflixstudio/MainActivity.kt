@@ -611,6 +611,22 @@ class MainActivity : Activity() {
             nav.addView(View(this).apply { setBackgroundColor(Color.rgb(86, 34, 41)) },
                 LinearLayout.LayoutParams(-1, dp(1)).apply { bottomMargin = dp(14) })
         }
+        // Keep the brand/header fixed while the complete role-specific menu scrolls independently.
+        val menuItems = column()
+        if (useSidebar) {
+            val menuScroll = ScrollView(this).apply {
+                isFillViewport = false
+                clipToPadding = false
+                overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+                isVerticalScrollBarEnabled = true
+                setPadding(0, 0, 0, dp(12))
+                descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
+                addView(menuItems, ScrollView.LayoutParams(-1, -2))
+            }
+            nav.addView(menuScroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        } else {
+            nav.addView(menuItems, LinearLayout.LayoutParams(-1, -1))
+        }
         val items = when {
             isSuperAdmin -> listOf(
                 Triple("Overview", "⌂", "Overview"),
@@ -672,7 +688,7 @@ class MainActivity : Activity() {
                         else -> null
                     }
                 }
-                if (groupTitle != null) nav.addView(text(groupTitle, 8f, muted, true).apply {
+                if (groupTitle != null) menuItems.addView(text(groupTitle, 8f, muted, true).apply {
                     letterSpacing = .12f
                     setPadding(dp(9), dp(11), 0, dp(5))
                 }, LinearLayout.LayoutParams(-1, -2))
@@ -718,7 +734,7 @@ class MainActivity : Activity() {
             tile.addView(badge, LinearLayout.LayoutParams(-2, -2).apply {
                 if (useSidebar) leftMargin = dp(6) else topMargin = dp(1)
             })
-            nav.addView(tile, if (useSidebar) {
+            menuItems.addView(tile, if (useSidebar) {
                 LinearLayout.LayoutParams(-1, dp(if (sidebarExpanded) 47 else 50)).apply { bottomMargin = dp(5) }
             } else {
                 LinearLayout.LayoutParams(0, -1, 1f).apply { setMargins(dp(3), 0, dp(3), 0) }
