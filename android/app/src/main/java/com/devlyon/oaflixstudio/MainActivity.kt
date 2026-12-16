@@ -1199,7 +1199,6 @@ class MainActivity : Activity() {
                     metricValueViews["Likes"]?.text = likes.toString()
 
                     statusHost.removeAllViews()
-                    statusHost.addView(text("SUBMISSION STATUS", 9f, redSoft, true))
                     val values = listOf(
                         "Approved" to approved, "Under review" to pending,
                         "Changes requested" to changes, "Rejected" to rejected, "Drafts" to drafts
@@ -1220,7 +1219,6 @@ class MainActivity : Activity() {
                     statusHost.addView(statusRow, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
 
                     performanceHost.removeAllViews()
-                    performanceHost.addView(text("YOUR PERFORMANCE", 9f, redSoft, true))
                     performanceHost.addView(text("Views over the last 30 days", 10f, muted).apply { setPadding(0, dp(3), 0, dp(7)) })
                     if (movieIds.isEmpty() || chartCounts.sum() == 0) {
                         performanceHost.addView(text("No recorded views in this period yet.", 11f, muted).apply { setPadding(0, dp(18), 0, dp(18)) })
@@ -1378,7 +1376,6 @@ class MainActivity : Activity() {
                 val lowerPanels = LinearLayout(this).apply { orientation = if (dashboardWide) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL; gravity = Gravity.TOP }
                 val activityColumn = column()
                 val topContentColumn = column()
-                activityColumn.addView(text("RECENT ACTIVITY", 9f, redSoft, true))
                 loadReferenceRecentActivity(activityColumn)
                 topContentColumn.addView(text("TOP PERFORMING CONTENT", 9f, redSoft, true))
                 loadAdminContentPerformance(topContentColumn)
@@ -4001,7 +3998,7 @@ class MainActivity : Activity() {
                 runOnUiThread {
                     if (currentTab != "Overview") return@runOnUiThread
                     card.removeAllViews()
-                    card.addView(text("PLATFORM PERFORMANCE  ·  ${dashboardRangeDays} DAYS", 9f, redSoft, true).apply { letterSpacing = .16f })
+                    card.addView(text("Views over time  ·  ${dashboardRangeDays} days", 10f, muted))
                     val summary = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
                     val left = column()
                     left.addView(text(audience.size.toString(), 30f, white, true))
