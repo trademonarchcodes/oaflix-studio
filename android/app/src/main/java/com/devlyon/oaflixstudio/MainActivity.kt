@@ -94,6 +94,7 @@ class MainActivity : Activity() {
     private var unreadNotificationCount = 0
     private var submissionInProgress = false
     private var seriesCreationInProgress = false
+    private var refreshActionButton: TextView? = null
     private val notificationRefreshHandler = Handler(Looper.getMainLooper())
     private val notificationRefreshRunnable = object : Runnable {
         override fun run() {
@@ -517,7 +518,12 @@ class MainActivity : Activity() {
             }
             header.addView(profileButton, LinearLayout.LayoutParams(dp(36), dp(38)).apply { leftMargin = dp(3) })
         }
-        header.addView(button("↻", { refreshCurrentTab() }), LinearLayout.LayoutParams(dp(38), dp(38)).apply { leftMargin = dp(3) })
+        refreshActionButton = button("↻", { refreshCurrentTab() }).apply {
+            contentDescription = "Refresh current section"
+            textSize = 21f
+            setPadding(0, 0, 0, 0)
+        }
+        header.addView(refreshActionButton, LinearLayout.LayoutParams(dp(44), dp(44)).apply { leftMargin = dp(4) })
         val bellWrap = android.widget.FrameLayout(this).apply {
             isClickable = true; isFocusable = true
             contentDescription = "Open notifications"
@@ -4178,19 +4184,36 @@ class MainActivity : Activity() {
         refreshTabCounters()
     }
     private fun refreshCurrentTab() {
+        val refreshButton = refreshActionButton
+        if (refreshButton?.isEnabled == false) return
+        refreshButton?.apply {
+            isEnabled = false
+            alpha = 0.65f
+            text = "…"
+        }
         renderTab(currentTab)
         refreshTabCounters()
         refreshNotificationBell()
         Toast.makeText(this, "Refreshing " + currentTab.lowercase(Locale.ROOT) + "…", Toast.LENGTH_SHORT).show()
+        refreshButton?.postDelayed({
+            if (!isFinishing && refreshActionButton === refreshButton) {
+                refreshButton.text = "↻"
+                refreshButton.alpha = 1f
+                refreshButton.isEnabled = true
+            }
+        }, 1100L)
     }
     private fun addSubpageBackButton() {
         val back = TextView(this).apply {
-            text = "‹  BACK"
-            textSize = 11f
-            typeface = bodyFace
+            text = "←  Back"
+            textSize = 13f
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             setTextColor(redSoft)
             gravity = Gravity.CENTER_VERTICAL or Gravity.START
             setPadding(0, dp(2), dp(12), dp(5))
+            maxLines = 1
+            isSingleLine = true
+            ellipsize = android.text.TextUtils.TruncateAt.END
             isClickable = true
             isFocusable = true
             contentDescription = "Go back"
