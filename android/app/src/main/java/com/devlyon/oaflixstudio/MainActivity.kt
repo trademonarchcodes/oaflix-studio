@@ -201,7 +201,7 @@ class MainActivity : Activity() {
             isModerator -> setOf("Overview", "Reviews", "Notifications", "Profile", "Account Profile", "My Studio", "Settings", "Update")
             else -> setOf("Overview", "Library", "Submit", "Series", "Upload Content", "Learn", "Notifications", "Profile", "Account Profile", "My Studio", "Settings", "Update")
         }
-        if (target.isNotBlank()) openTab(if (target in allowed) target else "Notifications")
+        if (target.isNotBlank() || pendingPushNotificationId.isNotBlank()) openTab(if (target.isBlank() || target !in allowed) "Notifications" else target)
         val notificationId = pendingPushNotificationId
         if (notificationId.isNotBlank()) {
             thread {
