@@ -70,3 +70,10 @@ This is a focused audit of the content/release/asset/role paths, not a claim tha
 
 ## Safety boundary
 This audit was read-only. No production database schema, RLS policy, Storage object, Edge Function, Worker, APK or live app behavior was changed. No new service, paid provider, project or bucket was created.
+
+
+### P1 — Exposed SECURITY DEFINER RPC grants need explicit review
+- Supabase security checks returned no critical findings, but reported 6 `SECURITY DEFINER` functions callable by `anon` and 22 callable by `authenticated` through the exposed `public` RPC schema. The list includes internal notification trigger functions as well as intentionally callable admin RPCs.
+- This is not proof of an exploitable privilege escalation: some callable functions enforce role checks internally, and some are trigger helpers that should not be API entry points at all. However, every function must be classified as (a) intentionally callable and internally authorized, (b) trigger-only/internal, or (c) service-only. Revoke default/public EXECUTE or move internal functions to a non-exposed schema where appropriate, while preserving the app's legitimate RPC contracts.
+- Do not mass-revoke or change function security modes before checking Studio/Viewer call sites and trigger dependencies. Test anonymous, ordinary viewer, creator, moderator, publisher and Super Admin identities against every retained RPC.
+- The project also reports leaked-password protection disabled. This is a separate Auth hardening recommendation and should be reviewed with the account owner before changing sign-in behavior.
