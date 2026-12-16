@@ -533,7 +533,7 @@ class MainActivity : Activity() {
             }
             root.addView(scrim, android.widget.FrameLayout.LayoutParams(-1, -1))
             drawerScrim = scrim
-            root.addView(nav, android.widget.FrameLayout.LayoutParams(dp(292), -1, Gravity.START or Gravity.TOP))
+            root.addView(nav, android.widget.FrameLayout.LayoutParams(dp(if (resources.configuration.screenWidthDp < 340) 260 else 292), -1, Gravity.START or Gravity.TOP))
             nav.elevation = dp(28).toFloat()
         } else {
             root.addView(workspace, android.widget.FrameLayout.LayoutParams(-1, -1))
@@ -814,7 +814,7 @@ class MainActivity : Activity() {
     }
 
     private fun referenceMetricGrid(items: List<Triple<String, String, String>>) {
-        items.chunked(2).forEach { pair ->
+        items.chunked(if (isWideLayout && resources.configuration.screenWidthDp >= 1000) 4 else 2).forEach { pair ->
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
             pair.forEachIndexed { index, item ->
                 val tile = column().apply {
@@ -828,7 +828,8 @@ class MainActivity : Activity() {
                 tile.addView(valueView)
                 tile.addView(text(item.third, 9.5f, muted))
                 row.addView(tile, LinearLayout.LayoutParams(0, -2, 1f).apply {
-                    if (index == 0) rightMargin = dp(5) else leftMargin = dp(5)
+                    if (index > 0) leftMargin = dp(5)
+                    if (index < pair.lastIndex) rightMargin = dp(5)
                 })
             }
             if (pair.size == 1) row.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
