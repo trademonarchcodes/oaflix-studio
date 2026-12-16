@@ -517,6 +517,7 @@ class MainActivity : Activity() {
             }
             header.addView(profileButton, LinearLayout.LayoutParams(dp(36), dp(38)).apply { leftMargin = dp(3) })
         }
+        header.addView(button("↻", { refreshCurrentTab() }), LinearLayout.LayoutParams(dp(38), dp(38)).apply { leftMargin = dp(3) })
         val bellWrap = android.widget.FrameLayout(this).apply {
             isClickable = true; isFocusable = true
             contentDescription = "Open notifications"
@@ -4123,13 +4124,13 @@ class MainActivity : Activity() {
                         }
                     }
                     content.addView(text("Data source: movie_views recorded by OAFLIX Viewer. This screen reports available event data; it does not estimate untracked or anonymous viewing.", 10f, muted))
-                    content.addView(button("REFRESH ANALYTICS", { openTab("Analytics") }, true), LinearLayout.LayoutParams(-1, dp(48)).apply { topMargin = dp(14) })
+                    content.addView(button("REFRESH ANALYTICS", { refreshCurrentTab() }, true), LinearLayout.LayoutParams(-1, dp(48)).apply { topMargin = dp(14) })
                 }
             } catch (e: Exception) {
                 runOnUiThread {
                     content.removeView(loading)
                     content.addView(text(friendlyErrorMessage(e, "Audience analytics could not be loaded."), 12f, red))
-                    content.addView(button("TRY AGAIN", { openTab("Analytics") }, true))
+                    content.addView(button("TRY AGAIN", { refreshCurrentTab() }, true))
                 }
             }
         }
@@ -4176,8 +4177,26 @@ class MainActivity : Activity() {
         if (useSidebar) toggleAdminDrawer(false)
         refreshTabCounters()
     }
+    private fun refreshCurrentTab() {
+        renderTab(currentTab)
+        refreshTabCounters()
+        refreshNotificationBell()
+        Toast.makeText(this, "Refreshing " + currentTab.lowercase(Locale.ROOT) + "…", Toast.LENGTH_SHORT).show()
+    }
     private fun addSubpageBackButton() {
-        content.addView(button("←  BACK", { openPreviousTab() }), LinearLayout.LayoutParams(-1, dp(42)).apply { bottomMargin = dp(12) })
+        val back = TextView(this).apply {
+            text = "‹  BACK"
+            textSize = 11f
+            typeface = bodyFace
+            setTextColor(redSoft)
+            gravity = Gravity.CENTER_VERTICAL or Gravity.START
+            setPadding(0, dp(2), dp(12), dp(5))
+            isClickable = true
+            isFocusable = true
+            contentDescription = "Go back"
+            setOnClickListener { openPreviousTab() }
+        }
+        content.addView(back, LinearLayout.LayoutParams(-2, dp(30)).apply { bottomMargin = dp(8) })
     }
     private fun refreshTabCounters() {
         val specs = linkedMapOf<String, String>()
