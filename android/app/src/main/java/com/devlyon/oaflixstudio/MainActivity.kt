@@ -1853,7 +1853,7 @@ class MainActivity : Activity() {
         val ratingInput = field("Content rating (e.g. 13+)")
         val contentType = Spinner(this).apply {
             adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item,
-                listOf("Movie", "Episode in a Series", "Movie Part", "Animation", "Short Clip", "Sermon"))
+                listOf("Movie", "Series", "Episode in a Series", "Movie Part", "Animation", "Short Clip", "Sermon"))
         }
         val parentTitle = Spinner(this)
         val parentLoadStatus = text("Loading available parent titles…", 10f, muted)
@@ -1890,8 +1890,8 @@ class MainActivity : Activity() {
         listOf(seasonInput, episodeInput, partInput, episodeTitleInput).forEach { form.addView(it, LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(7) }) }
         fun syncTypeFields() {
             val selectedType = contentType.selectedItemPosition
-            val isSeriesEpisode = selectedType == 1
-            val isMoviePart = selectedType == 2
+            val isSeriesEpisode = selectedType == 2
+            val isMoviePart = selectedType == 3
             val needsParent = isSeriesEpisode || isMoviePart
             parentTitle.visibility = if (needsParent) View.VISIBLE else View.GONE
             seasonInput.visibility = if (isSeriesEpisode) View.VISIBLE else View.GONE
@@ -2256,11 +2256,12 @@ class MainActivity : Activity() {
         val titleValue = titleInput.text.toString().trim()
         val producerValue = producerInput.text.toString().trim()
         val type = when (contentType.selectedItemPosition) {
-            1 -> "episode"
-            2 -> "movie_part"
-            3 -> "animation"
-            4 -> "short_clip"
-            5 -> "sermon"
+            1 -> "series"
+            2 -> "episode"
+            3 -> "movie_part"
+            4 -> "animation"
+            5 -> "short_clip"
+            6 -> "sermon"
             else -> "movie"
         }
         val parentKey = parentTitles.getOrNull(parentTitle.selectedItemPosition - 1)?.first
