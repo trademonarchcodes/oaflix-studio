@@ -2442,6 +2442,11 @@ class MainActivity : Activity() {
                         val uploadVideo = compressVideoForUpload(video, status)
                         val wasCompressed = uploadVideo != video
                         val videoDimensions = readVideoDimensions(uploadVideo)
+                        val requiredOrientation = if (type == "short_clip") "portrait" else "landscape"
+                        if (videoDimensions.orientation.lowercase(Locale.US) != requiredOrientation) {
+                            if (wasCompressed) uploadVideo.path?.let { File(it).delete() }
+                            throw Exception("The prepared upload no longer matches the required $requiredOrientation orientation. Please choose a different source video.")
+                        }
                         val uploadMime = if (wasCompressed) "video/mp4" else (contentResolver.getType(uploadVideo) ?: "video/mp4")
                         runOnUiThread { status.text = "Uploading video (${"%.1f".format(fileSize(uploadVideo) / 1_000_000.0)} MB)… keep the app open." }
                         videoName = "video." + uploadMime.substringAfter("/").replace("quicktime", "mov")
