@@ -1076,27 +1076,52 @@ class MainActivity : Activity() {
         content.addView(panelView, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
         thread {
             try {
-                val (code, raw) = request("/rest/v1/studio_notifications?select=id,title,body,created_at,target_tab&user_id=eq.$userId&order=created_at.desc&limit=5")
-                if (code !in 200..299) throw Exception("Notifications unavailable")
-                val rows = JSONArray(raw)
+                val activity = mutableListOf<Triple<String, String, String>>()
+                val notificationResult = request("/rest/v1/studio_notifications?select=title,body,created_at,target_tab&user_id=eq.$userId&order=created_at.desc&limit=8")
+                if (notificationResult.first !in 200..299) throw Exception("Notifications unavailable")
+                val notifications = JSONArray(notificationResult.second)
+                for (i in 0 until notifications.length()) {
+                    val item = notifications.optJSONObject(i) ?: continue
+                    activity.add(Triple(
+                        item.optString("created_at"),
+                        item.optString("title", "Studio update"),
+                        item.optString("body", "") + "|target:" + item.optString("target_tab", "Notifications")
+                    ))
+                }
+                if (isSuperAdmin) {
+                    val submissions = request("/rest/v1/movie_submissions?select=title,status,created_at&order=created_at.desc&limit=8")
+                    val applications = request("/rest/v1/creator_applications?select=applicant_name,status,created_at&order=created_at.desc&limit=8")
+                    if (submissions.first !in 200..299 || applications.first !in 200..299) throw Exception("Platform activity unavailable")
+                    val submissionRows = JSONArray(submissions.second)
+                    for (i in 0 until submissionRows.length()) {
+                        val item = submissionRows.optJSONObject(i) ?: continue
+                        activity.add(Triple(item.optString("created_at"), "Submission · " + item.optString("title", "Untitled"),
+                            "Status: " + item.optString("status", "unknown") + "|target:Reviews"))
+                    }
+                    val applicationRows = JSONArray(applications.second)
+                    for (i in 0 until applicationRows.length()) {
+                        val item = applicationRows.optJSONObject(i) ?: continue
+                        activity.add(Triple(item.optString("created_at"), "Creator application · " + item.optString("applicant_name", "Applicant"),
+                            "Status: " + item.optString("status", "pending") + "|target:Applications"))
+                    }
+                }
+                val latest = activity.sortedByDescending { it.first }.take(6)
                 runOnUiThread {
                     if (currentTab != "Overview") return@runOnUiThread
                     panelView.removeAllViews()
                     panelView.addView(text("RECENT ACTIVITY", 9f, redSoft, true))
-                    if (rows.length() == 0) panelView.addView(text("No recent activity yet.", 11f, muted))
-                    for (i in 0 until rows.length()) {
-                        val item = rows.getJSONObject(i)
+                    if (latest.isEmpty()) panelView.addView(text("No recent activity yet.", 11f, muted))
+                    for (item in latest) {
+                        val bodyParts = item.third.split("|target:")
+                        val target = bodyParts.getOrNull(1).orEmpty()
                         val line = LinearLayout(this).apply {
                             orientation = LinearLayout.VERTICAL
                             setPadding(0, dp(8), 0, dp(8))
                             isClickable = true
-                            setOnClickListener {
-                                val target = item.optString("target_tab")
-                                openTab(if (target.isBlank() || target == "null") "Notifications" else target)
-                            }
+                            setOnClickListener { openTab(if (target.isBlank() || target == "null") "Notifications" else target) }
                         }
-                        line.addView(text(item.optString("title", "Studio update"), 11f, white, true))
-                        line.addView(text(item.optString("body", ""), 10f, muted))
+                        line.addView(text(item.second, 11f, white, true))
+                        line.addView(text(bodyParts.firstOrNull().orEmpty(), 10f, muted))
                         panelView.addView(line)
                     }
                 }
