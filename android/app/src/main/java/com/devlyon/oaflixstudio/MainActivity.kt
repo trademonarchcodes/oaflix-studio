@@ -623,6 +623,7 @@ class MainActivity : Activity() {
                 Triple("Platform Analytics", "▥", "Analytics"),
                 Triple("Genres", "≡", "Genres"),
                 Triple("Brand Intro", "▶", "Brand Intro"),
+                Triple("My Profile", "♙", "Profile"),
                 Triple("More", "•••", "More")
             )
             isModerator -> listOf(
