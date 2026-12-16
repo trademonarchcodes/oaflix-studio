@@ -1293,10 +1293,10 @@ class MainActivity : Activity() {
             isSuperAdmin -> {
                 sectionLabel("PLATFORM OVERVIEW")
                 referenceMetricGrid(listOf(
-                    Triple("Total viewers", "…", "Distinct signed-in viewers"),
+                    Triple("Total viewers", "…", "Distinct viewers in selected range"),
                     Triple("Active creators", "…", "Active creator memberships"),
                     Triple("Movies & series", "…", "Published titles"),
-                    Triple("Total plays", "…", "Recorded content views")
+                    Triple("Total plays", "…", "Recorded plays in selected range")
                 ))
                 loadAdminReferenceMetrics()
                 sectionLabel("PLATFORM PERFORMANCE")
