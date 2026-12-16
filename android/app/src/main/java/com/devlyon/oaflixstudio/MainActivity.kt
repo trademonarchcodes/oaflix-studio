@@ -4072,6 +4072,10 @@ class MainActivity : Activity() {
                     content.removeView(loading)
                     val unread = (0 until rows.length()).count { rows.getJSONObject(it).isNull("read_at") }
                     content.addView(text(unread.toString() + " UNREAD  •  " + rows.length() + " TOTAL", 10f, red, true))
+                    if (unread > 0) {
+                        content.addView(button("MARK ALL AS READ", { markAllNotificationsRead() }, true),
+                            LinearLayout.LayoutParams(-1, dp(44)).apply { topMargin = dp(8); bottomMargin = dp(12) })
+                    }
                     if (rows.length() == 0) content.addView(text("You're all caught up.", 14f, muted))
                     for (i in 0 until rows.length()) {
                         val row = rows.getJSONObject(i)
@@ -4091,6 +4095,30 @@ class MainActivity : Activity() {
             } catch (e: Exception) { runOnUiThread { content.removeView(loading); content.addView(text(e.message ?: "Connection error while loading notifications.", 13f, red)) } }
         }
     }
+    private fun markAllNotificationsRead() {
+        if (userId.isBlank()) return
+        thread {
+            try {
+                val body = JSONObject().put("read_at", java.time.Instant.now().toString())
+                val result = request("/rest/v1/studio_notifications?user_id=eq.$userId&read_at=is.null", "PATCH", body)
+                runOnUiThread {
+                    if (result.first in 200..299) {
+                        unreadNotificationCount = 0
+                        tabCountValues["Notifications"] = 0
+                        notificationBellBadge?.visibility = View.GONE
+                        refreshTabCounters()
+                        Toast.makeText(this, "All notifications marked as read", Toast.LENGTH_SHORT).show()
+                        renderTab("Notifications")
+                    } else {
+                        Toast.makeText(this, "Could not update notifications. Please try again.", Toast.LENGTH_LONG).show()
+                    }
+                }
+            } catch (e: Exception) {
+                runOnUiThread { Toast.makeText(this, e.message ?: "Could not update notifications.", Toast.LENGTH_LONG).show() }
+            }
+        }
+    }
+
     private fun loadAdminQueue(table: String) {
         val isApplications = table == "creator_applications"
         val loading = text(if (isApplications) "Loading creator applications…" else "Loading viewer feedback…", 13f, muted)
