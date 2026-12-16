@@ -2,6 +2,26 @@
 -- Storage files are deleted through the Supabase Storage API by Studio.
 -- Database RPCs enumerate media paths and remove metadata only after file deletion.
 
+create table if not exists public.viewer_notifications (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  movie_id uuid not null references public.movies(id) on delete cascade,
+  title text not null,
+  body text not null default '',
+  notification_type text not null default 'new_release',
+  created_at timestamptz not null default now(),
+  read_at timestamptz,
+  unique(user_id, movie_id)
+);
+alter table public.viewer_notifications enable row level security;
+
+create table if not exists public.movie_downloads (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  movie_id uuid not null references public.movies(id) on delete cascade,
+  created_at timestamptz not null default now()
+);
+alter table public.movie_downloads enable row level security;
 alter table public.viewer_notifications add column if not exists entity_type text;
 alter table public.viewer_notifications add column if not exists entity_id text;
 create unique index if not exists viewer_notifications_user_type_entity_uidx
