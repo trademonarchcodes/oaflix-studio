@@ -462,14 +462,16 @@ class MainActivity : Activity() {
             setPadding(dp(12), dp(8), dp(12), dp(8)); background = surface(panelRaised, Color.rgb(93, 38, 43))
             typeface = bodyFace
         }
-        rolePill.visibility = if (isWideLayout) View.VISIBLE else View.GONE\n        rolePill.isClickable = true
+        rolePill.visibility = if (isWideLayout) View.VISIBLE else View.GONE
+        rolePill.isClickable = true
         rolePill.isFocusable = true
         rolePill.setOnClickListener { showProfileMenu(rolePill) }
         header.addView(rolePill)
         if (isWideLayout) {
             header.addView(button("⌕  Search", { showGlobalSearchDialog() }), LinearLayout.LayoutParams(dp(142), dp(42)).apply { leftMargin = dp(10) })
         } else {
-            header.addView(button("⌕", { showGlobalSearchDialog() }), LinearLayout.LayoutParams(dp(36), dp(38)).apply { leftMargin = dp(3) })\n            header.addView(button("♙", { showProfileMenu(brand) }), LinearLayout.LayoutParams(dp(36), dp(38)).apply { leftMargin = dp(3) })
+            header.addView(button("⌕", { showGlobalSearchDialog() }), LinearLayout.LayoutParams(dp(36), dp(38)).apply { leftMargin = dp(3) })
+            header.addView(button("♙", { showProfileMenu(brand) }), LinearLayout.LayoutParams(dp(36), dp(38)).apply { leftMargin = dp(3) })
         }
         val bellWrap = android.widget.FrameLayout(this).apply {
             isClickable = true; isFocusable = true
@@ -1060,7 +1062,7 @@ class MainActivity : Activity() {
                             fill.layoutParams = android.widget.FrameLayout.LayoutParams(width, dp(7))
                         }
                     }
-                    content.addView(statuses, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12), bottomMargin = dp(12) })
+                    content.addView(statuses, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12); bottomMargin = dp(12) })
                 }
             } catch (_: Exception) {
                 runOnUiThread {
