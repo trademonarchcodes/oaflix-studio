@@ -1905,21 +1905,9 @@ class MainActivity : Activity() {
             .setNegativeButton("Cancel",null).setPositiveButton("DELETE"){_,_->
                 thread {
                     try{
-                        val paths=linkedSetOf<String>()
-                        listOf("poster_path","video_path","trailer_path").forEach{val p=item.optString(it,"");if(p.isNotBlank()&&p!="null")paths.add(p)}
-                        listOf("playback_sources","subtitle_tracks","audio_tracks").forEach{k->val a=item.optJSONArray(k)?:JSONArray();for(i in 0 until a.length()){val p=a.optJSONObject(i)?.optString("path","")?:"";if(p.isNotBlank())paths.add(p)}}
-                        val deleted=request("/rest/v1/movie_submissions?id=eq.$id&publisher_id=eq.$userId","DELETE")
-                        if(deleted.first !in 200..299)throw Exception("Delete failed: "+deleted.second.take(160))
-                        var failed=0
-                        paths.forEach{p->
-                            val encoded=p.split("/").joinToString("/") { java.net.URLEncoder.encode(it,"UTF-8").replace("+","%20") }
-                            val c=URL("$base/storage/v1/object/oaflix-media/$encoded").openConnection() as HttpURLConnection
-                            c.requestMethod="DELETE";c.connectTimeout=15000;c.readTimeout=20000
-                            c.setRequestProperty("apikey",key);c.setRequestProperty("Authorization","Bearer $token")
-                            val status=c.responseCode;if(status !in 200..299&&status!=404)failed++
-                            (if(status in 200..299)c.inputStream else c.errorStream)?.close();c.disconnect()
-                        }
-                        runOnUiThread{Toast.makeText(this,if(failed==0)"Submission and media deleted." else "Submission deleted; $failed media file(s) need cleanup.",Toast.LENGTH_LONG).show();openTab("Library")}
+                        val deleted=request("/rest/v1/rpc/studio_delete_own_submission","POST",JSONObject().put("p_submission_id",id))
+                        if(deleted.first !in 200..299)throw Exception("Delete failed: "+deleted.second.take(220))
+                        runOnUiThread{Toast.makeText(this,"Submission, media files and related records permanently deleted.",Toast.LENGTH_LONG).show();openTab("Library")}
                     }catch(e:Exception){runOnUiThread{Toast.makeText(this,e.message?:"Delete failed.",Toast.LENGTH_LONG).show()}}
                 }
             }.show()
@@ -2212,41 +2200,14 @@ class MainActivity : Activity() {
                         var rejectionCleanupNote = ""
                         if (code in 200..299 && decision == "rejected") {
                             try {
-                                val details = request("/rest/v1/movie_submissions?select=poster_path,video_path,trailer_path,playback_sources,subtitle_tracks,audio_tracks&id=eq.$id")
-                                if (details.first !in 200..299) throw Exception("Could not read rejected media paths.")
-                                val rows = JSONArray(details.second)
-                                val paths = linkedSetOf<String>()
-                                if (rows.length() > 0) {
-                                    val row = rows.getJSONObject(0)
-                                    listOf("poster_path", "video_path", "trailer_path").forEach { key ->
-                                        row.optString(key).takeIf { it.isNotBlank() && it != "null" }?.let { paths.add(it) }
-                                    }
-                                    listOf("playback_sources", "subtitle_tracks", "audio_tracks").forEach { key ->
-                                        val entries = row.optJSONArray(key) ?: JSONArray()
-                                        for (index in 0 until entries.length()) {
-                                            entries.optJSONObject(index)?.optString("path")?.takeIf { it.isNotBlank() }?.let { paths.add(it) }
-                                        }
-                                    }
-                                }
-                                val removed = request("/rest/v1/movie_submissions?id=eq.$id&status=eq.rejected", "DELETE")
-                                if (removed.first !in 200..299) throw Exception("Rejected record cleanup failed.")
-                                var failedFiles = 0
-                                paths.forEach { storedPath ->
-                                    val encoded = storedPath.split("/").joinToString("/") { java.net.URLEncoder.encode(it, "UTF-8").replace("+", "%20") }
-                                    val connection = URL("$base/storage/v1/object/oaflix-media/$encoded").openConnection() as HttpURLConnection
-                                    connection.requestMethod = "DELETE"
-                                    connection.connectTimeout = 15000
-                                    connection.readTimeout = 20000
-                                    connection.setRequestProperty("apikey", key)
-                                    connection.setRequestProperty("Authorization", "Bearer $token")
-                                    val fileStatus = connection.responseCode
-                                    if (fileStatus !in 200..299 && fileStatus != 404) failedFiles++
-                                    (if (fileStatus in 200..299) connection.inputStream else connection.errorStream)?.close()
-                                    connection.disconnect()
-                                }
-                                if (failedFiles > 0) rejectionCleanupNote = " Record removed; $failedFiles media file(s) need storage cleanup."
+                                val purged = request(
+                                    "/rest/v1/rpc/studio_purge_rejected_submission",
+                                    "POST",
+                                    JSONObject().put("p_submission_id", id)
+                                )
+                                if (purged.first !in 200..299) throw Exception(purged.second.take(220))
                             } catch (cleanupError: Exception) {
-                                rejectionCleanupNote = " Rejection saved, but cleanup needs attention: " + (cleanupError.message ?: "unknown error")
+                                rejectionCleanupNote = " Rejection saved, but permanent media cleanup needs attention: " + (cleanupError.message ?: "unknown error")
                             }
                         }
                         runOnUiThread {
