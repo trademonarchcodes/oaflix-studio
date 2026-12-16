@@ -1264,6 +1264,7 @@ class MainActivity : Activity() {
                 loadCreatorReferenceMetrics()
                 sectionLabel("YOUR CONTENT")
                 loadCreatorSubmissions()
+                loadPublishedMovies()
                 loadReferenceRecentActivity()
                 referenceQuickAction("Upload content", "＋", "Upload Content")
                 referenceQuickAction("Manage series", "▤", "Series")
