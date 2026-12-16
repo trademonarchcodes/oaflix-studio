@@ -100,3 +100,11 @@ Database and app contracts:
 
 ## Status
 This document records confirmed scope and verified architecture findings. It does not claim implementation. No production migration, policy, Edge Function, storage bucket, Worker deployment or app source change is authorized by this specification alone.
+
+
+## Implementation status update — 16 December 2026
+- Parent-series release embargo protection has been implemented in Supabase Storage read authorization, Viewer download-record insertion and the Viewer catalogue availability calculation.
+- Push release notifications now check parent-series publication and release state (Edge Function version 7).
+- Viewer Android release workflow is in progress; do not treat the updated APK as released until the workflow succeeds and the artifact is checked.
+- API/provider selection for the AI analyzer is intentionally deferred to a later discussion. This does not change the agreed zero-paid-cost policy or manual approval requirement.
+- The remaining Studio content-type UX, dedicated Shorts Viewer experience, Publish Now RPC for already-approved content, AI job workflow and comprehensive role/regression tests remain outstanding.
