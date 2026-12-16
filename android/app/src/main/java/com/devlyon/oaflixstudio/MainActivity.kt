@@ -2272,7 +2272,7 @@ class MainActivity : Activity() {
         thread {
             try {
                 // RLS limits creator/publisher results to their own approved titles.
-                val path = "/rest/v1/movies?select=id,title,synopsis,content_type,producer,submission_id,release_date,poster_url&is_published=eq.true&order=created_at.desc&limit=100"
+                val path = "/rest/v1/movies?select=id,title,synopsis,content_type,producer,submission_id,release_date,poster_url,is_featured&is_published=eq.true&order=created_at.desc&limit=100"
                 val result = request(path)
                 if (result.first !in 200..299) throw Exception(result.second)
                 val rows = JSONArray(result.second)
@@ -2327,6 +2327,24 @@ class MainActivity : Activity() {
                             val release = row.optString("release_date", "")
                             if (release.isNotBlank() && release != "null") tile.addView(text("RELEASE DATE  •  " + release.take(10), 9f, muted, true))
                             tile.addView(button("EDIT TITLE & METADATA", { showEditPublishedMovie(row) }, true))
+                            if (isSuperAdmin) {
+                                val featuredNow = row.optBoolean("is_featured", false)
+                                tile.addView(button(if (featuredNow) "REMOVE FROM FEATURED" else "FEATURE ON OAFLIX", {
+                                    thread {
+                                        try {
+                                            val (featureCode, featureRaw) = request("/rest/v1/movies?id=eq.$id", "PATCH",
+                                                JSONObject().put("is_featured", !featuredNow))
+                                            if (featureCode !in 200..299) throw Exception(featureRaw.take(180))
+                                            runOnUiThread {
+                                                Toast.makeText(this, if (featuredNow) "Removed from featured titles." else "Added to featured titles.", Toast.LENGTH_SHORT).show()
+                                                openTab("Library")
+                                            }
+                                        } catch (e: Exception) {
+                                            runOnUiThread { Toast.makeText(this, e.message ?: "Could not update featured status.", Toast.LENGTH_LONG).show() }
+                                        }
+                                    }
+                                }))
+                            }
                             tile.addView(button("PERMANENTLY DELETE", {
                                 android.app.AlertDialog.Builder(this).setTitle("Delete this title permanently?")
                                     .setMessage("Only this selected video will be deleted. Related episodes and parent titles are protected; a series with episodes cannot be deleted until those episodes are removed individually.")
