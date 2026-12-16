@@ -747,10 +747,17 @@ class MainActivity : Activity() {
                 if (isSuperAdmin) loadGenres() else content.addView(text("Only Super Admins can manage genres.", 12f, muted))
             }
             "Submit" -> {
-                heading("Submit a film", "Prepare your title and send it securely for review")
+                heading("Create or upload content", "Series titles and episode videos have separate workspaces to keep your uploads organised.")
+                actionTile("▤", "Create a series", "Set up the series title and cover artwork first", "Series")
+                actionTile("↑", "Upload a film or episode", "Upload the main video, artwork and optional separate intro", "Upload Content")
+            }
+            "Upload Content" -> {
+                addSubpageBackButton()
+                heading("Upload a film or episode", "Choose the parent series and episode number separately from the video file.")
                 showNativeSubmissionForm()
             }
             "Series" -> {
+                addSubpageBackButton()
                 heading("My series", "Create and manage series titles separately from episode video uploads.")
                 val coverStatus = text("No series cover selected.", 10f, muted)
                 seriesCoverStatus = coverStatus
@@ -2777,9 +2784,9 @@ class MainActivity : Activity() {
     }
     private fun openTab(tab: String) {
         val allowed = when {
-            isSuperAdmin -> setOf("Overview", "Library", "Reviews", "Approved", "Creators", "Analytics", "Applications", "Feedback", "Genres", "Submit", "Series", "Learn", "Notifications", "Profile", "Account Profile", "My Studio", "Settings", "Update")
+            isSuperAdmin -> setOf("Overview", "Library", "Reviews", "Approved", "Creators", "Analytics", "Applications", "Feedback", "Genres", "Submit", "Series", "Upload Content", "Learn", "Notifications", "Profile", "Account Profile", "My Studio", "Settings", "Update")
             isModerator -> setOf("Overview", "Reviews", "Notifications", "Profile", "Account Profile", "My Studio", "Settings", "Update")
-            else -> setOf("Overview", "Library", "Submit", "Series", "Learn", "Notifications", "Profile", "Account Profile", "My Studio", "Settings", "Update")
+            else -> setOf("Overview", "Library", "Submit", "Series", "Upload Content", "Learn", "Notifications", "Profile", "Account Profile", "My Studio", "Settings", "Update")
         }
         if (tab !in allowed) {
             Toast.makeText(this, "This section is not available for your Studio role.", Toast.LENGTH_SHORT).show()
