@@ -1042,6 +1042,9 @@ class MainActivity : Activity() {
                     return range.substringAfter('/').toIntOrNull() ?: JSONArray(raw).length()
                 }
                 val viewers = linkedSetOf<String>()
+                val rangeToday = java.time.LocalDate.now()
+                val rangeStart = dashboardRangeStart ?: rangeToday.minusDays((dashboardRangeDays - 1).toLong())
+                val rangeEnd = dashboardRangeEnd ?: rangeToday
                 var totalPlays = 0
                 var observed = 0
                 var exactTotal = false
@@ -1049,7 +1052,9 @@ class MainActivity : Activity() {
                 val pageSize = 1000
                 var pageCount: Int
                 do {
-                    val connection = (URL(base + "/rest/v1/movie_views?select=user_id&order=created_at.desc").openConnection() as HttpURLConnection)
+                    val viewerPath = "/rest/v1/movie_views?select=user_id&created_at=gte.$rangeStart" +
+                        "T00:00:00&created_at=lte.$rangeEnd" + "T23:59:59&order=created_at.desc"
+                    val connection = (URL(base + viewerPath).openConnection() as HttpURLConnection)
                     connection.connectTimeout = 15000
                     connection.readTimeout = 20000
                     connection.setRequestProperty("apikey", key)
