@@ -77,3 +77,28 @@ This audit was read-only. No production database schema, RLS policy, Storage obj
 - This is not proof of an exploitable privilege escalation: some callable functions enforce role checks internally, and some are trigger helpers that should not be API entry points at all. However, every function must be classified as (a) intentionally callable and internally authorized, (b) trigger-only/internal, or (c) service-only. Revoke default/public EXECUTE or move internal functions to a non-exposed schema where appropriate, while preserving the app's legitimate RPC contracts.
 - Do not mass-revoke or change function security modes before checking Studio/Viewer call sites and trigger dependencies. Test anonymous, ordinary viewer, creator, moderator, publisher and Super Admin identities against every retained RPC.
 - The project also reports leaked-password protection disabled. This is a separate Auth hardening recommendation and should be reviewed with the account owner before changing sign-in behavior.
+
+
+## Verification addendum — 16 December 2026, 09:00 WAT
+
+A second focused pass queried the live policy catalog and retrieved the deployed `oaflix-send-push` source.
+
+### Confirmed release-control gaps
+- The live Storage policy named `OAFLIX users read authorized media` grants video-object SELECT when the matching movie is published, approved and its own `release_date` is null or elapsed. It does not join or check `parent_content_id` for a series release gate.
+- The same policy grants poster/trailer SELECT for published and approved rows without any release-date check. This is a separate early-metadata exposure to decide deliberately (upcoming artwork may be intended, but must not reveal restricted assets).
+- The deployed `oaflix-send-push` function (version 6, JWT verification disabled) does check a viewer movie's `is_published`, `moderation_status` and own `release_date`, but its query does not fetch `parent_content_id` or the parent series release state. It can therefore dispatch an episode notification before the parent series release date.
+- Its webhook boundary is a high-entropy `x-oaflix-push-secret`, queue-ID validation and service-role access. Keep that endpoint private; do not reuse it as an AI job endpoint.
+- The `movies` and `movie_submissions` CHECK constraints both still enumerate only `movie`, `series`, `episode`, `documentary`, `short_film`, `movie_part`. They do not yet accept the new requested categories.
+- `oaflix-media` remains private and has no configured bucket-level file size limit. Upload quotas and derived-asset limits must be designed before enabling analysis outputs.
+
+### Important permission-audit qualification
+The first-pass note about callable SECURITY DEFINER RPC counts is a Supabase advisor warning, not a completed per-function grant inventory. A later exploratory SQL query did not correctly resolve PostgreSQL routine grant identities, so its empty grant arrays must not be interpreted as evidence that no grants exist. Before any permission change, query `pg_proc.proacl` / `aclexplode` for exact EXECUTE privileges and cross-check trigger dependencies and app RPC call sites. No blanket revoke is safe.
+
+### Immediate remediation design
+1. Define one canonical server-side function/predicate for effective release eligibility, resolving parent series and checking that it is published and approved.
+2. Use that same predicate in Viewer catalogue/playback URL issuance, Storage object access, download authorization and push queue dispatch.
+3. Keep upcoming catalogue metadata as a separately explicit product decision; do not expose video/audio/subtitle assets early.
+4. Implement Publish Now as a separately authorized, audited operation. It must reject or defer a child episode when its parent series is not yet released.
+5. Validate with direct object URL attempts and role-matrix tests, not only UI tests.
+
+No production changes were made during this verification pass.
