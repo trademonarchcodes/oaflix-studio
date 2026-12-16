@@ -252,8 +252,8 @@ class MainActivity : Activity() {
             setTextColor(white); setPadding(dp(16), dp(13), dp(16), dp(13))
             background = GradientDrawable().apply {
                 cornerRadius = dp(14).toFloat()
-                setColor(if (primary) red else Color.rgb(35, 29, 32))
-                setStroke(dp(1), if (primary) Color.rgb(255, 91, 101) else Color.rgb(78, 57, 62))
+                setColor(if (primary) red else Color.rgb(31, 31, 36))
+                setStroke(dp(1), if (primary) Color.rgb(255, 91, 101) else Color.rgb(62, 62, 70))
             }
             elevation = dp(if (primary) 3 else 1).toFloat()
             isClickable = true; isFocusable = true
@@ -414,7 +414,7 @@ class MainActivity : Activity() {
         c.addView(text(note, 11f, muted))
         content.addView(c, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
     }
-    private fun surface(color: Int = panel, stroke: Int = Color.rgb(75, 37, 40)): GradientDrawable =
+    private fun surface(color: Int = panel, stroke: Int = Color.rgb(60, 60, 68)): GradientDrawable =
         GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = dp(17).toFloat()
@@ -477,7 +477,7 @@ class MainActivity : Activity() {
             header.addView(button("⌕  Search", { showGlobalSearchDialog() }), LinearLayout.LayoutParams(dp(142), dp(42)).apply { leftMargin = dp(10) })
         } else {
             header.addView(button("⌕", { showGlobalSearchDialog() }), LinearLayout.LayoutParams(dp(36), dp(38)).apply { leftMargin = dp(3) })
-            header.addView(button("♙", { showProfileMenu(brand) }), LinearLayout.LayoutParams(dp(36), dp(38)).apply { leftMargin = dp(3) })
+            lateinit var profileButton: TextView\n            profileButton = button("♙", { showProfileMenu(profileButton) })\n            header.addView(profileButton, LinearLayout.LayoutParams(dp(36), dp(38)).apply { leftMargin = dp(3) })
         }
         val bellWrap = android.widget.FrameLayout(this).apply {
             isClickable = true; isFocusable = true
