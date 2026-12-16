@@ -60,6 +60,7 @@ class MainActivity : Activity() {
     private lateinit var content: LinearLayout
     private lateinit var nav: LinearLayout
     private var currentTab = "Overview"
+    private val tabHistory = mutableListOf<String>()
     private var isWideLayout = false
     private val useSidebar: Boolean get() = isWideLayout || isSuperAdmin || isModerator
     private var sidebarExpanded = true
@@ -491,19 +492,19 @@ class MainActivity : Activity() {
                 Triple("Creators", "👥", "Creators"),
                 Triple("Analytics", "📊", "Analytics"),
                 Triple("Genres", "🏷", "Genres"),
-                Triple("More", "•••", "More")
+                Triple("My Profile", "◉", "Profile")
             )
             isModerator -> listOf(
                 Triple("Home", "🏠", "Overview"),
                 Triple("Assigned reviews", "✔", "Reviews"),
-                Triple("More", "•••", "More")
+                Triple("My Profile", "◉", "Profile")
             )
             else -> listOf(
                 Triple("Home", "🏠", "Overview"),
                 Triple("My Films", "🎬", "Library"),
                 Triple("Submit", "✚", "Submit"),
                 Triple("Learn", "★", "Learn"),
-                Triple("More", "•••", "More")
+                Triple("My Profile", "◉", "Profile")
             )
         }
         items.forEach { (item, symbol, destination) ->
@@ -666,8 +667,54 @@ class MainActivity : Activity() {
                 loadApprovedQueue()
             }
             "Notifications" -> {
+                addSubpageBackButton()
                 heading("Notifications", "Your OAFLIX Studio updates, review decisions and account alerts.")
                 loadNotifications()
+            }
+            "Profile" -> {
+                addSubpageBackButton()
+                heading("My Profile", "Your account, Studio performance and personal settings.")
+                val identity = column().apply { setPadding(dp(16), dp(15), dp(16), dp(15)); background = surface(panel, Color.rgb(75, 37, 40)) }
+                identity.addView(text("SIGNED IN AS", 9f, redSoft, true))
+                identity.addView(text(userEmail, 15f, white, true).apply { setPadding(0, dp(6), 0, dp(3)) })
+                identity.addView(text(role.replace('_',' ').uppercase(), 10f, muted))
+                content.addView(identity, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(14) })
+                actionTile("♙", "Profile", "Your account identity and membership", "Account Profile")
+                actionTile("◷", "My Studio", "Views, plays, downloads, likes and progress", "My Studio")
+                actionTile("⚙", "Settings", "Studio preferences and sign out", "Settings")
+                actionTile("↻", "Update", "Check and install the latest Studio release", "Update")
+            }
+            "Account Profile" -> {
+                addSubpageBackButton()
+                heading("Profile", "Your OAFLIX Studio account information.")
+                card("Account email", userEmail, "Signed-in account")
+                card("Studio role", role.replace('_',' ').uppercase(), "Access level")
+                card("Account ID", userId.take(8) + "…", "Your secure account identifier")
+            }
+            "My Studio" -> {
+                addSubpageBackButton()
+                heading("My Studio", "Track the performance and progress of your published work.")
+                loadCreatorStudioMetrics()
+            }
+            "Settings" -> {
+                addSubpageBackButton()
+                heading("Settings", "Manage your Studio session and app preferences.")
+                actionTile("↻", "App updates", "Check for the latest Studio build", "Update")
+                content.addView(button("SIGN OUT", {
+                    token = ""; prefs.edit().clear().apply(); tabHistory.clear(); showLogin()
+                }, true), LinearLayout.LayoutParams(-1, dp(50)).apply { topMargin = dp(14) })
+            }
+            "Update" -> {
+                addSubpageBackButton()
+                heading("Studio updates", "Keep OAFLIX Studio current and secure.")
+                val updateCard = column().apply { setPadding(dp(16), dp(16), dp(16), dp(16)); background = surface(panel, Color.rgb(93, 38, 43)) }
+                updateCard.addView(text("OAFLIX STUDIO", 10f, redSoft, true))
+                updateCard.addView(text("Version ${BuildConfig.VERSION_NAME}", 20f, white, true).apply { setPadding(0, dp(5), 0, dp(3)) })
+                updateCard.addView(text("Installed build ${BuildConfig.VERSION_CODE}", 10f, muted))
+                updateStatusText = text("Check for the latest Studio release.", 11f, muted).apply { setPadding(0, dp(10), 0, dp(8)) }
+                updateCard.addView(updateStatusText)
+                updateCard.addView(button("CHECK FOR UPDATES", { checkForUpdate() }, true), LinearLayout.LayoutParams(-1, dp(48)))
+                content.addView(updateCard)
             }
             "Creators" -> {
                 heading("Creator community", "Membership, roles and access controls")
@@ -2656,14 +2703,15 @@ class MainActivity : Activity() {
     }
     private fun openTab(tab: String) {
         val allowed = when {
-            isSuperAdmin -> setOf("Overview", "Library", "Reviews", "Approved", "Creators", "Analytics", "Applications", "Feedback", "Genres", "Submit", "Learn", "Notifications", "More")
-            isModerator -> setOf("Overview", "Reviews", "Notifications", "More")
-            else -> setOf("Overview", "Library", "Submit", "Learn", "Notifications", "More")
+            isSuperAdmin -> setOf("Overview", "Library", "Reviews", "Approved", "Creators", "Analytics", "Applications", "Feedback", "Genres", "Submit", "Learn", "Notifications", "Profile", "Account Profile", "My Studio", "Settings", "Update")
+            isModerator -> setOf("Overview", "Reviews", "Notifications", "Profile", "Account Profile", "My Studio", "Settings", "Update")
+            else -> setOf("Overview", "Library", "Submit", "Learn", "Notifications", "Profile", "Account Profile", "My Studio", "Settings", "Update")
         }
         if (tab !in allowed) {
             Toast.makeText(this, "This section is not available for your Studio role.", Toast.LENGTH_SHORT).show()
             return
         }
+        if (currentTab != tab) tabHistory.add(currentTab)
         currentTab = tab
         renderTab(tab)
         buildNav()
@@ -2672,20 +2720,29 @@ class MainActivity : Activity() {
         if (useSidebar) toggleAdminDrawer(false)
         refreshTabCounters()
     }
+    private fun openPreviousTab() {
+        val previous = if (tabHistory.isNotEmpty()) tabHistory.removeAt(tabHistory.lastIndex) else "Overview"
+        currentTab = previous
+        renderTab(previous)
+        buildNav()
+        if (useSidebar) toggleAdminDrawer(false)
+        refreshTabCounters()
+    }
+    private fun addSubpageBackButton() {
+        content.addView(button("←  BACK", { openPreviousTab() }), LinearLayout.LayoutParams(-1, dp(42)).apply { bottomMargin = dp(12) })
+    }
     private fun refreshTabCounters() {
         val specs = linkedMapOf<String, String>()
         if (isSuperAdmin) {
-            specs["Reviews"] = "/rest/v1/movie_submissions?select=id&status=in.(pending,rejected)"
-            specs["Approved"] = "/rest/v1/movie_submissions?select=id&status=in.(approved,published)"
-            specs["Library"] = "/rest/v1/movies?select=id&is_published=eq.true"
-            specs["Creators"] = "/rest/v1/studio_memberships?select=id&status=eq.active"
+            specs["Reviews"] = "/rest/v1/studio_notifications?select=id&user_id=eq.$userId&target_tab=eq.Reviews&read_at=is.null"
+            specs["Approved"] = "/rest/v1/studio_notifications?select=id&user_id=eq.$userId&target_tab=eq.Approved&read_at=is.null"
+            specs["Library"] = "/rest/v1/studio_notifications?select=id&user_id=eq.$userId&target_tab=eq.Library&read_at=is.null"
             specs["Notifications"] = "/rest/v1/studio_notifications?select=id&user_id=eq.$userId&read_at=is.null"
         } else if (isModerator) {
-            specs["Reviews"] = "/rest/v1/studio_submission_assignments?select=submission_id&moderator_id=eq.$userId"
+            specs["Reviews"] = "/rest/v1/studio_notifications?select=id&user_id=eq.$userId&target_tab=eq.Reviews&read_at=is.null"
             specs["Notifications"] = "/rest/v1/studio_notifications?select=id&user_id=eq.$userId&read_at=is.null"
         } else {
-            specs["Library"] = "/rest/v1/movie_submissions?select=id&publisher_id=eq.$userId"
-            specs["Learn"] = "/rest/v1/studio_courses?select=id&status=eq.published"
+            specs["Library"] = "/rest/v1/studio_notifications?select=id&user_id=eq.$userId&target_tab=eq.Library&read_at=is.null"
             specs["Notifications"] = "/rest/v1/studio_notifications?select=id&user_id=eq.$userId&read_at=is.null"
         }
         thread {
