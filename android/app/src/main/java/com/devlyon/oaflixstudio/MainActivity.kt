@@ -111,6 +111,9 @@ class MainActivity : Activity() {
     private var publisherIntroFileStatus: TextView? = null
     private var selectedBrandIntroUri: Uri? = null
     private var brandIntroFileStatus: TextView? = null
+    private var selectedPublisherIntroUri: Uri? = null
+    private var publisherIntroFileStatus: TextView? = null
+    private val publisherIntroPickerCode = 4198
     private val brandIntroPickerCode = 4199
     private val publisherIntroPickerCode = 4201
     private val renditionUris = linkedMapOf<String, Uri>()
@@ -505,6 +508,7 @@ class MainActivity : Activity() {
             else -> listOf(
                 Triple("Home", "🏠", "Overview"),
                 Triple("My Films", "🎬", "Library"),
+                Triple("Series", "▤", "Series"),
                 Triple("Submit", "✚", "Submit"),
                 Triple("Learn", "★", "Learn"),
                 Triple("My Profile", "◉", "Profile")
@@ -829,6 +833,7 @@ class MainActivity : Activity() {
     private fun showNativeSubmissionForm() {
         selectedPosterUri = null
         selectedVideoUri = null
+        selectedPublisherIntroUri = null
         val form = column().apply {
             setPadding(dp(16), dp(16), dp(16), dp(18))
             background = surface(panel, Color.rgb(75, 37, 40))
@@ -877,14 +882,13 @@ class MainActivity : Activity() {
         val introAsset = Spinner(this)
         val introAssets = mutableListOf<Pair<String,String>>()
         val introAssetStatus = text("Loading intro library…", 10f, muted)
+        val publisherIntroStatus = text("No creator intro video selected.", 10f, muted)
+        publisherIntroFileStatus = publisherIntroStatus
         val seasonInput = field("Season number").apply { inputType = 2 }
         val episodeInput = field("Episode number").apply { inputType = 2 }
         val partInput = field("Part number").apply { inputType = 2 }
         val episodeTitleInput = field("Episode / part title (optional)")
         val parentTitles = mutableListOf<Pair<String,String>>()
-        val createSeriesButton = button("＋  OPEN SERIES MANAGER", {
-            openTab("Series")
-        }, true)
         var requestedReleaseAt: String? = null
         val releaseDateStatus = text("No preferred release date selected", 11f, muted)
         form.addView(text("NEW SUBMISSION", 10f, redSoft, true).apply { letterSpacing = .18f })
@@ -896,11 +900,13 @@ class MainActivity : Activity() {
         form.addView(text("CONTENT TYPE", 9f, muted, true).apply { setPadding(0, dp(7), 0, dp(4)) })
         form.addView(contentType, LinearLayout.LayoutParams(-1, dp(52)))
         form.addView(parentTitle, LinearLayout.LayoutParams(-1, dp(52)))
-        form.addView(createSeriesButton, LinearLayout.LayoutParams(-1, dp(46)).apply { topMargin = dp(6) })
         form.addView(parentLoadStatus)
         form.addView(text("OPTIONAL PUBLISHER INTRO / RECAP · SKIPPABLE", 9f, redSoft, true).apply { setPadding(0, dp(10), 0, dp(4)) })
         form.addView(introAsset, LinearLayout.LayoutParams(-1, dp(52)))
         form.addView(introAssetStatus)
+        form.addView(button("UPLOAD MY OWN INTRO VIDEO", { chooseSubmissionFile(publisherIntroPickerCode, "video/*") }))
+        form.addView(publisherIntroStatus)
+        form.addView(text("Your creator intro is a separate short video. It is not the episode itself and does not change its season or episode number.", 10f, muted))
         val publisherIntroStatus = text("No separate intro video selected.", 10f, muted)
         publisherIntroFileStatus = publisherIntroStatus
         form.addView(button("CHOOSE SEPARATE INTRO VIDEO", {
@@ -915,7 +921,6 @@ class MainActivity : Activity() {
         fun syncTypeFields() {
             val isSeriesEpisode = contentType.selectedItemPosition == 1
             parentTitle.visibility = if (isSeriesEpisode) View.VISIBLE else View.GONE
-            createSeriesButton.visibility = if (isSeriesEpisode) View.VISIBLE else View.GONE
             seasonInput.visibility = if (isSeriesEpisode) View.VISIBLE else View.GONE
             episodeInput.visibility = if (isSeriesEpisode) View.VISIBLE else View.GONE
             partInput.visibility = View.GONE
@@ -1193,7 +1198,10 @@ class MainActivity : Activity() {
         if (resultCode != RESULT_OK) return
         val uri = data?.data ?: return
         try { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) {}
-        if (requestCode == posterPickerCode) {
+        if (requestCode == publisherIntroPickerCode) {
+            selectedPublisherIntroUri = uri
+            runOnUiThread { publisherIntroFileStatus?.text = displayFile(uri) }
+        } else if (requestCode == posterPickerCode) {
             selectedPosterUri = uri
             if (::posterFileStatus.isInitialized) posterFileStatus.text = displayFile(uri)
         } else if (requestCode == videoPickerCode) {
@@ -1333,6 +1341,7 @@ class MainActivity : Activity() {
         val parentContentId = parentKey?.takeIf { it.startsWith("movie:") || it.startsWith("series:") }?.substringAfter(":")
         val parentSubmissionId = parentKey?.takeIf { it.startsWith("submission:") }?.removePrefix("submission:")
         val introId = introAssets.getOrNull(introAsset.selectedItemPosition - 1)?.first
+        val publisherIntro = selectedPublisherIntroUri
         val seasonNo = seasonInput.text.toString().toIntOrNull()
         val episodeNo = episodeInput.text.toString().toIntOrNull()
         val partNo = partInput.text.toString().toIntOrNull()
@@ -1366,6 +1375,12 @@ class MainActivity : Activity() {
             val videoType = video?.let { contentResolver.getType(it) } ?: ""
             if (posterType !in listOf("image/jpeg", "image/png", "image/webp")) { status.text = "Cover must be JPG, PNG or WebP."; return }
             if (type != "series" && videoType !in listOf("video/mp4", "video/webm", "video/quicktime")) { status.text = "Video must be MP4, WebM or MOV."; return }
+            if (publisherIntro != null) {
+                val introMime = contentResolver.getType(publisherIntro) ?: ""
+                if (introMime !in listOf("video/mp4", "video/webm", "video/quicktime") || fileSize(publisherIntro) > 2L * 1024 * 1024 * 1024) {
+                    status.text = "Creator intro must be MP4, WebM or MOV and no larger than 2 GB."; return
+                }
+            }
         }
         status.setTextColor(muted)
         status.text = if (upload) "Preparing your submission…" else "Saving draft…"
@@ -1413,6 +1428,28 @@ class MainActivity : Activity() {
                         if (wasCompressed) uploadVideo.path?.let { File(it).delete() }
                         if (videoCode !in 200..299) throw Exception("Video upload failed: " + videoRaw.take(180))
                     }
+                    var uploadedPublisherIntroId: String? = null
+                    if (publisherIntro != null) {
+                        val preparedIntro = compressVideoForUpload(publisherIntro, status)
+                        val compressedIntro = preparedIntro != publisherIntro
+                        val introMime = if (compressedIntro) "video/mp4" else (contentResolver.getType(preparedIntro) ?: "video/mp4")
+                        val introExtension = introMime.substringAfter("/").replace("quicktime", "mov")
+                        val introPath = "$basePath/creator-intro-${System.currentTimeMillis()}.$introExtension"
+                        runOnUiThread { status.text = "Uploading your separate creator intro…" }
+                        val introUpload = uploadStudioObject(preparedIntro, introPath, introMime)
+                        if (compressedIntro) preparedIntro.path?.let { File(it).delete() }
+                        if (introUpload.first !in 200..299) throw Exception("Creator intro upload failed: " + introUpload.second.take(160))
+                        val introRecord = JSONObject()
+                            .put("title", "$titleValue · Creator Intro")
+                            .put("intro_kind", "publisher")
+                            .put("storage_path", introPath)
+                            .put("is_active", true)
+                            .put("is_default", false)
+                            .put("created_by", userId)
+                        val (introCode, introRaw) = request("/rest/v1/video_intros?select=id", "POST", introRecord)
+                        if (introCode !in 200..299) throw Exception("Creator intro was uploaded but could not be registered: " + introRaw.take(160))
+                        uploadedPublisherIntroId = JSONArray(introRaw).getJSONObject(0).optString("id")
+                    }
                     val renditionJson = JSONArray()
                     if (videoName != null) renditionJson.put(JSONObject().put("label", "Original").put("height", JSONObject.NULL).put("path", "$basePath/$videoName").put("default", true))
                     renditionUris.forEach { (quality, uri) ->
@@ -1448,7 +1485,9 @@ class MainActivity : Activity() {
                         audioJson.put(JSONObject().put("label", language).put("language", language.lowercase()).put("path", "$basePath/$name"))
                     }
                     val update = JSONObject().put("poster_path", "$basePath/$posterName")
-                        .put("video_path", videoName?.let { "$basePath/$it" } ?: JSONObject.NULL).put("playback_sources", renditionJson)
+                        .put("video_path", videoName?.let { "$basePath/$it" } ?: JSONObject.NULL)
+                        .put("intro_id", uploadedPublisherIntroId ?: introId ?: JSONObject.NULL)
+                        .put("playback_sources", renditionJson)
                         .put("subtitle_tracks", subtitleJson).put("audio_tracks", audioJson).put("status", "pending")
                     val (updateCode, updateRaw) = request("/rest/v1/movie_submissions?id=eq.$submissionId", "PATCH", update)
                     if (updateCode !in 200..299) throw Exception("Files uploaded but submission could not enter review: " + updateRaw.take(180))
@@ -1457,8 +1496,10 @@ class MainActivity : Activity() {
                     status.setTextColor(Color.rgb(110, 220, 150))
                     status.text = if (upload) "Upload complete. Your film is now in the review queue." else "Draft saved. You can finish the upload later."
                     if (upload) {
-                        selectedPosterUri = null; selectedVideoUri = null; renditionUris.clear(); subtitleUris.clear(); audioUris.clear()
+                        selectedPosterUri = null; selectedVideoUri = null; selectedPublisherIntroUri = null
+                        renditionUris.clear(); subtitleUris.clear(); audioUris.clear()
                         posterFileStatus.text = "No cover artwork selected"; videoFileStatus.text = "No video selected"
+                        publisherIntroFileStatus?.text = "No creator intro video selected."
                     }
                 }
             } catch (e: Exception) {
