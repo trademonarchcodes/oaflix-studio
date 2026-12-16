@@ -1875,7 +1875,7 @@ class MainActivity : Activity() {
                                 Toast.makeText(this, "Password updated successfully.", Toast.LENGTH_LONG).show()
                             } else {
                                 status.setTextColor(redSoft)
-                                status.text = result.exceptionOrNull()?.message ?: "Password update failed."
+                                status.text = friendlyBackendMessage(result.exceptionOrNull()?.message.orEmpty(), "Password update failed. Please try again.")
                                 dialog.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled = true
                             }
                         }
@@ -2769,7 +2769,7 @@ class MainActivity : Activity() {
                                                     )
                                                     if (publishCode !in 200..299) throw Exception(
                                                         runCatching { JSONObject(publishRaw).optString("message") }.getOrNull()
-                                                            ?.takeIf { it.isNotBlank() } ?: publishRaw.take(220)
+                                                            ?.takeIf { it.isNotBlank() } ?: friendlyBackendMessage(publishRaw, "We couldn't publish this title. Please try again.")
                                                     )
                                                     runOnUiThread {
                                                         Toast.makeText(this, "Title released. Viewer notifications have been brought forward where pending.", Toast.LENGTH_LONG).show()
@@ -3004,7 +3004,7 @@ class MainActivity : Activity() {
                 runOnUiThread {
                     content.removeView(loading)
                     if (result.first !in 200..299) {
-                        content.addView(text("Could not load your series: " + result.second.take(160), 12f, red))
+                        content.addView(text("Could not load your series: " + friendlyBackendMessage(result.second, "Please try again."), 12f, red))
                         return@runOnUiThread
                     }
                     if (rows.length() == 0) content.addView(text("Your series titles will appear here. Create a series first, then upload each episode from Submit a film.", 12f, muted))
@@ -3291,7 +3291,7 @@ class MainActivity : Activity() {
             if (name.isBlank()) { nameInput.error = "Enter a genre name"; return@button }
             thread {
                 val result = request("/rest/v1/content_genres", "POST", JSONObject().put("name", name))
-                runOnUiThread { if (result.first in 200..299) openTab("Genres") else Toast.makeText(this, "Could not add genre: " + result.second.take(140), Toast.LENGTH_LONG).show() }
+                runOnUiThread { if (result.first in 200..299) openTab("Genres") else Toast.makeText(this, "Could not add genre: " + friendlyBackendMessage(result.second, "Please try again."), Toast.LENGTH_LONG).show() }
             }
         }, true))
         val loading = text("Loading genres…", 12f, muted); content.addView(loading)
@@ -3360,7 +3360,7 @@ class MainActivity : Activity() {
                 val rows = JSONArray(result.second)
                 runOnUiThread {
                     content.removeView(loading)
-                    if (result.first !in 200..299) { content.addView(text("Unable to load approved titles. " + result.second.take(160), 13f, red)); return@runOnUiThread }
+                    if (result.first !in 200..299) { content.addView(text("Unable to load approved titles. " + friendlyBackendMessage(result.second, "Please try again."), 13f, red)); return@runOnUiThread }
                     if (rows.length() == 0) {
                         val empty = column().apply { gravity = Gravity.CENTER; setPadding(dp(22), dp(30), dp(22), dp(30)); background = surface(panel, Color.rgb(61,43,47)) }
                         empty.addView(text("✓", 30f, redSoft, true))
@@ -3554,12 +3554,7 @@ class MainActivity : Activity() {
                                 Toast.makeText(this, if (decision == "approved") "Approved and published successfully." else "Submission rejected." + rejectionCleanupNote, Toast.LENGTH_LONG).show()
                                 openTab(if (decision == "approved") "Approved" else "Reviews")
                             } else {
-                                val detail = try {
-                                    val error = JSONObject(raw)
-                                    listOf(error.optString("message"), error.optString("details"), error.optString("hint"))
-                                        .filter { it.isNotBlank() && it != "null" }.joinToString("\n")
-                                        .ifBlank { raw.take(500) }
-                                } catch (_: Exception) { raw.take(500) }
+                                val detail = friendlyBackendMessage(raw, "We couldn't complete this review. Please try again.")
                                 android.app.AlertDialog.Builder(this)
                                     .setTitle("Could not complete review")
                                     .setMessage(detail)
@@ -3653,7 +3648,7 @@ class MainActivity : Activity() {
                 runOnUiThread {
                     content.removeView(loading)
                     if (result.first !in 200..299) {
-                        content.addView(text("Unable to load courses: " + result.second.take(160), 12f, red))
+                        content.addView(text("Unable to load courses: " + friendlyBackendMessage(result.second, "Please try again."), 12f, red))
                         return@runOnUiThread
                     }
                     if (rows.length() == 0) content.addView(text("No courses are available yet.", 13f, muted))
@@ -3698,7 +3693,7 @@ class MainActivity : Activity() {
                 runOnUiThread {
                     content.removeView(loading)
                     if (result.first !in 200..299) {
-                        content.addView(text("Could not load modules: " + result.second.take(160), 12f, red))
+                        content.addView(text("Could not load modules: " + friendlyBackendMessage(result.second, "Please try again."), 12f, red))
                         return@runOnUiThread
                     }
                     if (rows.length() == 0) content.addView(text("No modules yet. Add the first module to structure this course.", 12f, muted))
@@ -3770,7 +3765,7 @@ class MainActivity : Activity() {
                     val result = request("/rest/v1/studio_course_modules", "POST", payload)
                     runOnUiThread {
                         if (result.first in 200..299) openCourseOutline(courseId, courseTitle)
-                        else Toast.makeText(this, "Module save failed: " + result.second.take(160), Toast.LENGTH_LONG).show()
+                        else Toast.makeText(this, "Module save failed: " + friendlyBackendMessage(result.second, "Please try again."), Toast.LENGTH_LONG).show()
                     }
                 }
             }.show()
@@ -3807,7 +3802,7 @@ class MainActivity : Activity() {
                     val result = request("/rest/v1/studio_course_lessons", "POST", payload)
                     runOnUiThread {
                         if (result.first in 200..299) openCourseOutline(courseId, courseTitle)
-                        else Toast.makeText(this, "Lesson save failed: " + result.second.take(160), Toast.LENGTH_LONG).show()
+                        else Toast.makeText(this, "Lesson save failed: " + friendlyBackendMessage(result.second, "Please try again."), Toast.LENGTH_LONG).show()
                     }
                 }
             }.show()
@@ -3840,7 +3835,7 @@ class MainActivity : Activity() {
                         if (result.first in 200..299) {
                             Toast.makeText(this, "Assessment outline saved.", Toast.LENGTH_SHORT).show()
                             openCourseOutline(courseId, courseTitle)
-                        } else Toast.makeText(this, "Assessment save failed: " + result.second.take(160), Toast.LENGTH_LONG).show()
+                        } else Toast.makeText(this, "Assessment save failed: " + friendlyBackendMessage(result.second, "Please try again."), Toast.LENGTH_LONG).show()
                     }
                 }
             }.show()
@@ -3862,7 +3857,7 @@ class MainActivity : Activity() {
                 runOnUiThread {
                     content.removeView(loading)
                     if (result.first !in 200..299) {
-                        content.addView(text("Unable to load memberships: " + result.second.take(180), 12f, red))
+                        content.addView(text("Unable to load memberships: " + friendlyBackendMessage(result.second, "Please try again."), 12f, red))
                         return@runOnUiThread
                     }
                     if (rows.length() == 0) content.addView(text("No Studio memberships yet.", 13f, muted))
@@ -3962,7 +3957,7 @@ class MainActivity : Activity() {
                         if (result.first in 200..299) {
                             Toast.makeText(this, "Studio access added.", Toast.LENGTH_SHORT).show()
                             openTab("Creators")
-                        } else Toast.makeText(this, "Could not add member: " + result.second.take(180), Toast.LENGTH_LONG).show()
+                        } else Toast.makeText(this, "Could not add member: " + friendlyBackendMessage(result.second, "Please try again."), Toast.LENGTH_LONG).show()
                     }
                 }
             }.show()
@@ -4505,7 +4500,7 @@ class MainActivity : Activity() {
         thread {
             try {
                 val result = request("/rest/v1/studio_notifications?select=id,title,body,notification_type,entity_type,entity_id,target_tab,created_at,read_at&user_id=eq.$userId&order=created_at.desc&limit=50")
-                if (result.first !in 200..299) throw Exception("Notifications request failed (HTTP ${result.first}): " + result.second.take(180))
+                if (result.first !in 200..299) throw Exception("Notifications request failed (HTTP ${result.first}): " + friendlyBackendMessage(result.second, "Please try again."))
                 val rows = JSONArray(result.second)
                 runOnUiThread {
                     content.removeView(loading)
