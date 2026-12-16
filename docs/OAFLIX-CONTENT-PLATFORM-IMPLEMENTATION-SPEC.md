@@ -60,7 +60,7 @@ Zero-cost safeguards:
 
 ## Architecture review — verified baseline
 Repositories:
-- Studio Android: tradem onarchcodes/oaflix-studio, main.
+- Studio Android: trademonarchcodes/oaflix-studio, main.
 - Viewer Android: tradem onarchcodes/oaflix-android, main.
 - Studio is native Kotlin; main workflows live in android/app/src/main/java/com/devlyon/oaflixstudio/MainActivity.kt.
 - Viewer is separate native Kotlin; key app/API files include MainActivity.kt and OaflixApi.kt.
