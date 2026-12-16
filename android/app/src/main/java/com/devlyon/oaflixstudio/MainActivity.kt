@@ -323,13 +323,16 @@ class MainActivity : Activity() {
         return status to response
     }
     private fun friendlyBackendMessage(raw: String, fallback: String): String {
+        val safeFallback = fallback.ifBlank { "Something went wrong. Please try again." }
         val value = raw.trim()
         val lower = value.lowercase(Locale.ROOT)
         return when {
-            value.isBlank() -> fallback
+            value.isBlank() -> safeFallback
             listOf("timeout", "timed out", "unable to resolve host", "unknownhost", "connection reset", "failed to connect", "network").any { lower.contains(it) } ->
                 "We couldn't connect. Check your internet connection and try again."
-            listOf("401", "unauthorized", "jwt", "token expired", "invalid login credentials").any { lower.contains(it) } ->
+            lower.contains("invalid login credentials") ->
+                "The email or password is incorrect. Please check your details and try again."
+            listOf("401", "unauthorized", "jwt", "token expired").any { lower.contains(it) } ->
                 "Your session may have expired. Please sign in again."
             listOf("403", "permission denied", "row-level security", "rls", "not allowed").any { lower.contains(it) } ->
                 "You don't have permission to complete this action. Please contact the OAFLIX team if you need help."
@@ -338,7 +341,7 @@ class MainActivity : Activity() {
             listOf("duplicate key", "unique constraint", "already exists").any { lower.contains(it) } ->
                 "This item may already exist. Check your Library before trying again."
             listOf("pgrst", "postgrest", "postgres", "sqlstate", "supabase", "http ", "storageapi", "violates", "foreign key", "{", "stack trace").any { lower.contains(it) } ->
-                fallback
+                safeFallback
             else -> value.take(220)
         }
     }
@@ -405,7 +408,7 @@ class MainActivity : Activity() {
                     prefs.edit().putString("access", token).putString("refresh", data.optString("refresh_token")).apply()
                     userEmail = e
                     verifySession()
-                } catch (ex: Exception) { runOnUiThread { status.setTextColor(red); status.text = ex.message ?: "Unable to sign in." } }
+                } catch (ex: Exception) { runOnUiThread { status.setTextColor(red); status.text = friendlyErrorMessage(ex, "Unable to sign in.") } }
             }
         }, true).apply { setPadding(0, dp(17), 0, dp(17)) }, LinearLayout.LayoutParams(-1, dp(54)).apply { topMargin = dp(20) })
         wrap.addView(text("INVITE-ONLY ACCESS", 10f, muted, true).apply { gravity = Gravity.CENTER; setPadding(0, dp(24), 0, 0) })
@@ -428,7 +431,7 @@ class MainActivity : Activity() {
                 runOnUiThread { showDashboard() }
             } catch (e: Exception) {
                 token = ""; prefs.edit().clear().apply()
-                runOnUiThread { showLogin(e.message ?: "Studio access could not be verified.") }
+                runOnUiThread { showLogin(friendlyErrorMessage(e, "Studio access could not be verified.")) }
             }
         }
     }
@@ -934,7 +937,7 @@ class MainActivity : Activity() {
                         }
                     }
                 } catch (e: Exception) {
-                    runOnUiThread { status.text = e.message ?: "Search failed. Try again." }
+                    runOnUiThread { status.text = friendlyErrorMessage(e, "Search failed. Try again.") }
                 }
             }
         }, true)
@@ -1366,7 +1369,7 @@ class MainActivity : Activity() {
                     }
                 }
             } catch (e: Exception) {
-                runOnUiThread { content.removeView(loading); content.addView(text(e.message ?: "Audit history unavailable.", 12f, red)) }
+                runOnUiThread { content.removeView(loading); content.addView(text(friendlyErrorMessage(e, "Audit history unavailable."), 12f, red)) }
             }
         }
     }
@@ -1946,7 +1949,7 @@ class MainActivity : Activity() {
                             .setNegativeButton("Cancel", null)
                             .setPositiveButton("Apply") { _, _ -> genresInput.setText(chosen.joinToString(", ")) }.show()
                     }
-                } catch (e: Exception) { runOnUiThread { Toast.makeText(this, e.message ?: "Genres unavailable.", Toast.LENGTH_LONG).show() } }
+                } catch (e: Exception) { runOnUiThread { Toast.makeText(this, friendlyErrorMessage(e, "Genres unavailable."), Toast.LENGTH_LONG).show() } }
             }
         }
         val ratingInput = field("Content rating (e.g. 13+)")
@@ -2058,7 +2061,7 @@ class MainActivity : Activity() {
                         introAssetStatus.text = if (introAssets.isEmpty()) "No publisher intros uploaded yet. The official OAFLIX opening plays automatically and cannot be replaced here." else "${introAssets.size} skippable publisher intro(s) available. The OAFLIX opening always plays first."
                     }
                 } catch (e: Exception) {
-                    runOnUiThread { parentLoadStatus.text = "Could not load parent titles: " + (e.message ?: "Please refresh and try again.") }
+                    runOnUiThread { parentLoadStatus.text = "Could not load parent titles: " + (friendlyErrorMessage(e, "Please refresh and try again.")) }
                 }
             }
         }
@@ -2356,7 +2359,7 @@ class MainActivity : Activity() {
                 val listener = object : Transformer.Listener {
                     override fun onCompleted(composition: Composition, result: ExportResult) { completed.countDown() }
                     override fun onError(composition: Composition, result: ExportResult, exception: ExportException) {
-                        exportError = Exception("Video compression failed: ${exception.message ?: "unsupported video format"}")
+                        exportError = Exception("Video compression failed: ${friendlyErrorMessage(exception, "unsupported video format")}")
                         completed.countDown()
                     }
                 }
@@ -2773,7 +2776,7 @@ class MainActivity : Activity() {
                                                         openTab("Library")
                                                     }
                                                 } catch (e: Exception) {
-                                                    runOnUiThread { Toast.makeText(this, e.message ?: "Could not release title now.", Toast.LENGTH_LONG).show() }
+                                                    runOnUiThread { Toast.makeText(this, friendlyErrorMessage(e, "Could not release title now."), Toast.LENGTH_LONG).show() }
                                                 }
                                             }
                                         }.show()
@@ -2793,7 +2796,7 @@ class MainActivity : Activity() {
                                                 openTab("Library")
                                             }
                                         } catch (e: Exception) {
-                                            runOnUiThread { Toast.makeText(this, e.message ?: "Could not update featured status.", Toast.LENGTH_LONG).show() }
+                                            runOnUiThread { Toast.makeText(this, friendlyErrorMessage(e, "Could not update featured status."), Toast.LENGTH_LONG).show() }
                                         }
                                     }
                                 }))
@@ -2827,7 +2830,7 @@ class MainActivity : Activity() {
                                                     else Toast.makeText(this, "Catalogue entry deleted, but ${storageFailures.size} storage file(s) could not be removed. Ask an admin to clean up storage.", Toast.LENGTH_LONG).show()
                                                     openTab("Library")
                                                 }
-                                            } catch (e: Exception) { runOnUiThread { Toast.makeText(this, "Delete failed: " + (e.message ?: ""), Toast.LENGTH_LONG).show() } }
+                                            } catch (e: Exception) { runOnUiThread { Toast.makeText(this, "Delete failed: " + (friendlyErrorMessage(e, "")), Toast.LENGTH_LONG).show() } }
                                         }
                                     }.show()
                             }))
@@ -2845,7 +2848,7 @@ class MainActivity : Activity() {
                 runOnUiThread {
                     results.removeView(loading)
                     resultCount.text = "CATALOGUE UNAVAILABLE"
-                    results.addView(text("Published content unavailable: " + (e.message ?: ""), 12f, red))
+                    results.addView(text("Published content unavailable: " + (friendlyErrorMessage(e, "")), 12f, red))
                 }
             }
         }
@@ -2986,7 +2989,7 @@ class MainActivity : Activity() {
                         }.show()
                 }
             } catch (e: Exception) {
-                runOnUiThread { Toast.makeText(this, "Could not open editor: " + (e.message ?: ""), Toast.LENGTH_LONG).show() }
+                runOnUiThread { Toast.makeText(this, "Could not open editor: " + (friendlyErrorMessage(e, "")), Toast.LENGTH_LONG).show() }
             }
         }
     }
@@ -3014,7 +3017,7 @@ class MainActivity : Activity() {
                     }
                 }
             } catch (e: Exception) {
-                runOnUiThread { content.removeView(loading); content.addView(text(e.message ?: "Series list unavailable.", 12f, red)) }
+                runOnUiThread { content.removeView(loading); content.addView(text(friendlyErrorMessage(e, "Series list unavailable."), 12f, red)) }
             }
         }
     }
@@ -3326,7 +3329,7 @@ class MainActivity : Activity() {
                         tile.addView(actions); content.addView(tile, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
                     }
                 }
-            } catch (e: Exception) { runOnUiThread { content.removeView(loading); content.addView(text("Genre list unavailable: " + (e.message ?: ""), 12f, red)) } }
+            } catch (e: Exception) { runOnUiThread { content.removeView(loading); content.addView(text("Genre list unavailable: " + (friendlyErrorMessage(e, "")), 12f, red)) } }
         }
     }
 
@@ -3376,7 +3379,7 @@ class MainActivity : Activity() {
                         content.addView(tile, LinearLayout.LayoutParams(-1,-2).apply { bottomMargin = dp(9) })
                     }
                 }
-            } catch (e: Exception) { runOnUiThread { content.removeView(loading); content.addView(text(e.message ?: "Approved titles unavailable.", 13f, red)) } }
+            } catch (e: Exception) { runOnUiThread { content.removeView(loading); content.addView(text(friendlyErrorMessage(e, "Approved titles unavailable."), 13f, red)) } }
         }
     }
 
@@ -3494,7 +3497,7 @@ class MainActivity : Activity() {
                         content.addView(tile, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(9) })
                     }
                 }
-            } catch (e: Exception) { runOnUiThread { content.removeView(loading); content.addView(text(e.message ?: "Review queue unavailable.", 13f, red)) } }
+            } catch (e: Exception) { runOnUiThread { content.removeView(loading); content.addView(text(friendlyErrorMessage(e, "Review queue unavailable."), 13f, red)) } }
         }
     }
 
@@ -3543,7 +3546,7 @@ class MainActivity : Activity() {
                                 )
                                 if (purged.first !in 200..299) throw Exception(purged.second.take(220))
                             } catch (cleanupError: Exception) {
-                                rejectionCleanupNote = " Rejection saved, but permanent media cleanup needs attention: " + (cleanupError.message ?: "unknown error")
+                                rejectionCleanupNote = " Rejection saved, but permanent media cleanup needs attention: " + (friendlyErrorMessage(cleanupError, "unknown error"))
                             }
                         }
                         runOnUiThread {
@@ -3564,7 +3567,7 @@ class MainActivity : Activity() {
                                     .show()
                             }
                         }
-                    } catch (e: Exception) { runOnUiThread { Toast.makeText(this, e.message ?: "Review failed.", Toast.LENGTH_LONG).show() } }
+                    } catch (e: Exception) { runOnUiThread { Toast.makeText(this, friendlyErrorMessage(e, "Review failed."), Toast.LENGTH_LONG).show() } }
                 }
             }.show()
     }
@@ -3616,7 +3619,7 @@ class MainActivity : Activity() {
                         }
                     }
                 } catch (e: Exception) {
-                    runOnUiThread { status.setTextColor(red); status.text = e.message ?: "Course save failed." }
+                    runOnUiThread { status.setTextColor(red); status.text = friendlyErrorMessage(e, "Course save failed.") }
                 }
             }
         }, true), LinearLayout.LayoutParams(-1, dp(50)).apply { topMargin = dp(14) })
@@ -3657,7 +3660,7 @@ class MainActivity : Activity() {
             } catch (e: Exception) {
                 runOnUiThread {
                     content.removeView(loading)
-                    content.addView(text(e.message ?: "Courses could not be loaded.", 12f, red))
+                    content.addView(text(friendlyErrorMessage(e, "Courses could not be loaded."), 12f, red))
                 }
             }
         }
@@ -3702,7 +3705,7 @@ class MainActivity : Activity() {
             } catch (e: Exception) {
                 runOnUiThread {
                     content.removeView(loading)
-                    content.addView(text(e.message ?: "Module list unavailable.", 12f, red))
+                    content.addView(text(friendlyErrorMessage(e, "Module list unavailable."), 12f, red))
                 }
             }
         }
@@ -3898,7 +3901,7 @@ class MainActivity : Activity() {
             } catch (e: Exception) {
                 runOnUiThread {
                     content.removeView(loading)
-                    content.addView(text(e.message ?: "Creator access could not be loaded.", 12f, red))
+                    content.addView(text(friendlyErrorMessage(e, "Creator access could not be loaded."), 12f, red))
                 }
             }
         }
@@ -4114,7 +4117,7 @@ class MainActivity : Activity() {
             } catch (e: Exception) {
                 runOnUiThread {
                     content.removeView(loading)
-                    content.addView(text(e.message ?: "Audience analytics could not be loaded.", 12f, red))
+                    content.addView(text(friendlyErrorMessage(e, "Audience analytics could not be loaded."), 12f, red))
                     content.addView(button("TRY AGAIN", { openTab("Analytics") }, true))
                 }
             }
@@ -4311,7 +4314,7 @@ class MainActivity : Activity() {
                     card.addView(text("Activity reflects recorded movie-view events. Audience counts distinct signed-in accounts.", 9f, muted).apply { setPadding(0, dp(8), 0, 0) })
                 }
             } catch (e: Exception) {
-                runOnUiThread { if (currentTab == "Overview") { card.removeAllViews(); card.addView(text("AUDIENCE DATA UNAVAILABLE", 9f, redSoft, true)); card.addView(text(e.message ?: "Could not load recent Viewer activity.", 11f, muted)) } }
+                runOnUiThread { if (currentTab == "Overview") { card.removeAllViews(); card.addView(text("AUDIENCE DATA UNAVAILABLE", 9f, redSoft, true)); card.addView(text(friendlyErrorMessage(e, "Could not load recent Viewer activity."), 11f, muted)) } }
             }
         }
     }
@@ -4373,7 +4376,7 @@ class MainActivity : Activity() {
                     }
                 }
             } catch (e: Exception) {
-                runOnUiThread { if (currentTab == "Overview") { parent.removeView(loading); parent.addView(text("Content performance unavailable: " + (e.message ?: ""), 11f, red)) } }
+                runOnUiThread { if (currentTab == "Overview") { parent.removeView(loading); parent.addView(text("Content performance unavailable: " + (friendlyErrorMessage(e, "")), 11f, red)) } }
             }
         }
     }
@@ -4475,7 +4478,7 @@ class MainActivity : Activity() {
                     content.addView(text("Performance and viewing progress are calculated securely from OAFLIX Viewer activity for your published titles.", 10f, muted).apply { setPadding(0, dp(10), 0, 0) })
                 }
             } catch (e: Exception) {
-                runOnUiThread { content.removeView(loading); content.addView(text(e.message ?: "Your Studio performance could not be loaded.", 12f, red)) }
+                runOnUiThread { content.removeView(loading); content.addView(text(friendlyErrorMessage(e, "Your Studio performance could not be loaded."), 12f, red)) }
             }
         }
     }
@@ -4512,7 +4515,7 @@ class MainActivity : Activity() {
                         content.addView(item, LinearLayout.LayoutParams(-1,-2).apply { bottomMargin = dp(9) })
                     }
                 }
-            } catch (e: Exception) { runOnUiThread { content.removeView(loading); content.addView(text(e.message ?: "Connection error while loading notifications.", 13f, red)) } }
+            } catch (e: Exception) { runOnUiThread { content.removeView(loading); content.addView(text(friendlyErrorMessage(e, "Connection error while loading notifications."), 13f, red)) } }
         }
     }
     private fun markAllNotificationsRead() {
@@ -4534,7 +4537,7 @@ class MainActivity : Activity() {
                     }
                 }
             } catch (e: Exception) {
-                runOnUiThread { Toast.makeText(this, e.message ?: "Could not update notifications.", Toast.LENGTH_LONG).show() }
+                runOnUiThread { Toast.makeText(this, friendlyErrorMessage(e, "Could not update notifications."), Toast.LENGTH_LONG).show() }
             }
         }
     }
@@ -4621,7 +4624,7 @@ class MainActivity : Activity() {
                     } else Toast.makeText(this, "Could not update status. Check database permissions.", Toast.LENGTH_LONG).show()
                 }
             } catch (e: Exception) {
-                runOnUiThread { Toast.makeText(this, e.message ?: "Could not update this record.", Toast.LENGTH_LONG).show() }
+                runOnUiThread { Toast.makeText(this, friendlyErrorMessage(e, "Could not update this record."), Toast.LENGTH_LONG).show() }
             }
         }
     }
@@ -4747,7 +4750,7 @@ class MainActivity : Activity() {
                 }
             } catch (e: Exception) {
                 runOnUiThread { AlertDialog.Builder(this).setTitle("Update check failed")
-                    .setMessage(e.message ?: "Could not check for Studio updates.")
+                    .setMessage(friendlyErrorMessage(e, "Could not check for Studio updates."))
                     .setPositiveButton("OK", null).show() }
             }
         }
@@ -4781,7 +4784,7 @@ class MainActivity : Activity() {
             updateStatusText?.text = "Downloading $latestStudioTag… Check your notifications for progress."
             Toast.makeText(this, "Studio update download started.", Toast.LENGTH_LONG).show()
         } catch (e: Exception) {
-            Toast.makeText(this, e.message ?: "Could not download the update.", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, friendlyErrorMessage(e, "Could not download the update."), Toast.LENGTH_LONG).show()
         }
     }
 
