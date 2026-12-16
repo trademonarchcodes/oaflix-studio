@@ -67,6 +67,7 @@ class MainActivity : Activity() {
     private var drawerScrim: View? = null
     private val metricValueViews = mutableMapOf<String, TextView>()
     private var selectedPosterUri: Uri? = null
+    private var seriesCoverStatus: TextView? = null
     private var studioDownloadManager: DownloadManager? = null
     private var studioDownloadId: Long = -1L
     private var latestStudioApkUrl: String = ""
@@ -755,6 +756,7 @@ class MainActivity : Activity() {
             "Series" -> {
                 heading("My series", "Create and manage series titles separately from episode video uploads.")
                 val coverStatus = text("No series cover selected.", 10f, muted)
+                seriesCoverStatus = coverStatus
                 content.addView(button("CHOOSE SERIES COVER ARTWORK", {
                     chooseSubmissionFile(posterPickerCode, "image/*")
                     coverStatus.text = "Choose the cover in the file picker."
@@ -1173,7 +1175,9 @@ class MainActivity : Activity() {
                             JSONObject().put("poster_path", "$basePath/poster.$extension").put("status", "pending"))
                         if (savedCode !in 200..299) throw Exception("Series was created but its artwork could not be saved: " + savedRaw.take(160))
                         runOnUiThread {
-                            Toast.makeText(this, "Series title submitted for review. It is ready to attach to this episode.", Toast.LENGTH_LONG).show()
+                            selectedPosterUri = null
+                            seriesCoverStatus?.text = "No series cover selected."
+                            Toast.makeText(this, "Series title submitted for review. It is ready to attach to an episode.", Toast.LENGTH_LONG).show()
                             onCreated(id, name)
                         }
                     } catch (e: Exception) {
@@ -1204,12 +1208,10 @@ class MainActivity : Activity() {
         } else if (requestCode == posterPickerCode) {
             selectedPosterUri = uri
             if (::posterFileStatus.isInitialized) posterFileStatus.text = displayFile(uri)
+            seriesCoverStatus?.text = displayFile(uri)
         } else if (requestCode == videoPickerCode) {
             selectedVideoUri = uri
             if (::videoFileStatus.isInitialized) videoFileStatus.text = displayFile(uri)
-        } else if (requestCode == publisherIntroPickerCode) {
-            selectedPublisherIntroUri = uri
-            runOnUiThread { publisherIntroFileStatus?.text = displayFile(uri) }
         } else if (requestCode == brandIntroPickerCode) {
             selectedBrandIntroUri = uri
             runOnUiThread { brandIntroFileStatus?.text = displayFile(uri) }
