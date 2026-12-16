@@ -80,6 +80,7 @@ class MainActivity : Activity() {
         override fun run() {
             if (token.isBlank() || !::root.isInitialized) return
             refreshTabCounters()
+            refreshNotificationBell()
             if (currentTab == "Notifications") {
                 renderTab("Notifications")
                 buildNav()
@@ -443,6 +444,7 @@ class MainActivity : Activity() {
         renderTab(currentTab)
         buildNav()
         refreshTabCounters()
+        refreshNotificationBell()
         loadOverview()
         startNotificationRefresh()
     }
