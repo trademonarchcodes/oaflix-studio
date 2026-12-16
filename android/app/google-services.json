@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "777420463560",
+    "project_id": "oaflix-646ed",
+    "storage_bucket": "oaflix-646ed.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:777420463560:android:78a19c2cf5898cee3234fd",
+        "android_client_info": {
+          "package_name": "com.devlyon.oaflixstudio"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyA-2N8tCVlRRezcvoDd_eN2XzkQVJSt7Tg"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
