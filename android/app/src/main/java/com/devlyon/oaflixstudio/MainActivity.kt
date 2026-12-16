@@ -206,9 +206,9 @@ class MainActivity : Activity() {
     private fun handlePendingPushNavigation() {
         val target = pendingPushTargetTab
         val allowed = when {
-            isSuperAdmin -> setOf("Overview", "Library", "Reviews", "Approved", "Creators", "Analytics", "Applications", "Feedback", "Genres", "Submit", "Series", "Upload Content", "Learn", "Notifications", "Profile", "Account Profile", "My Studio", "Settings", "Update")
-            isModerator -> setOf("Overview", "Reviews", "Notifications", "Profile", "Account Profile", "My Studio", "Settings", "Update")
-            else -> setOf("Overview", "Library", "Submit", "Series", "Upload Content", "Learn", "Notifications", "Profile", "Account Profile", "My Studio", "Settings", "Update")
+            isSuperAdmin -> setOf("Overview", "Library", "Reviews", "Approved", "Creators", "Analytics", "Applications", "Feedback", "Genres", "Brand Intro", "Submit", "Series", "Upload Content", "Learn", "Notifications", "Profile", "Account Profile", "My Studio", "Settings", "Update", "More")
+            isModerator -> setOf("Overview", "Reviews", "Notifications", "Profile", "Account Profile", "My Studio", "Settings", "Update", "More")
+            else -> setOf("Overview", "Library", "Submit", "Series", "Upload Content", "Learn", "Notifications", "Profile", "Account Profile", "My Studio", "Settings", "Update", "More")
         }
         if (target.isNotBlank() || pendingPushNotificationId.isNotBlank()) openTab(if (target.isBlank() || target !in allowed) "Notifications" else target)
         val notificationId = pendingPushNotificationId
@@ -493,8 +493,19 @@ class MainActivity : Activity() {
             setPadding(dp(if (useSidebar) 8 else 10), dp(if (useSidebar) 14 else 7), dp(if (useSidebar) 8 else 10), dp(if (useSidebar) 14 else 7))
             elevation = dp(18).toFloat()
         }
-        root.addView(workspace, android.widget.FrameLayout.LayoutParams(-1, -1))
-        if (useSidebar) {
+        if (useSidebar && isWideLayout) {
+            sidebarExpanded = true
+            val desktopShell = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                setBackgroundColor(bg)
+            }
+            nav.visibility = View.VISIBLE
+            nav.elevation = dp(12).toFloat()
+            desktopShell.addView(nav, LinearLayout.LayoutParams(dp(264), -1))
+            desktopShell.addView(workspace, LinearLayout.LayoutParams(0, -1, 1f))
+            root.addView(desktopShell, android.widget.FrameLayout.LayoutParams(-1, -1))
+        } else if (useSidebar) {
+            root.addView(workspace, android.widget.FrameLayout.LayoutParams(-1, -1))
             sidebarExpanded = true
             nav.visibility = View.GONE
             val scrim = View(this).apply {
@@ -508,6 +519,7 @@ class MainActivity : Activity() {
             root.addView(nav, android.widget.FrameLayout.LayoutParams(dp(292), -1, Gravity.START or Gravity.TOP))
             nav.elevation = dp(28).toFloat()
         } else {
+            root.addView(workspace, android.widget.FrameLayout.LayoutParams(-1, -1))
             workspace.addView(nav, LinearLayout.LayoutParams(-1, dp(76)))
         }
         currentTab = "Overview"
@@ -527,8 +539,15 @@ class MainActivity : Activity() {
     }
 
     private fun toggleAdminDrawer(show: Boolean) {
-        nav.visibility = if (show) View.VISIBLE else View.GONE
-        drawerScrim?.visibility = if (show) View.VISIBLE else View.GONE
+        if (isWideLayout && useSidebar) {
+            sidebarExpanded = show
+            nav.layoutParams = nav.layoutParams.apply { width = dp(if (show) 264 else 82) }
+            nav.requestLayout()
+            buildNav()
+        } else {
+            nav.visibility = if (show) View.VISIBLE else View.GONE
+            drawerScrim?.visibility = if (show) View.VISIBLE else View.GONE
+        }
     }
 
     private fun buildNav() {
@@ -561,27 +580,24 @@ class MainActivity : Activity() {
         }
         val items = when {
             isSuperAdmin -> listOf(
-                Triple("Home", "🏠", "Overview"),
-                Triple("Library", "🎬", "Library"),
-                Triple("Reviews", "✔", "Reviews"),
-                Triple("Approved", "✓", "Approved"),
-                Triple("Creators", "👥", "Creators"),
-                Triple("Analytics", "📊", "Analytics"),
-                Triple("Genres", "🏷", "Genres"),
-                Triple("My Profile", "◉", "Profile")
+                Triple("Command centre", "⌂", "Overview"),
+                Triple("Review queue", "✓", "Reviews"),
+                Triple("Content library", "▣", "Library"),
+                Triple("Audience", "▥", "Analytics"),
+                Triple("More", "•••", "More")
             )
             isModerator -> listOf(
-                Triple("Home", "🏠", "Overview"),
-                Triple("Assigned reviews", "✔", "Reviews"),
-                Triple("My Profile", "◉", "Profile")
+                Triple("Review desk", "⌂", "Overview"),
+                Triple("Assigned queue", "✓", "Reviews"),
+                Triple("Notifications", "✉", "Notifications"),
+                Triple("More", "•••", "More")
             )
             else -> listOf(
-                Triple("Home", "🏠", "Overview"),
-                Triple("My Films", "🎬", "Library"),
-                Triple("Series", "▤", "Series"),
-                Triple("Submit", "✚", "Submit"),
-                Triple("Learn", "★", "Learn"),
-                Triple("My Profile", "◉", "Profile")
+                Triple("Overview", "⌂", "Overview"),
+                Triple("My content", "▣", "Library"),
+                Triple("Submit", "＋", "Submit"),
+                Triple("Notifications", "✉", "Notifications"),
+                Triple("More", "•••", "More")
             )
         }
         items.forEach { (item, symbol, destination) ->
@@ -775,6 +791,7 @@ class MainActivity : Activity() {
                 heading("My Studio", "Track the performance and progress of your published work.")
                 loadCreatorStudioMetrics()
             }
+            "More" -> renderMore()
             "Settings" -> renderSettings()
             "Update" -> {
                 addSubpageBackButton()
@@ -877,6 +894,33 @@ class MainActivity : Activity() {
                 content.addView(text("OAFLIX Studio • Designed for the people behind the stories.", 10f, muted).apply { setPadding(0, dp(16), 0, 0) })
             }
         }
+    }
+
+    private fun renderMore() {
+        addSubpageBackButton()
+        heading("More", "Your role-based tools, account controls and additional Studio workspaces.")
+        if (isSuperAdmin) {
+            sectionLabel("PLATFORM MANAGEMENT")
+            actionTile("✓", "Approved content", "View titles approved for the catalogue", "Approved")
+            actionTile("♙", "Creator management", "Manage creator memberships and access", "Creators")
+            actionTile("✦", "Creator applications", "Review creator access requests", "Applications")
+            actionTile("✉", "Viewer feedback", "Read reports, suggestions and viewer messages", "Feedback")
+            actionTile("≡", "Genres", "Manage content categories", "Genres")
+            actionTile("▶", "Brand intro", "Manage the official OAFLIX opening video", "Brand Intro")
+            actionTile("▥", "Analytics", "Audience reach and content performance", "Analytics")
+        } else if (isModerator) {
+            sectionLabel("MODERATION")
+            actionTile("✓", "Assigned review queue", "Review only work assigned to your account", "Reviews")
+        } else {
+            sectionLabel("CREATOR WORKSPACE")
+            actionTile("▤", "My series", "Create and manage your series and episodes", "Series")
+            actionTile("✦", "OAFLIX Learn", "Courses and creative development", "Learn")
+            actionTile("◷", "My Studio", "Views, plays, downloads and engagement", "My Studio")
+        }
+        sectionLabel("ACCOUNT & PREFERENCES")
+        actionTile("♙", "My profile", "Account identity and Studio membership", "Profile")
+        actionTile("⚙", "Settings", "Security, notifications, storage and app preferences", "Settings")
+        actionTile("↻", "App updates", "Check for the latest signed Studio release", "Update")
     }
 
     private fun renderSettings() {
@@ -3048,7 +3092,7 @@ class MainActivity : Activity() {
         buildNav()
         // On compact layouts, selecting a destination dismisses the drawer.
         // The hamburger button can reopen it whenever the user needs another section.
-        if (useSidebar) toggleAdminDrawer(false)
+        if (useSidebar && !isWideLayout) toggleAdminDrawer(false)
         refreshTabCounters()
     }
     private fun openPreviousTab() {
