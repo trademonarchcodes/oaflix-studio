@@ -3107,56 +3107,33 @@ class MainActivity : Activity() {
                 val submissionsResult = request("/rest/v1/movie_submissions?select=id,status&publisher_id=eq.$userId&order=created_at.desc&limit=300")
                 if (submissionsResult.first !in 200..299) throw Exception("Could not load your submission progress.")
                 val submissions = JSONArray(submissionsResult.second)
-                val submissionIds = (0 until submissions.length()).map { submissions.getJSONObject(it).optString("id") }.filter { it.isNotBlank() }
-                val statusCounts = (0 until submissions.length()).map { submissions.getJSONObject(it).optString("status") }.groupingBy { it }.eachCount()
-                var totalViews = 0L
-                var totalLikes = 0L
-                var totalPlays = 0
-                var totalDownloads = 0
-                var activeWatchProgress = 0
-                var averageCompletion = 0
-                if (submissionIds.isNotEmpty()) {
-                    val inList = submissionIds.joinToString(",")
-                    val moviesResult = request("/rest/v1/movies?select=id,views_count,likes_count,submission_id&submission_id=in.($inList)")
-                    if (moviesResult.first !in 200..299) throw Exception("Could not load published performance data.")
-                    val movies = JSONArray(moviesResult.second)
-                    val movieIds = (0 until movies.length()).map { movies.getJSONObject(it).optString("id") }.filter { it.isNotBlank() }
-                    for (i in 0 until movies.length()) {
-                        val row = movies.getJSONObject(i)
-                        totalViews += row.optLong("views_count", 0L)
-                        totalLikes += row.optLong("likes_count", 0L)
-                    }
-                    if (movieIds.isNotEmpty()) {
-                        val movieList = movieIds.joinToString(",")
-                        val playsResult = request("/rest/v1/movie_views?select=id&movie_id=in.($movieList)&limit=10000")
-                        if (playsResult.first in 200..299) totalPlays = JSONArray(playsResult.second).length()
-                        val downloadsResult = request("/rest/v1/movie_downloads?select=id&movie_id=in.($movieList)&limit=10000")
-                        if (downloadsResult.first in 200..299) totalDownloads = JSONArray(downloadsResult.second).length()
-                    }
-                }
-                val creatorAnalytics = request("/rest/v1/rpc/studio_creator_analytics", "POST", JSONObject())
-                if (creatorAnalytics.first in 200..299) {
-                    val analytics = JSONObject(creatorAnalytics.second)
-                    totalViews = analytics.optLong("views", totalViews)
-                    totalPlays = analytics.optInt("plays", totalPlays)
-                    totalDownloads = analytics.optInt("downloads", totalDownloads)
-                    totalLikes = analytics.optLong("likes", totalLikes)
-                    activeWatchProgress = analytics.optInt("active_progress", 0)
-                    averageCompletion = analytics.optInt("average_completion_percent", 0)
-                }
+                val statusCounts = (0 until submissions.length())
+                    .map { submissions.getJSONObject(it).optString("status") }
+                    .groupingBy { it }.eachCount()
+
+                val analyticsResult = request("/rest/v1/rpc/studio_creator_analytics", "POST", JSONObject())
+                if (analyticsResult.first !in 200..299) throw Exception("Could not load your audience analytics: " + analyticsResult.second.take(180))
+                val analytics = JSONObject(analyticsResult.second)
+                val totalViews = analytics.optLong("views", 0L)
+                val totalPlays = analytics.optLong("plays", 0L)
+                val totalDownloads = analytics.optLong("downloads", 0L)
+                val totalLikes = analytics.optLong("likes", 0L)
+                val activeWatchProgress = analytics.optInt("active_progress", 0)
+                val averageCompletion = analytics.optInt("average_completion_percent", 0)
                 val draftCount = statusCounts["draft"] ?: 0
                 val pendingCount = statusCounts["pending"] ?: 0
                 val publishedCount = (statusCounts["approved"] ?: 0) + (statusCounts["published"] ?: 0)
+
                 runOnUiThread {
                     content.removeView(loading)
                     sectionLabel("AUDIENCE & ENGAGEMENT")
-                    metricRow(Triple("Total views", totalViews.toString(), "Recorded views across your titles"), Triple("Plays", totalPlays.toString(), "Viewer play events"))
+                    metricRow(Triple("Total views", totalViews.toString(), "Viewer reach across your titles"), Triple("Plays", totalPlays.toString(), "Recorded play events"))
                     metricRow(Triple("Downloads", totalDownloads.toString(), "Offline downloads"), Triple("Likes", totalLikes.toString(), "Audience appreciation"))
                     sectionLabel("CREATOR PROGRESS")
                     metricRow(Triple("Published", publishedCount.toString(), "Approved titles"), Triple("In review", pendingCount.toString(), "Awaiting moderation"))
                     metricRow(Triple("Drafts", draftCount.toString(), "Still in progress"), Triple("Submissions", submissions.length().toString(), "All your projects"))
                     metricRow(Triple("Watch progress", activeWatchProgress.toString(), "Viewer progress records"), Triple("Average completion", "$averageCompletion%", "Average across saved viewing sessions"))
-                    content.addView(text("Performance figures are based on activity recorded by OAFLIX Viewer. Download tracking begins with the latest Viewer update.", 10f, muted).apply { setPadding(0, dp(10), 0, 0) })
+                    content.addView(text("Performance and viewing progress are calculated securely from OAFLIX Viewer activity for your published titles.", 10f, muted).apply { setPadding(0, dp(10), 0, 0) })
                 }
             } catch (e: Exception) {
                 runOnUiThread { content.removeView(loading); content.addView(text(e.message ?: "Your Studio performance could not be loaded.", 12f, red)) }
