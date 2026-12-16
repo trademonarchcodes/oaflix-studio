@@ -40,5 +40,6 @@ android {
 dependencies {
     implementation(platform("com.google.firebase:firebase-bom:34.17.0"))
     implementation("com.google.firebase:firebase-messaging")
+    implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.media3:media3-transformer:1.5.1")
 }
