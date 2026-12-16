@@ -3096,6 +3096,10 @@ class MainActivity : Activity() {
                 val creatorAnalytics = request("/rest/v1/rpc/studio_creator_analytics", "POST", JSONObject())
                 if (creatorAnalytics.first in 200..299) {
                     val analytics = JSONObject(creatorAnalytics.second)
+                    totalViews = analytics.optLong("views", totalViews)
+                    totalPlays = analytics.optInt("plays", totalPlays)
+                    totalDownloads = analytics.optInt("downloads", totalDownloads)
+                    totalLikes = analytics.optLong("likes", totalLikes)
                     activeWatchProgress = analytics.optInt("active_progress", 0)
                     averageCompletion = analytics.optInt("average_completion_percent", 0)
                 }
