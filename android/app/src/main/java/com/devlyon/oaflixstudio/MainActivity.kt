@@ -64,7 +64,7 @@ class MainActivity : Activity() {
     private var currentTab = "Overview"
     private val tabHistory = mutableListOf<String>()
     private var isWideLayout = false
-    private val useSidebar: Boolean get() = isWideLayout || isSuperAdmin || isModerator
+    private val useSidebar: Boolean get() = true
     private var sidebarExpanded = true
     private var drawerScrim: View? = null
     private val metricValueViews = mutableMapOf<String, TextView>()
@@ -458,7 +458,15 @@ class MainActivity : Activity() {
             setPadding(dp(12), dp(8), dp(12), dp(8)); background = surface(panelRaised, Color.rgb(93, 38, 43))
             typeface = bodyFace
         }
+        rolePill.isClickable = true
+        rolePill.isFocusable = true
+        rolePill.setOnClickListener { showProfileMenu(rolePill) }
         header.addView(rolePill)
+        if (isWideLayout) {
+            header.addView(button("⌕  Search", { showGlobalSearchDialog() }), LinearLayout.LayoutParams(dp(142), dp(42)).apply { leftMargin = dp(10) })
+        } else {
+            header.addView(button("⌕", { showGlobalSearchDialog() }), LinearLayout.LayoutParams(dp(42), dp(42)).apply { leftMargin = dp(5) })
+        }
         val bellWrap = android.widget.FrameLayout(this).apply {
             isClickable = true; isFocusable = true
             contentDescription = "Open notifications"
@@ -704,6 +712,70 @@ class MainActivity : Activity() {
     }
 
 
+
+    private fun showProfileMenu(anchor: View) {
+        val menu = android.widget.PopupMenu(this, anchor)
+        menu.menu.add("My profile").setOnMenuItemClickListener { openTab("Profile"); true }
+        menu.menu.add("Settings").setOnMenuItemClickListener { openTab("Settings"); true }
+        menu.menu.add("App updates").setOnMenuItemClickListener { openTab("Update"); true }
+        menu.menu.add("Sign out").setOnMenuItemClickListener { signOutStudio(); true }
+        menu.show()
+    }
+
+    private fun showGlobalSearchDialog() {
+        val wrap = column().apply { setPadding(dp(8), dp(8), dp(8), dp(4)) }
+        val query = EditText(this).apply {
+            hint = if (isCreator) "Search my titles…" else "Search titles and submissions…"
+            setTextColor(white); setHintTextColor(muted); setSingleLine(true)
+            setPadding(dp(13), dp(12), dp(13), dp(12)); background = surface(panelRaised)
+        }
+        val status = text("Search the content you are authorized to access.", 10f, muted)
+        val results = column()
+        wrap.addView(query, LinearLayout.LayoutParams(-1, dp(50)))
+        wrap.addView(status)
+        wrap.addView(results)
+        val dialog = AlertDialog.Builder(this).setTitle("OAFLIX Studio search")
+            .setView(wrap).setNegativeButton("CLOSE", null).create()
+        val searchButton = button("SEARCH", {
+            val term = query.text.toString().trim()
+            if (term.length < 2) { status.text = "Enter at least two characters."; return@button }
+            status.text = "Searching secure Studio records…"
+            results.removeAllViews()
+            thread {
+                try {
+                    val encoded = term.replace("%", "").replace(",", " ").replace("*", "")
+                    val endpoint = if (isCreator) {
+                        "/rest/v1/movie_submissions?select=id,title,content_type,status&publisher_id=eq.$userId&title=ilike.*$encoded*&order=created_at.desc&limit=15"
+                    } else if (isModerator) {
+                        "/rest/v1/movie_submissions?select=id,title,content_type,status&status=eq.pending&title=ilike.*$encoded*&order=created_at.desc&limit=15"
+                    } else {
+                        "/rest/v1/movies?select=id,title,content_type,is_published&title=ilike.*$encoded*&order=updated_at.desc&limit=15"
+                    }
+                    val (code, raw) = request(endpoint)
+                    if (code !in 200..299) throw Exception("Search could not be completed.")
+                    val rows = JSONArray(raw)
+                    runOnUiThread {
+                        results.removeAllViews()
+                        status.text = if (rows.length() == 0) "No matching content found." else "${rows.length()} result(s)"
+                        for (i in 0 until rows.length()) {
+                            val row = rows.getJSONObject(i)
+                            val item = button(row.optString("title", "Untitled") + "  ·  " +
+                                row.optString("content_type", "content").replace('_',' ') + "  ›", {
+                                    dialog.dismiss()
+                                    openTab(if (isCreator) "Library" else if (isModerator) "Reviews" else "Library")
+                                })
+                            results.addView(item, LinearLayout.LayoutParams(-1, dp(44)).apply { topMargin = dp(5) })
+                        }
+                    }
+                } catch (e: Exception) {
+                    runOnUiThread { status.text = e.message ?: "Search failed. Try again." }
+                }
+            }
+        }, true)
+        wrap.addView(searchButton, LinearLayout.LayoutParams(-1, dp(46)).apply { topMargin = dp(9) })
+        dialog.show()
+    }
+
     /**
      * Cinematic dashboard layout matching the supplied OAFLIX Studio reference.
      * Existing loaders remain the source of truth for every displayed metric and list.
@@ -812,19 +884,30 @@ class MainActivity : Activity() {
                 }
                 val analytics = JSONObject(analyticsResult.second)
                 val rows = JSONArray(submissionResult.second)
-                var published = 0
+                var approved = 0
                 var pending = 0
                 var changes = 0
                 var rejected = 0
                 var drafts = 0
+                val ownSubmissionIds = linkedSetOf<String>()
                 for (i in 0 until rows.length()) {
-                    when (rows.optJSONObject(i)?.optString("status")) {
-                        "approved", "published" -> published++
+                    val submission = rows.optJSONObject(i) ?: continue
+                    val submissionId = submission.optString("id")
+                    if (submissionId.isNotBlank()) ownSubmissionIds.add(submissionId)
+                    when (submission.optString("status")) {
+                        "approved" -> approved++
                         "pending", "reviewing" -> pending++
                         "changes_requested" -> changes++
                         "rejected" -> rejected++
                         else -> drafts++
                     }
+                }
+                var published = 0
+                if (ownSubmissionIds.isNotEmpty()) {
+                    val idFilter = ownSubmissionIds.joinToString(",")
+                    val publishedResult = request("/rest/v1/movies?select=id&is_published=eq.true&submission_id=in.($idFilter)&limit=1000")
+                    if (publishedResult.first !in 200..299) throw Exception("Published title count unavailable")
+                    published = JSONArray(publishedResult.second).length()
                 }
                 val views = analytics.optLong("views", 0L)
                 val plays = analytics.optLong("plays", 0L)
@@ -837,7 +920,7 @@ class MainActivity : Activity() {
                     metricValueViews["Likes"]?.text = likes.toString()
                     val statuses = referencePanel("SUBMISSION STATUS", "Your projects, separated by their actual review state")
                     val values = listOf(
-                        "Approved" to published, "Under review" to pending,
+                        "Approved" to approved, "Under review" to pending,
                         "Changes requested" to changes, "Rejected" to rejected, "Drafts" to drafts
                     )
                     val total = values.sumOf { it.second }.coerceAtLeast(1)
@@ -937,7 +1020,6 @@ class MainActivity : Activity() {
                 referenceQuickAction("Add series", "▤", "Series")
                 referenceQuickAction("Review submissions", "✓", "Reviews")
                 referenceQuickAction("Manage creators", "♙", "Creators")
-                referenceQuickAction("Send announcement", "✉", "Notifications")
                 sectionLabel("TOP PERFORMING CONTENT")
                 loadAdminContentPerformance()
                 loadReferenceRecentActivity()
