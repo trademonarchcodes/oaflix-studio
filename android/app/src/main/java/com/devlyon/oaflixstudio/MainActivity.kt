@@ -913,30 +913,68 @@ class MainActivity : Activity() {
         loading.forEach { metricValueViews[it]?.text = "…" }
         thread {
             try {
-                val viewerResult = request("/rest/v1/movie_views?select=user_id&limit=10000")
-                val creatorResult = request("/rest/v1/studio_memberships?select=id&role=eq.creator&status=eq.active&limit=10000")
-                val titlesResult = request("/rest/v1/movies?select=id&is_published=eq.true&content_type=in.(movie,series)&limit=10000")
-                val playsResult = request("/rest/v1/movies?select=views_count&is_published=eq.true&limit=10000")
-                listOf(viewerResult, creatorResult, titlesResult, playsResult).forEach {
-                    if (it.first !in 200..299) throw Exception("One or more dashboard metrics could not be loaded.")
+                fun exactCount(path: String): Int {
+                    val connection = (URL(base + path).openConnection() as HttpURLConnection)
+                    connection.connectTimeout = 15000
+                    connection.readTimeout = 20000
+                    connection.setRequestProperty("apikey", key)
+                    connection.setRequestProperty("Authorization", "Bearer $token")
+                    connection.setRequestProperty("Accept", "application/json")
+                    connection.setRequestProperty("Prefer", "count=exact")
+                    connection.setRequestProperty("Range", "0-0")
+                    val code = connection.responseCode
+                    val range = connection.getHeaderField("Content-Range").orEmpty()
+                    val raw = (if (code in 200..299) connection.inputStream else connection.errorStream)
+                        ?.bufferedReader()?.use { it.readText() }.orEmpty()
+                    connection.disconnect()
+                    if (code !in 200..299) throw Exception("Dashboard count unavailable.")
+                    return range.substringAfter('/').toIntOrNull() ?: JSONArray(raw).length()
                 }
                 val viewers = linkedSetOf<String>()
-                val viewerRows = JSONArray(viewerResult.second)
-                for (i in 0 until viewerRows.length()) {
-                    val id = viewerRows.optJSONObject(i)?.optString("user_id").orEmpty()
-                    if (id.isNotBlank() && id != "null") viewers.add(id)
-                }
-                val creators = JSONArray(creatorResult.second).length()
-                val titles = JSONArray(titlesResult.second).length()
-                val playRows = JSONArray(playsResult.second)
-                var plays = 0L
-                for (i in 0 until playRows.length()) plays += playRows.optJSONObject(i)?.optLong("views_count", 0L) ?: 0L
+                var totalPlays = 0
+                var observed = 0
+                var exactTotal = false
+                var offset = 0
+                val pageSize = 1000
+                var pageCount: Int
+                do {
+                    val connection = (URL(base + "/rest/v1/movie_views?select=user_id&order=created_at.desc").openConnection() as HttpURLConnection)
+                    connection.connectTimeout = 15000
+                    connection.readTimeout = 20000
+                    connection.setRequestProperty("apikey", key)
+                    connection.setRequestProperty("Authorization", "Bearer $token")
+                    connection.setRequestProperty("Accept", "application/json")
+                    connection.setRequestProperty("Prefer", "count=exact")
+                    connection.setRequestProperty("Range", "$offset-${offset + pageSize - 1}")
+                    val code = connection.responseCode
+                    val raw = (if (code in 200..299) connection.inputStream else connection.errorStream)
+                        ?.bufferedReader()?.use { it.readText() }.orEmpty()
+                    if (code !in 200..299) throw Exception("Viewer totals unavailable.")
+                    val range = connection.getHeaderField("Content-Range").orEmpty()
+                    val total = range.substringAfter('/').toIntOrNull()
+                    if (offset == 0 && total != null) {
+                        totalPlays = total
+                        exactTotal = true
+                    }
+                    val page = JSONArray(raw)
+                    observed += page.length()
+                    for (i in 0 until page.length()) {
+                        val id = page.optJSONObject(i)?.optString("user_id").orEmpty()
+                        if (id.isNotBlank() && id != "null") viewers.add(id)
+                    }
+                    connection.disconnect()
+                    pageCount = page.length()
+                    offset += pageCount
+                } while (pageCount == pageSize && (!exactTotal || offset < totalPlays))
+                if (!exactTotal) totalPlays = observed
+                val creators = exactCount("/rest/v1/studio_memberships?select=id&role=eq.creator&status=eq.active")
+                val titles = exactCount("/rest/v1/movies?select=id&is_published=eq.true&content_type=in.(movie,series)")
                 runOnUiThread {
                     if (currentTab == "Overview") {
                         metricValueViews["Total viewers"]?.text = viewers.size.toString()
                         metricValueViews["Active creators"]?.text = creators.toString()
                         metricValueViews["Movies & series"]?.text = titles.toString()
-                        metricValueViews["Total plays"]?.text = plays.toString()
+                        metricValueViews["Total plays"]?.text = totalPlays.toString()
                     }
                 }
             } catch (_: Exception) {
