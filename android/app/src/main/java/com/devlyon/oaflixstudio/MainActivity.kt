@@ -3869,10 +3869,11 @@ class MainActivity : Activity() {
                     right.addView(text("Recorded plays", 10f, muted))
                     summary.addView(right, LinearLayout.LayoutParams(0, -2, 1f))
                     card.addView(summary, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(9); bottomMargin = dp(12) })
-                    val bucketValues = (0 until 7).map { bucket ->
-                        val totalDays = java.time.temporal.ChronoUnit.DAYS.between(startDate, endDate).toInt() + 1
-                        val bucketStart = startDate.plusDays((totalDays * bucket / 7).toLong())
-                        val bucketEnd = startDate.plusDays((totalDays * (bucket + 1) / 7 - 1).coerceAtLeast(bucket * 0).toLong())
+                    val totalDays = java.time.temporal.ChronoUnit.DAYS.between(startDate, endDate).toInt() + 1
+                    val bucketCount = minOf(7, totalDays).coerceAtLeast(1)
+                    val bucketValues = (0 until bucketCount).map { bucket ->
+                        val bucketStart = startDate.plusDays((totalDays * bucket / bucketCount).toLong())
+                        val bucketEnd = startDate.plusDays((totalDays * (bucket + 1) / bucketCount - 1).coerceAtLeast(0).toLong())
                         val count = daily.entries.filter { (date, _) ->
                             val parsed = runCatching { java.time.LocalDate.parse(date) }.getOrNull()
                             parsed != null && !parsed.isBefore(bucketStart) && !parsed.isAfter(bucketEnd)
