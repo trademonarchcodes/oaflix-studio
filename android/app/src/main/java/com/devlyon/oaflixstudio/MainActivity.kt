@@ -3593,12 +3593,15 @@ class MainActivity : Activity() {
         form.addView(text("COURSE LEVEL", 10f, muted, true).apply { setPadding(0, dp(12), 0, dp(4)) })
         form.addView(level)
         form.addView(status)
-        form.addView(button("SAVE COURSE DRAFT", {
+        lateinit var saveCourseButton: TextView
+        saveCourseButton = button("SAVE COURSE DRAFT", {
             val titleValue = titleInput.text.toString().trim()
             if (titleValue.isBlank()) { status.text = "A course title is required."; return@button }
+            saveCourseButton.isEnabled = false
+            saveCourseButton.text = "SAVING…"
+            status.setTextColor(muted); status.text = "Saving your course draft…"
             val slug = titleValue.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-') +
                 "-" + System.currentTimeMillis().toString().takeLast(6)
-            status.setTextColor(muted); status.text = "Saving secure course draft…"
             thread {
                 try {
                     val payload = JSONObject()
@@ -3611,18 +3614,31 @@ class MainActivity : Activity() {
                     val result = request("/rest/v1/studio_courses", "POST", payload)
                     runOnUiThread {
                         if (result.first in 200..299) {
-                            Toast.makeText(this, "Course draft created.", Toast.LENGTH_SHORT).show()
+                            saveCourseButton.text = "SAVED ✓"
+                            status.setTextColor(Color.rgb(110, 220, 150))
+                            status.text = "Success! Your course draft has been saved."
+                            Toast.makeText(this, "Course draft saved.", Toast.LENGTH_SHORT).show()
                             renderTab("Learn")
                         } else {
+                            saveCourseButton.text = "CHECK COURSES"
+                            saveCourseButton.isEnabled = true
+                            saveCourseButton.setOnClickListener { openTab("Learn") }
                             status.setTextColor(red)
-                            status.text = "Could not save course: " + result.second.take(220)
+                            status.text = friendlyBackendMessage(result.second, "We couldn't confirm that your course was saved. Check your courses before trying again.")
                         }
                     }
                 } catch (e: Exception) {
-                    runOnUiThread { status.setTextColor(red); status.text = friendlyErrorMessage(e, "Course save failed.") }
+                    runOnUiThread {
+                        saveCourseButton.text = "CHECK COURSES"
+                        saveCourseButton.isEnabled = true
+                        saveCourseButton.setOnClickListener { openTab("Learn") }
+                        status.setTextColor(red)
+                        status.text = friendlyErrorMessage(e, "We couldn't confirm that your course was saved. Check your courses before trying again.")
+                    }
                 }
             }
-        }, true), LinearLayout.LayoutParams(-1, dp(50)).apply { topMargin = dp(14) })
+        }, true)
+        form.addView(saveCourseButton, LinearLayout.LayoutParams(-1, dp(50)).apply { topMargin = dp(14) })
         content.addView(form, 0)
     }
 
