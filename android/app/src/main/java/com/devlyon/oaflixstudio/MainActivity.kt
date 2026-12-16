@@ -61,6 +61,8 @@ class MainActivity : Activity() {
     private val base = "https://ucmjkynbsuwvaqtfzrcq.supabase.co"
     private val key = "sb_publishable_M-YFR6WlHVbmPQiq6GY3Yg_-6ec8GOP"
     private val prefs by lazy { getSharedPreferences("studio_session", Context.MODE_PRIVATE) }
+    private val workDraftPrefs by lazy { getSharedPreferences("studio_work_in_progress", Context.MODE_PRIVATE) }
+    private var persistSubmissionDraft: (() -> Unit)? = null
     private var token = ""
     private var userId = ""
     private var pendingPushTargetTab = ""
@@ -200,6 +202,7 @@ class MainActivity : Activity() {
     }
 
     override fun onStop() {
+        persistSubmissionDraft?.invoke()
         notificationRefreshHandler.removeCallbacks(notificationRefreshRunnable)
         super.onStop()
     }
@@ -1918,9 +1921,8 @@ class MainActivity : Activity() {
 
 
     private fun showNativeSubmissionForm() {
-        selectedPosterUri = null
-        selectedVideoUri = null
-        selectedPublisherIntroUri = null
+        val draftKey = "submission_$userId"
+        val savedDraft = runCatching { JSONObject(workDraftPrefs.getString(draftKey, "{}") ?: "{}") }.getOrDefault(JSONObject())
         val form = column().apply {
             setPadding(dp(16), dp(16), dp(16), dp(18))
             background = surface(panel, Color.rgb(75, 37, 40))
@@ -2131,6 +2133,60 @@ class MainActivity : Activity() {
             form.addView(label)
         }
         form.addView(text("Artwork: max 10 MB. Video: max 50 MB per file on the current Free-plan setup. Large full-length films are not supported on this limit.", 10f, muted))
+        // Restore saved text and document selections when the creator returns to this form.
+        titleInput.setText(savedDraft.optString("title"))
+        producerInput.setText(savedDraft.optString("producer"))
+        directorInput.setText(savedDraft.optString("director"))
+        runtimeInput.setText(savedDraft.optString("runtime"))
+        introStartInput.setText(savedDraft.optString("introStart"))
+        introEndInput.setText(savedDraft.optString("introEnd"))
+        synopsisInput.setText(savedDraft.optString("synopsis"))
+        genresInput.setText(savedDraft.optString("genres"))
+        ratingInput.setText(savedDraft.optString("rating"))
+        seasonInput.setText(savedDraft.optString("season"))
+        episodeInput.setText(savedDraft.optString("episode"))
+        partInput.setText(savedDraft.optString("part"))
+        episodeTitleInput.setText(savedDraft.optString("episodeTitle"))
+        contentType.setSelection(savedDraft.optInt("contentType", 0).coerceIn(0, 6))
+        requestedReleaseAt = savedDraft.optString("releaseAt").takeIf { it.isNotBlank() }
+        if (!requestedReleaseAt.isNullOrBlank()) releaseDateStatus.text = "Preferred release date restored."
+        fun restoreUri(value: String): Uri? = runCatching {
+            if (value.isBlank()) null else Uri.parse(value).also { contentResolver.openFileDescriptor(it, "r")?.close() }
+        }.getOrNull()
+        selectedPosterUri = restoreUri(savedDraft.optString("posterUri"))
+        selectedVideoUri = restoreUri(savedDraft.optString("videoUri"))
+        selectedPublisherIntroUri = restoreUri(savedDraft.optString("publisherIntroUri"))
+        if (selectedPosterUri != null) posterFileStatus.text = displayFile(selectedPosterUri!!)
+        if (selectedVideoUri != null) videoFileStatus.text = displayFile(selectedVideoUri!!)
+        if (selectedPublisherIntroUri != null) publisherIntroStatus.text = displayFile(selectedPublisherIntroUri!!)
+        fun persistDraftNow() {
+            val snapshot = JSONObject()
+                .put("title", titleInput.text.toString()).put("producer", producerInput.text.toString())
+                .put("director", directorInput.text.toString()).put("runtime", runtimeInput.text.toString())
+                .put("introStart", introStartInput.text.toString()).put("introEnd", introEndInput.text.toString())
+                .put("synopsis", synopsisInput.text.toString()).put("genres", genresInput.text.toString())
+                .put("rating", ratingInput.text.toString()).put("season", seasonInput.text.toString())
+                .put("episode", episodeInput.text.toString()).put("part", partInput.text.toString())
+                .put("episodeTitle", episodeTitleInput.text.toString()).put("contentType", contentType.selectedItemPosition)
+                .put("releaseAt", requestedReleaseAt.orEmpty())
+                .put("posterUri", selectedPosterUri?.toString().orEmpty())
+                .put("videoUri", selectedVideoUri?.toString().orEmpty())
+                .put("publisherIntroUri", selectedPublisherIntroUri?.toString().orEmpty())
+            workDraftPrefs.edit().putString(draftKey, snapshot.toString()).apply()
+        }
+        persistSubmissionDraft = { persistDraftNow() }
+        listOf(titleInput, producerInput, directorInput, runtimeInput, introStartInput, introEndInput,
+            synopsisInput, genresInput, ratingInput, seasonInput, episodeInput, partInput, episodeTitleInput).forEach { input ->
+            input.addTextChangedListener(object : android.text.TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { persistDraftNow() }
+                override fun afterTextChanged(s: android.text.Editable?) {}
+            })
+        }
+        contentType.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+            override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
+            override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) { persistDraftNow() }
+        }
         val status = text("", 12f, red)
         form.addView(status)
         lateinit var submissionButtons: List<TextView>
@@ -2287,6 +2343,7 @@ class MainActivity : Activity() {
                 if (selected != null) Toast.makeText(this, "$selected track selected: " + displayFile(uri), Toast.LENGTH_SHORT).show()
             }
         }
+        persistSubmissionDraft?.invoke()
     }
 
     private fun displayFile(uri: Uri): String {
@@ -2663,6 +2720,8 @@ class MainActivity : Activity() {
                     }
                     status.setTextColor(Color.rgb(110, 220, 150))
                     status.text = if (upload) "Success! Your submission has been received and is now awaiting review." else "Success! Your draft has been saved. You can find it in your Library."
+                    workDraftPrefs.edit().remove("submission_$userId").apply()
+                    persistSubmissionDraft = null
                     if (upload) {
                         selectedPosterUri = null; selectedVideoUri = null; selectedPublisherIntroUri = null
                         renditionUris.clear(); subtitleUris.clear(); audioUris.clear()
