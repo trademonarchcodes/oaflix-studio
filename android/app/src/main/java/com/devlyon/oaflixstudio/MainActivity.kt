@@ -64,6 +64,10 @@ class MainActivity : Activity() {
     private var currentTab = "Overview"
     private val tabHistory = mutableListOf<String>()
     private var isWideLayout = false
+    private var dashboardRangeDays = 7
+    private var dashboardRangeStart: java.time.LocalDate? = null
+    private var dashboardRangeEnd: java.time.LocalDate? = null
+
     private val useSidebar: Boolean get() = true
     private var sidebarExpanded = true
     private var drawerScrim: View? = null
@@ -834,6 +838,60 @@ class MainActivity : Activity() {
         content.addView(tile, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(7) })
     }
 
+
+    private fun applyDashboardRange(days: Int) {
+        dashboardRangeDays = days
+        dashboardRangeStart = null
+        dashboardRangeEnd = null
+        renderTab("Overview")
+        buildNav()
+    }
+
+    private fun showCustomDashboardRange() {
+        val today = java.time.LocalDate.now()
+        val startSeed = dashboardRangeStart ?: today.minusDays(29)
+        val startCalendar = Calendar.getInstance().apply {
+            set(startSeed.year, startSeed.monthValue - 1, startSeed.dayOfMonth)
+        }
+        DatePickerDialog(this, { _, sy, sm, sd ->
+            val start = java.time.LocalDate.of(sy, sm + 1, sd)
+            val endSeed = dashboardRangeEnd ?: today
+            val endCalendar = Calendar.getInstance().apply {
+                set(endSeed.year, endSeed.monthValue - 1, endSeed.dayOfMonth)
+            }
+            DatePickerDialog(this, { _, ey, em, ed ->
+                val end = java.time.LocalDate.of(ey, em + 1, ed)
+                if (end.isBefore(start)) {
+                    Toast.makeText(this, "End date must be on or after the start date.", Toast.LENGTH_LONG).show()
+                    return@DatePickerDialog
+                }
+                dashboardRangeStart = start
+                dashboardRangeEnd = end
+                dashboardRangeDays = (java.time.temporal.ChronoUnit.DAYS.between(start, end).toInt() + 1).coerceAtLeast(1)
+                renderTab("Overview")
+                buildNav()
+            }, endCalendar.get(Calendar.YEAR), endCalendar.get(Calendar.MONTH), endCalendar.get(Calendar.DAY_OF_MONTH)).apply {
+                datePicker.minDate = start.atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+                datePicker.maxDate = today.atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+            }.show()
+        }, startCalendar.get(Calendar.YEAR), startCalendar.get(Calendar.MONTH), startCalendar.get(Calendar.DAY_OF_MONTH)).apply {
+            datePicker.maxDate = today.atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+        }.show()
+    }
+
+    private fun addDashboardRangeFilters() {
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        listOf(7, 30, 90).forEach { days ->
+            val active = dashboardRangeStart == null && dashboardRangeDays == days
+            val label = when (days) { 7 -> "7D"; 30 -> "30D"; else -> "90D" }
+            val chip = button(label, { applyDashboardRange(days) }, active)
+            row.addView(chip, LinearLayout.LayoutParams(0, dp(39), 1f).apply { rightMargin = dp(5) })
+        }
+        val custom = button("CUSTOM", { showCustomDashboardRange() }, dashboardRangeStart != null)
+        row.addView(custom, LinearLayout.LayoutParams(0, dp(39), 1.25f))
+        content.addView(row, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
+    }
+
     private fun loadAdminReferenceMetrics() {
         val loading = listOf("Total viewers", "Active creators", "Movies & series", "Total plays")
         loading.forEach { metricValueViews[it]?.text = "…" }
@@ -1014,6 +1072,7 @@ class MainActivity : Activity() {
                 ))
                 loadAdminReferenceMetrics()
                 sectionLabel("PLATFORM PERFORMANCE")
+                addDashboardRangeFilters()
                 loadAdminAudienceSnapshot()
                 sectionLabel("QUICK ACTIONS")
                 referenceQuickAction("Add movie", "＋", "Submit")
@@ -3520,8 +3579,12 @@ class MainActivity : Activity() {
         content.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
         thread {
             try {
-                val since = java.time.LocalDate.now().minusDays(6).toString() + "T00:00:00"
-                val (code, raw) = request("/rest/v1/movie_views?select=user_id,created_at&created_at=gte.$since&order=created_at.asc&limit=5000")
+                val today = java.time.LocalDate.now()
+                val startDate = dashboardRangeStart ?: today.minusDays((dashboardRangeDays - 1).toLong())
+                val endDate = dashboardRangeEnd ?: today
+                val since = startDate.toString() + "T00:00:00"
+                val until = endDate.toString() + "T23:59:59"
+                val (code, raw) = request("/rest/v1/movie_views?select=user_id,created_at&created_at=gte.$since&created_at=lte.$until&order=created_at.asc&limit=10000")
                 if (code !in 200..299) throw Exception(raw.take(120))
                 val rows = JSONArray(raw)
                 val audience = linkedSetOf<String>()
@@ -3536,7 +3599,7 @@ class MainActivity : Activity() {
                 runOnUiThread {
                     if (currentTab != "Overview") return@runOnUiThread
                     card.removeAllViews()
-                    card.addView(text("LIVE AUDIENCE", 9f, redSoft, true).apply { letterSpacing = .16f })
+                    card.addView(text("PLATFORM PERFORMANCE  ·  ${dashboardRangeDays} DAYS", 9f, redSoft, true).apply { letterSpacing = .16f })
                     val summary = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
                     val left = column()
                     left.addView(text(audience.size.toString(), 30f, white, true))
@@ -3547,18 +3610,29 @@ class MainActivity : Activity() {
                     right.addView(text("Recorded plays", 10f, muted))
                     summary.addView(right, LinearLayout.LayoutParams(0, -2, 1f))
                     card.addView(summary, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(9); bottomMargin = dp(12) })
-                    val maxPlays = (daily.values.maxOrNull() ?: 0).coerceAtLeast(1)
-                    for (dayOffset in 6 downTo 0) {
-                        val date = java.time.LocalDate.now().minusDays(dayOffset.toLong()).toString()
+                    val bucketValues = (0 until 7).map { bucket ->
+                        val totalDays = java.time.temporal.ChronoUnit.DAYS.between(startDate, endDate).toInt() + 1
+                        val bucketStart = startDate.plusDays((totalDays * bucket / 7).toLong())
+                        val bucketEnd = startDate.plusDays((totalDays * (bucket + 1) / 7 - 1).coerceAtLeast(bucket * 0).toLong())
+                        val count = daily.entries.filter { (date, _) ->
+                            val parsed = runCatching { java.time.LocalDate.parse(date) }.getOrNull()
+                            parsed != null && !parsed.isBefore(bucketStart) && !parsed.isAfter(bucketEnd)
+                        }.sumOf { it.value }
+                        Triple(bucketStart, bucketEnd, count)
+                    }
+                    val maxPlays = bucketValues.maxOfOrNull { it.third }?.coerceAtLeast(1) ?: 1
+                    bucketValues.forEach { (bucketStart, bucketEnd, count) ->
+                        val label = if (bucketStart == bucketEnd) bucketStart.toString().substring(5) else
+                            bucketStart.toString().substring(5) + "–" + bucketEnd.toString().substring(5)
                         val line = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-                        line.addView(text(date.substring(5), 9f, muted), LinearLayout.LayoutParams(dp(48), -2))
+                        line.addView(text(label, 8f, muted), LinearLayout.LayoutParams(dp(76), -2))
                         val bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
-                            max = maxPlays; progress = daily[date] ?: 0
+                            max = maxPlays; progress = count
                             progressTintList = android.content.res.ColorStateList.valueOf(red)
                             progressBackgroundTintList = android.content.res.ColorStateList.valueOf(Color.rgb(56, 48, 52))
                         }
-                        line.addView(bar, LinearLayout.LayoutParams(0, dp(7), 1f).apply { leftMargin = dp(7); rightMargin = dp(8) })
-                        line.addView(text((daily[date] ?: 0).toString(), 9f, white, true), LinearLayout.LayoutParams(dp(28), -2))
+                        line.addView(bar, LinearLayout.LayoutParams(0, dp(7), 1f).apply { leftMargin = dp(5); rightMargin = dp(8) })
+                        line.addView(text(count.toString(), 9f, white, true), LinearLayout.LayoutParams(dp(28), -2))
                         card.addView(line, LinearLayout.LayoutParams(-1, dp(19)))
                     }
                     card.addView(text("Activity reflects recorded movie-view events. Audience counts distinct signed-in accounts.", 9f, muted).apply { setPadding(0, dp(8), 0, 0) })
