@@ -1472,6 +1472,7 @@ class MainActivity : Activity() {
             actionTile("✦", "Creator applications", "Review creator access requests", "Applications")
             actionTile("✉", "Viewer feedback", "Read reports, suggestions and viewer messages", "Feedback")
             actionTile("≡", "Genres", "Manage content categories", "Genres")
+            actionTile("✦", "Featured titles", "Manage titles promoted on OAFLIX Viewer", "Library")
             actionTile("▶", "Brand intro", "Manage the official OAFLIX opening video", "Brand Intro")
             actionTile("▥", "Analytics", "Audience reach and content performance", "Analytics")
         } else if (isModerator) {
