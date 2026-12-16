@@ -53,13 +53,8 @@ object StudioPushSync {
         val session = validSession(context) ?: return
         val (access, userId) = session
         if (userId.isBlank()) return
-        val row = JSONObject()
-            .put("user_id", userId)
-            .put("app_id", "studio")
-            .put("fcm_token", fcmToken)
-            .put("platform", "android")
-            .put("updated_at", java.time.Instant.now().toString())
-        val result = call("/rest/v1/push_device_tokens?on_conflict=app_id,fcm_token", "POST", access, row)
+        val registration = JSONObject().put("p_app_id", "studio").put("p_fcm_token", fcmToken)
+        val result = call("/rest/v1/rpc/register_push_device_token", "POST", access, registration)
         if (result.first in 200..299) context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("fcm_token", fcmToken).apply()
     }
 
