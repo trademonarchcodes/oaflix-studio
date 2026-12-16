@@ -3936,7 +3936,17 @@ class MainActivity : Activity() {
                 val averageCompletion = analytics.optInt("average_completion_percent", 0)
                 val draftCount = statusCounts["draft"] ?: 0
                 val pendingCount = statusCounts["pending"] ?: 0
-                val publishedCount = (statusCounts["approved"] ?: 0) + (statusCounts["published"] ?: 0)
+                val approvedCount = statusCounts["approved"] ?: 0
+                val submissionIds = (0 until submissions.length()).mapNotNull {
+                    submissions.optJSONObject(it)?.optString("id")?.takeIf { id -> id.isNotBlank() && id != "null" }
+                }
+                var publishedCount = 0
+                if (submissionIds.isNotEmpty()) {
+                    val ids = submissionIds.joinToString(",")
+                    val publishedResult = request("/rest/v1/movies?select=id&is_published=eq.true&submission_id=in.($ids)&limit=1000")
+                    if (publishedResult.first !in 200..299) throw Exception("Could not verify published title count.")
+                    publishedCount = JSONArray(publishedResult.second).length()
+                }
 
                 runOnUiThread {
                     content.removeView(loading)
@@ -3944,9 +3954,10 @@ class MainActivity : Activity() {
                     metricRow(Triple("Total views", totalViews.toString(), "Viewer reach across your titles"), Triple("Plays", totalPlays.toString(), "Recorded play events"))
                     metricRow(Triple("Downloads", totalDownloads.toString(), "Offline downloads"), Triple("Likes", totalLikes.toString(), "Audience appreciation"))
                     sectionLabel("CREATOR PROGRESS")
-                    metricRow(Triple("Published", publishedCount.toString(), "Approved titles"), Triple("In review", pendingCount.toString(), "Awaiting moderation"))
-                    metricRow(Triple("Drafts", draftCount.toString(), "Still in progress"), Triple("Submissions", submissions.length().toString(), "All your projects"))
-                    metricRow(Triple("Watch progress", activeWatchProgress.toString(), "Viewer progress records"), Triple("Average completion", "$averageCompletion%", "Average across saved viewing sessions"))
+                    metricRow(Triple("Published", publishedCount.toString(), "Live in OAFLIX Viewer"), Triple("Approved", approvedCount.toString(), "Passed review, not necessarily live"))
+                    metricRow(Triple("In review", pendingCount.toString(), "Awaiting moderation"), Triple("Drafts", draftCount.toString(), "Still in progress"))
+                    metricRow(Triple("Submissions", submissions.length().toString(), "All your projects"), Triple("Watch progress", activeWatchProgress.toString(), "Viewer progress records"))
+                    metricRow(Triple("Average completion", "$averageCompletion%", "Average across saved viewing sessions"), Triple("Downloads", totalDownloads.toString(), "Offline downloads"))
                     content.addView(text("Performance and viewing progress are calculated securely from OAFLIX Viewer activity for your published titles.", 10f, muted).apply { setPadding(0, dp(10), 0, 0) })
                 }
             } catch (e: Exception) {
