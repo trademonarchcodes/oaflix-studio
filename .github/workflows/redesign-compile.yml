@@ -1,11 +1,5 @@
 name: OAFLIX Studio redesign compile check
 on:
-  push:
-    branches:
-      - redesign/dashboard-rebuild
-    paths:
-      - "android/**"
-      - ".github/workflows/redesign-compile.yml"
   pull_request:
     branches:
       - main
