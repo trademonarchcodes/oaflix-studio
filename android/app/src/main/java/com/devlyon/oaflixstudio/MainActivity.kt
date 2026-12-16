@@ -2729,23 +2729,63 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun signedStudioObjectUrl(objectPath: String): String {
+        if (objectPath.isBlank() || objectPath == "null") return ""
+        val encodedPath = objectPath.split("/").joinToString("/") {
+            java.net.URLEncoder.encode(it, "UTF-8").replace("+", "%20")
+        }
+        val (code, raw) = request("/storage/v1/object/sign/oaflix-media/$encodedPath", "POST",
+            JSONObject().put("expiresIn", 3600))
+        if (code !in 200..299) throw Exception("Artwork preview is unavailable.")
+        val signed = JSONObject(raw).optString("signedURL")
+        if (signed.isBlank()) throw Exception("Artwork preview URL was not returned.")
+        return if (signed.startsWith("http")) signed else base + "/storage/v1" + (if (signed.startsWith("/")) signed else "/$signed")
+    }
+
     private fun loadCreatorSubmissions() {
         val loading = text("Loading your submissions…", 13f, muted)
         content.addView(loading)
         thread {
             try {
                 val (code, raw) = request("/rest/v1/movie_submissions?select=id,title,producer,synopsis,status,content_type,created_at,requested_release_at,poster_path,video_path,trailer_path,playback_sources,subtitle_tracks,audio_tracks&publisher_id=eq.$userId&order=created_at.desc&limit=50")
+                if (code !in 200..299) throw Exception("Unable to load your submissions.")
                 val rows = JSONArray(raw)
+                val posterUrls = mutableMapOf<String, String>()
+                for (i in 0 until rows.length()) {
+                    val item = rows.optJSONObject(i) ?: continue
+                    val path = item.optString("poster_path", "")
+                    if (path.isNotBlank() && path != "null") {
+                        posterUrls[item.optString("id")] = runCatching { signedStudioObjectUrl(path) }.getOrDefault("")
+                    }
+                }
                 runOnUiThread {
                     content.removeView(loading)
                     if (code !in 200..299) { content.addView(text("Unable to load your submissions.", 13f, red)); return@runOnUiThread }
                     if (rows.length() == 0) content.addView(text("Your film submissions will appear here once you save a draft.", 13f, muted))
                     for (i in 0 until rows.length()) {
                         val item = rows.getJSONObject(i)
-                        val tile = column().apply { setPadding(dp(15), dp(13), dp(15), dp(13)); background = surface(panel) }
-                        tile.addView(text("YOUR PROJECT", 9f, redSoft, true).apply { letterSpacing = .14f })
-                        tile.addView(text(item.optString("title", "Untitled"), 16f, white, true).apply { setPadding(0, dp(5), 0, dp(3)) })
-                        tile.addView(text(item.optString("producer", ""), 11f, muted))
+                        val tile = LinearLayout(this).apply {
+                            orientation = LinearLayout.HORIZONTAL
+                            gravity = Gravity.TOP
+                            setPadding(dp(12), dp(12), dp(12), dp(12))
+                            background = surface(panel, Color.rgb(53, 48, 53))
+                        }
+                        val posterUrl = posterUrls[item.optString("id")].orEmpty()
+                        if (posterUrl.isNotBlank()) {
+                            val poster = ImageView(this).apply {
+                                scaleType = ImageView.ScaleType.CENTER_CROP
+                                background = surface(Color.rgb(35, 35, 40), Color.rgb(58, 58, 65))
+                                clipToOutline = true
+                                contentDescription = item.optString("title", "Content") + " poster"
+                            }
+                            loadReferencePoster(poster, posterUrl)
+                            tile.addView(poster, LinearLayout.LayoutParams(dp(76), dp(108)).apply { rightMargin = dp(12) })
+                        }
+                        val details = column()
+                        details.addView(text(item.optString("content_type", "movie").replace('_', ' ').uppercase(), 8f, redSoft, true))
+                        details.addView(text(item.optString("title", "Untitled"), 14f, white, true).apply { setPadding(0, dp(4), 0, dp(3)) })
+                        details.addView(text(item.optString("producer", ""), 10f, muted))
+                        tile.addView(details, LinearLayout.LayoutParams(0, -2, 1f))
                         val submissionStatus = item.optString("status", "draft").replace('_',' ').uppercase()
                         val statusTone = when (submissionStatus.lowercase()) {
                             "approved", "published" -> Color.rgb(111, 220, 166)
@@ -2753,15 +2793,15 @@ class MainActivity : Activity() {
                             "pending", "reviewing" -> Color.rgb(255, 190, 130)
                             else -> redSoft
                         }
-                        tile.addView(text(submissionStatus, 9f, statusTone, true).apply {
-                            setPadding(dp(9), dp(6), dp(9), dp(6))
+                        details.addView(text(submissionStatus, 8f, statusTone, true).apply {
+                            setPadding(dp(8), dp(5), dp(8), dp(5))
                             background = surface(Color.rgb(39, 29, 32), Color.rgb(75, 53, 58))
-                        })
+                        }.apply { setPadding(dp(7), dp(4), dp(7), dp(4)) })
                         val requestedDate = item.optString("requested_release_at", "")
-                        if (requestedDate.isNotBlank() && requestedDate != "null") tile.addView(text("PREFERRED RELEASE: " + requestedDate.replace("T", " ").take(16), 10f, muted))
+                        if (requestedDate.isNotBlank() && requestedDate != "null") details.addView(text("PREFERRED RELEASE: " + requestedDate.replace("T", " ").take(16), 9f, muted))
                         if (item.optString("status") in listOf("draft", "pending", "rejected")) {
-                            tile.addView(button("EDIT SUBMISSION / REPLACE VIDEO", { editCreatorSubmission(item) }, true))
-                            tile.addView(button("DELETE MY SUBMISSION", { deleteCreatorSubmission(item) }))
+                            details.addView(button("EDIT / REPLACE VIDEO", { editCreatorSubmission(item) }, true))
+                            details.addView(button("DELETE SUBMISSION", { deleteCreatorSubmission(item) }))
                         }
                         content.addView(tile, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(9) })
                     }
