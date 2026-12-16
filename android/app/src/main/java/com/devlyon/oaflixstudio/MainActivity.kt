@@ -1101,8 +1101,36 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun loadCreatorReferenceMetrics() {
-        val labels = listOf("Published titles", "Total views", "Total plays", "Likes")
+    private fun referenceDonutChart(values: List<Pair<String, Int>>): View {
+        return object : View(this) {
+            private val colors = listOf(
+                Color.rgb(34, 197, 112), Color.rgb(244, 153, 50),
+                Color.rgb(235, 75, 78), Color.rgb(180, 60, 65), Color.rgb(112, 112, 124)
+            )
+            private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = dp(15).toFloat(); strokeCap = Paint.Cap.BUTT }
+            override fun onDraw(canvas: Canvas) {
+                super.onDraw(canvas)
+                val total = values.sumOf { it.second }.coerceAtLeast(1)
+                val diameter = minOf(width, height).toFloat() - dp(24)
+                val left = (width - diameter) / 2f
+                val top = (height - diameter) / 2f
+                val bounds = android.graphics.RectF(left, top, left + diameter, top + diameter)
+                paint.color = Color.rgb(43, 43, 49)
+                canvas.drawArc(bounds, 0f, 360f, false, paint)
+                var angle = -90f
+                values.forEachIndexed { index, entry ->
+                    if (entry.second > 0) {
+                        val sweep = 360f * entry.second / total
+                        paint.color = colors[index % colors.size]
+                        canvas.drawArc(bounds, angle, sweep, false, paint)
+                        angle += sweep
+                    }
+                }
+            }
+        }
+    }
+
+    private fun loadCreatorReferenceMetrics(statusHost: LinearLayout, performanceHost: LinearLayout) {
         thread {
             try {
                 val analyticsResult = request("/rest/v1/rpc/studio_creator_analytics", "POST", JSONObject())
@@ -1121,7 +1149,7 @@ class MainActivity : Activity() {
                 for (i in 0 until rows.length()) {
                     val submission = rows.optJSONObject(i) ?: continue
                     val submissionId = submission.optString("id")
-                    if (submissionId.isNotBlank()) ownSubmissionIds.add(submissionId)
+                    if (submissionId.isNotBlank() && submissionId != "null") ownSubmissionIds.add(submissionId)
                     when (submission.optString("status")) {
                         "approved" -> approved++
                         "pending", "reviewing" -> pending++
@@ -1131,11 +1159,32 @@ class MainActivity : Activity() {
                     }
                 }
                 var published = 0
+                val movieIds = mutableListOf<String>()
                 if (ownSubmissionIds.isNotEmpty()) {
                     val idFilter = ownSubmissionIds.joinToString(",")
                     val publishedResult = request("/rest/v1/movies?select=id&is_published=eq.true&submission_id=in.($idFilter)&limit=1000")
                     if (publishedResult.first !in 200..299) throw Exception("Published title count unavailable")
-                    published = JSONArray(publishedResult.second).length()
+                    val publishedRows = JSONArray(publishedResult.second)
+                    published = publishedRows.length()
+                    for (i in 0 until publishedRows.length()) {
+                        publishedRows.optJSONObject(i)?.optString("id")?.takeIf { it.isNotBlank() && it != "null" }?.let { movieIds.add(it) }
+                    }
+                }
+                val chartCounts = IntArray(4)
+                if (movieIds.isNotEmpty()) {
+                    val since = java.time.LocalDate.now().minusDays(29).toString() + "T00:00:00"
+                    val ids = movieIds.joinToString(",")
+                    val viewsResult = request("/rest/v1/movie_views?select=created_at&movie_id=in.($ids)&created_at=gte.$since&order=created_at.asc&limit=10000")
+                    if (viewsResult.first !in 200..299) throw Exception("Creator view history unavailable")
+                    val viewRows = JSONArray(viewsResult.second)
+                    val today = java.time.LocalDate.now()
+                    for (i in 0 until viewRows.length()) {
+                        val date = viewRows.optJSONObject(i)?.optString("created_at").orEmpty().take(10)
+                        val parsed = runCatching { java.time.LocalDate.parse(date) }.getOrNull() ?: continue
+                        val daysAgo = java.time.temporal.ChronoUnit.DAYS.between(parsed, today).toInt()
+                        val bucket = (29 - daysAgo).coerceIn(0, 29) / 7
+                        chartCounts[bucket.coerceIn(0, 3)]++
+                    }
                 }
                 val views = analytics.optLong("views", 0L)
                 val plays = analytics.optLong("plays", 0L)
@@ -1146,41 +1195,44 @@ class MainActivity : Activity() {
                     metricValueViews["Total views"]?.text = views.toString()
                     metricValueViews["Total plays"]?.text = plays.toString()
                     metricValueViews["Likes"]?.text = likes.toString()
-                    val statuses = referencePanel("SUBMISSION STATUS", "Your projects, separated by their actual review state")
+
+                    statusHost.removeAllViews()
+                    statusHost.addView(text("SUBMISSION STATUS", 9f, redSoft, true))
                     val values = listOf(
                         "Approved" to approved, "Under review" to pending,
                         "Changes requested" to changes, "Rejected" to rejected, "Drafts" to drafts
                     )
-                    val total = values.sumOf { it.second }.coerceAtLeast(1)
-                    values.forEach { (label, count) ->
-                        val line = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-                        line.addView(text(label, 10f, muted), LinearLayout.LayoutParams(0, -2, 1f))
-                        line.addView(text(count.toString(), 11f, white, true))
-                        statuses.addView(line, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(7) })
-                        val track = android.widget.FrameLayout(this).apply {
-                            background = GradientDrawable().apply { cornerRadius = dp(5).toFloat(); setColor(Color.rgb(43,43,49)) }
-                        }
-                        val fill = View(this).apply {
-                            background = GradientDrawable().apply { cornerRadius = dp(5).toFloat(); setColor(when(label) {
-                                "Approved" -> Color.rgb(34, 197, 112)
-                                "Under review" -> Color.rgb(244, 153, 50)
-                                "Changes requested" -> Color.rgb(235, 75, 78)
-                                "Rejected" -> Color.rgb(180, 60, 65)
-                                else -> Color.rgb(112, 112, 124)
-                            }) }
-                        }
-                        track.addView(fill, android.widget.FrameLayout.LayoutParams(0, dp(7)))
-                        statuses.addView(track, LinearLayout.LayoutParams(-1, dp(7)).apply { topMargin = dp(4) })
-                        track.post {
-                            val width = (track.width * count.toFloat() / total).toInt().coerceAtLeast(if (count > 0) dp(3) else 0)
-                            fill.layoutParams = android.widget.FrameLayout.LayoutParams(width, dp(7))
-                        }
+                    val statusRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+                    statusRow.addView(referenceDonutChart(values), LinearLayout.LayoutParams(dp(126), dp(126)).apply { rightMargin = dp(12) })
+                    val legend = column()
+                    val legendColors = listOf(Color.rgb(34,197,112), Color.rgb(244,153,50), Color.rgb(235,75,78), Color.rgb(180,60,65), Color.rgb(112,112,124))
+                    values.forEachIndexed { index, (label, count) ->
+                        val item = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+                        item.addView(View(this).apply { background = GradientDrawable().apply { cornerRadius = dp(5).toFloat(); setColor(legendColors[index]) } },
+                            LinearLayout.LayoutParams(dp(8), dp(8)).apply { rightMargin = dp(6) })
+                        item.addView(text(label, 9f, muted), LinearLayout.LayoutParams(0, -2, 1f))
+                        item.addView(text(count.toString(), 10f, white, true))
+                        legend.addView(item, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(7) })
                     }
-                    content.addView(statuses, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12); bottomMargin = dp(12) })
+                    statusRow.addView(legend, LinearLayout.LayoutParams(0, -2, 1f))
+                    statusHost.addView(statusRow, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
+
+                    performanceHost.removeAllViews()
+                    performanceHost.addView(text("YOUR PERFORMANCE", 9f, redSoft, true))
+                    performanceHost.addView(text("Views over the last 30 days", 10f, muted).apply { setPadding(0, dp(3), 0, dp(7)) })
+                    if (movieIds.isEmpty() || chartCounts.sum() == 0) {
+                        performanceHost.addView(text("No recorded views in this period yet.", 11f, muted).apply { setPadding(0, dp(18), 0, dp(18)) })
+                    } else {
+                        performanceHost.addView(referenceLineChart(chartCounts.toList(), listOf("WEEK 1", "WEEK 2", "WEEK 3", "WEEK 4")),
+                            LinearLayout.LayoutParams(-1, dp(150)))
+                    }
                 }
-            } catch (_: Exception) {
+            } catch (e: Exception) {
                 runOnUiThread {
-                    if (currentTab == "Overview") content.addView(text("Creator performance is temporarily unavailable. Pull up to retry from My Studio.", 11f, muted))
+                    if (currentTab == "Overview") {
+                        statusHost.addView(text("Submission status is temporarily unavailable.", 11f, muted))
+                        performanceHost.addView(text("Creator performance is temporarily unavailable.", 11f, muted))
+                    }
                 }
             }
         }
@@ -1345,13 +1397,24 @@ class MainActivity : Activity() {
                     Triple("Total plays", "…", "Recorded plays"),
                     Triple("Likes", "…", "Audience appreciation")
                 ))
-                loadCreatorReferenceMetrics()
+                val creatorInsightRow = LinearLayout(this).apply {
+                    orientation = if (resources.configuration.screenWidthDp >= 760) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+                    gravity = Gravity.TOP
+                }
+                val performancePanel = referencePanel("YOUR PERFORMANCE", "Recorded views across your published titles · last 30 days")
+                val submissionPanel = referencePanel("SUBMISSION STATUS", "Your projects by their actual review state")
+                loadCreatorReferenceMetrics(submissionPanel, performancePanel)
+                if (resources.configuration.screenWidthDp >= 760) {
+                    creatorInsightRow.addView(performancePanel, LinearLayout.LayoutParams(0, -2, 1.25f).apply { rightMargin = dp(8) })
+                    creatorInsightRow.addView(submissionPanel, LinearLayout.LayoutParams(0, -2, 1f))
+                } else {
+                    creatorInsightRow.addView(performancePanel, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
+                    creatorInsightRow.addView(submissionPanel, LinearLayout.LayoutParams(-1, -2))
+                }
+                content.addView(creatorInsightRow, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
                 sectionLabel("YOUR CONTENT")
                 loadCreatorSubmissions()
-                loadPublishedMovies()
                 loadReferenceRecentActivity()
-                referenceQuickAction("Upload content", "＋", "Upload Content")
-                referenceQuickAction("Manage series", "▤", "Series")
             }
         }
     }
