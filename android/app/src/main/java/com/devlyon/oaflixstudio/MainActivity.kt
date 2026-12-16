@@ -3163,7 +3163,7 @@ class MainActivity : Activity() {
                         val saved=request("/rest/v1/movie_submissions?id=eq.$id&publisher_id=eq.$userId","PATCH",patch)
                         if(saved.first !in 200..299)throw Exception("Could not save changes: "+saved.second.take(160))
                         runOnUiThread{selectedPosterUri=null;selectedVideoUri=null;Toast.makeText(this,"Changes saved. Review status unchanged.",Toast.LENGTH_LONG).show();openTab(if (isSuperAdmin) "Reviews" else "Library")}
-                    }catch(e:Exception){runOnUiThread{Toast.makeText(this,e.message?:"Update failed.",Toast.LENGTH_LONG).show()}}
+                    }catch(e:Exception){runOnUiThread{Toast.makeText(this,friendlyErrorMessage(e, "Update failed."),Toast.LENGTH_LONG).show()}}
                 }
             }.show()
     }
@@ -3231,7 +3231,7 @@ class MainActivity : Activity() {
                         val deleted=request("/rest/v1/rpc/studio_delete_own_submission","POST",JSONObject().put("p_submission_id",id))
                         if(deleted.first !in 200..299)throw Exception("Delete failed: "+deleted.second.take(220))
                         runOnUiThread{Toast.makeText(this,"Submission, media files and related records permanently deleted.",Toast.LENGTH_LONG).show();openTab("Library")}
-                    }catch(e:Exception){runOnUiThread{Toast.makeText(this,e.message?:"Delete failed.",Toast.LENGTH_LONG).show()}}
+                    }catch(e:Exception){runOnUiThread{Toast.makeText(this,friendlyErrorMessage(e, "Delete failed."),Toast.LENGTH_LONG).show()}}
                 }
             }.show()
     }
@@ -3270,7 +3270,7 @@ class MainActivity : Activity() {
                     val saved=request("/rest/v1/video_intros","POST",body)
                     if(saved.first !in 200..299){if(old.length()>0)request("/rest/v1/video_intros?id=eq."+old.getJSONObject(0).optString("id"),"PATCH",JSONObject().put("is_default",true));throw Exception("Could not save official intro: "+saved.second.take(140))}
                     runOnUiThread{Toast.makeText(this,"Official OAFLIX opening updated.",Toast.LENGTH_LONG).show();openTab("Brand Intro")}
-                }catch(e:Exception){runOnUiThread{progress.text=e.message?:"Intro upload failed."}}
+                }catch(e:Exception){runOnUiThread{progress.text=friendlyErrorMessage(e, "Intro upload failed.")}}
             }
         },true))
         val history=text("Loading current official intro…",12f,muted);content.addView(history,LinearLayout.LayoutParams(-1,-2).apply{topMargin=dp(18)})
