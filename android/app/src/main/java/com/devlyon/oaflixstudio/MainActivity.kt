@@ -60,7 +60,6 @@ class MainActivity : Activity() {
     private lateinit var content: LinearLayout
     private lateinit var nav: LinearLayout
     private var currentTab = "Overview"
-    private var previousMorePage = "Overview"
     private val tabHistory = mutableListOf<String>()
     private var isWideLayout = false
     private val useSidebar: Boolean get() = isWideLayout || isSuperAdmin || isModerator
@@ -509,7 +508,7 @@ class MainActivity : Activity() {
             )
         }
         items.forEach { (item, symbol, destination) ->
-            val selected = if (currentTab in setOf("Profile", "My Studio", "Settings", "Updates")) item == "More" else currentTab == destination
+            val selected = if (currentTab in setOf("Account Profile", "My Studio", "Settings", "Update")) destination == "Profile" else currentTab == destination
             val tile = LinearLayout(this).apply {
                 orientation = if (useSidebar) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
                 gravity = if (useSidebar) Gravity.CENTER_VERTICAL else Gravity.CENTER
@@ -520,12 +519,7 @@ class MainActivity : Activity() {
                     setStroke(dp(1), if (useSidebar) Color.rgb(135, 42, 54) else Color.rgb(85, 85, 91))
                 } else GradientDrawable().apply { setColor(Color.TRANSPARENT); cornerRadius = dp(28).toFloat() }
                 isClickable = true; isFocusable = true
-                setOnClickListener {
-                if (destination in setOf("Profile", "My Studio", "Settings", "Updates") && currentTab !in setOf("Profile", "My Studio", "Settings", "Updates")) {
-                    previousMorePage = currentTab
-                }
-                openTab(destination)
-            }
+                setOnClickListener { openTab(destination) }
             }
             val icon = TextView(this).apply {
                 text = symbol; textSize = if (useSidebar) 23f else 25f; gravity = Gravity.CENTER
@@ -770,38 +764,6 @@ class MainActivity : Activity() {
                     content.addView(button("＋  CREATE COURSE", { showCreateCourse() }, true), LinearLayout.LayoutParams(-1, dp(50)).apply { bottomMargin = dp(14) })
                 }
                 loadCourses()
-            }
-            "Profile" -> {
-                heading("My profile", "Your public creator identity and contact details.")
-                content.addView(button("←  BACK", { openTab(previousMorePage) }))
-                loadStudioProfileEditor()
-            }
-            "My Studio" -> {
-                heading("My Studio", "Track the performance and audience activity of your published work.")
-                content.addView(button("←  BACK", { openTab(previousMorePage) }))
-                loadCreatorStudioAnalytics()
-            }
-            "Settings" -> {
-                heading("Settings", "Manage your Studio account and app preferences.")
-                content.addView(button("←  BACK", { openTab(previousMorePage) }))
-                actionTile("♙", "My profile", "Edit your creator identity and contact details", "Profile")
-                actionTile("↻", "App updates", "Check and install the latest Studio build", "Updates")
-                content.addView(text("Your Studio notifications are available from the bell in the top bar. Unread alerts refresh automatically.", 11f, muted).apply { setPadding(0, dp(12), 0, 0) })
-            }
-            "Updates" -> {
-                heading("App updates", "Keep OAFLIX Studio current with signed releases.")
-                content.addView(button("←  BACK", { openTab(previousMorePage) }))
-                val updateCard = column().apply {
-                    setPadding(dp(16), dp(16), dp(16), dp(16))
-                    background = surface(panel, Color.rgb(93, 38, 43))
-                }
-                updateCard.addView(text("OAFLIX STUDIO", 10f, redSoft, true))
-                updateCard.addView(text("Version ${BuildConfig.VERSION_NAME}", 20f, white, true).apply { setPadding(0, dp(5), 0, dp(3)) })
-                updateCard.addView(text("Installed build ${BuildConfig.VERSION_CODE} • Updates install securely through Android.", 10f, muted))
-                updateStatusText = text("Check for the latest Studio release.", 11f, muted).apply { setPadding(0, dp(10), 0, dp(8)) }
-                updateCard.addView(updateStatusText)
-                updateCard.addView(button("CHECK FOR UPDATES", { checkForUpdate() }, true), LinearLayout.LayoutParams(-1, dp(48)))
-                content.addView(updateCard, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
             }
             else -> {
                 heading("My Studio", "Your profile, performance, settings and app updates.")
@@ -1687,76 +1649,6 @@ class MainActivity : Activity() {
             } catch (e: Exception) {
                 runOnUiThread { Toast.makeText(this, "Could not open editor: " + (e.message ?: ""), Toast.LENGTH_LONG).show() }
             }
-        }
-    }
-
-    private fun loadCreatorStudioAnalytics() {
-        val loading = text("Loading your Studio performance…", 12f, muted)
-        content.addView(loading)
-        thread {
-            try {
-                val result = request("/rest/v1/rpc/studio_creator_analytics", "POST", JSONObject())
-                if (result.first !in 200..299) throw Exception(result.second.take(180))
-                val stats = JSONObject(result.second)
-                runOnUiThread {
-                    content.removeView(loading)
-                    val grid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-                    fun metric(title: String, value: String, note: String) {
-                        val card = column().apply { setPadding(dp(14), dp(13), dp(14), dp(13)); background = surface(panel, Color.rgb(62, 43, 48)) }
-                        card.addView(text(title.uppercase(), 9f, muted, true))
-                        card.addView(text(value, 25f, white, true).apply { setPadding(0, dp(5), 0, dp(2)) })
-                        card.addView(text(note, 10f, muted))
-                        grid.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
-                    }
-                    metric("Published titles", stats.optString("published_titles", "0"), "Your live catalogue")
-                    metric("Views", stats.optString("views", "0"), "Recorded viewer sessions")
-                    metric("Plays", stats.optString("plays", "0"), "Total plays recorded on your titles")
-                    metric("Downloads", stats.optString("downloads", "0"), "Viewer downloads")
-                    metric("Likes", stats.optString("likes", "0"), "Audience likes")
-                    metric("Active watch progress", stats.optString("active_progress", "0"), "Viewer progress records")
-                    metric("Average completion", stats.optString("average_completion_percent", "0") + "%", "Average progress across recorded sessions")
-                    content.addView(grid)
-                }
-            } catch (e: Exception) {
-                runOnUiThread { content.removeView(loading); content.addView(text("Studio analytics unavailable: " + (e.message ?: "try again later"), 12f, red)) }
-            }
-        }
-    }
-
-    private fun loadStudioProfileEditor() {
-        val displayName = EditText(this).apply { hint = "Display name"; setTextColor(white); setHintTextColor(muted); setSingleLine() }
-        val bioInput = EditText(this).apply { hint = "Short bio"; setTextColor(white); setHintTextColor(muted); minLines = 3; gravity = Gravity.TOP }
-        val phone = EditText(this).apply { hint = "Phone"; setTextColor(white); setHintTextColor(muted); inputType = 3 }
-        val location = EditText(this).apply { hint = "Location"; setTextColor(white); setHintTextColor(muted) }
-        val website = EditText(this).apply { hint = "Website"; setTextColor(white); setHintTextColor(muted); inputType = 17 }
-        val status = text("Loading your profile…", 11f, muted)
-        listOf(displayName, bioInput, phone, location, website).forEach { content.addView(it, LinearLayout.LayoutParams(-1, dp(52)).apply { bottomMargin = dp(8) }) }
-        content.addView(status)
-        thread {
-            try {
-                val result = request("/rest/v1/profiles?select=display_name,bio,phone,location,website&user_id=eq.$userId")
-                if (result.first !in 200..299) throw Exception(result.second.take(140))
-                val rows = JSONArray(result.second)
-                val row = if (rows.length() > 0) rows.getJSONObject(0) else JSONObject()
-                runOnUiThread {
-                    displayName.setText(row.optString("display_name"))
-                    bioInput.setText(row.optString("bio"))
-                    phone.setText(row.optString("phone"))
-                    location.setText(row.optString("location"))
-                    website.setText(row.optString("website"))
-                    status.text = "Your profile is private to your account until you publish profile details."
-                    content.addView(button("SAVE PROFILE", {
-                        val body = JSONObject().put("display_name", displayName.text.toString().trim())
-                            .put("bio", bioInput.text.toString().trim()).put("phone", phone.text.toString().trim())
-                            .put("location", location.text.toString().trim()).put("website", website.text.toString().trim())
-                        thread {
-                            val saved = if (rows.length() > 0) request("/rest/v1/profiles?user_id=eq.$userId", "PATCH", body)
-                                else request("/rest/v1/profiles", "POST", body.put("user_id", userId))
-                            runOnUiThread { status.text = if (saved.first in 200..299) "Profile saved." else "Profile save failed: " + saved.second.take(140) }
-                        }
-                    }, true), LinearLayout.LayoutParams(-1, dp(48)).apply { topMargin = dp(10) })
-                }
-            } catch (e: Exception) { runOnUiThread { status.text = e.message ?: "Profile could not be loaded." } }
         }
     }
 
@@ -2837,9 +2729,9 @@ class MainActivity : Activity() {
     }
     private fun openTab(tab: String) {
         val allowed = when {
-            isSuperAdmin -> setOf("Overview", "Library", "Reviews", "Approved", "Creators", "Analytics", "Applications", "Feedback", "Genres", "Submit", "Learn", "Notifications", "Profile", "Account Profile", "My Studio", "Settings", "Update")
+            isSuperAdmin -> setOf("Overview", "Library", "Reviews", "Approved", "Creators", "Analytics", "Applications", "Feedback", "Genres", "Submit", "Series", "Learn", "Notifications", "Profile", "Account Profile", "My Studio", "Settings", "Update")
             isModerator -> setOf("Overview", "Reviews", "Notifications", "Profile", "Account Profile", "My Studio", "Settings", "Update")
-            else -> setOf("Overview", "Library", "Submit", "Learn", "Notifications", "Profile", "Account Profile", "My Studio", "Settings", "Update")
+            else -> setOf("Overview", "Library", "Submit", "Series", "Learn", "Notifications", "Profile", "Account Profile", "My Studio", "Settings", "Update")
         }
         if (tab !in allowed) {
             Toast.makeText(this, "This section is not available for your Studio role.", Toast.LENGTH_SHORT).show()
@@ -3450,7 +3342,7 @@ class MainActivity : Activity() {
         super.onDestroy()
     }
     override fun onBackPressed() {
-        if (::content.isInitialized && currentTab in setOf("Profile", "My Studio", "Settings", "Updates")) openTab(previousMorePage)
+        if (::content.isInitialized && tabHistory.isNotEmpty()) openPreviousTab()
         else if (::content.isInitialized && currentTab != "Overview") openTab("Overview")
         else super.onBackPressed()
     }
