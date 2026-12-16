@@ -1,0 +1,34 @@
+package com.devlyon.oaflixstudio
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.util.Base64
+import android.widget.ImageView
+
+/**
+ * The supplied OAFLIX Studio brand artwork, embedded locally so the dashboard
+ * never depends on a remote logo URL or a placeholder mark.
+ */
+internal object OaflixBrandMark {
+    private const val WEBP_BASE64 = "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"
+    @Volatile private var cached: Bitmap? = null
+
+    fun image(context: Context, sizeDp: Int): ImageView {
+        val density = context.resources.displayMetrics.density
+        val bitmap = cached ?: synchronized(this) {
+            cached ?: run {
+                val bytes = Base64.decode(WEBP_BASE64, Base64.DEFAULT)
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size).also { cached = it }
+            }
+        }
+        return ImageView(context).apply {
+            setImageBitmap(bitmap)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            contentDescription = "OAFLIX official logo"
+            layoutParams = android.widget.LinearLayout.LayoutParams(
+                (sizeDp * density).toInt(), (sizeDp * density).toInt()
+            )
+        }
+    }
+}

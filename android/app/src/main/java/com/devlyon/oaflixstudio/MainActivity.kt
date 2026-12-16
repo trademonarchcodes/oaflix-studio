@@ -15,6 +15,12 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.LinearGradient
+import android.graphics.Shader
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -64,7 +70,11 @@ class MainActivity : Activity() {
     private var currentTab = "Overview"
     private val tabHistory = mutableListOf<String>()
     private var isWideLayout = false
-    private val useSidebar: Boolean get() = isWideLayout || isSuperAdmin || isModerator
+    private var dashboardRangeDays = 7
+    private var dashboardRangeStart: java.time.LocalDate? = null
+    private var dashboardRangeEnd: java.time.LocalDate? = null
+
+    private val useSidebar: Boolean get() = true
     private var sidebarExpanded = true
     private var drawerScrim: View? = null
     private val metricValueViews = mutableMapOf<String, TextView>()
@@ -127,13 +137,13 @@ class MainActivity : Activity() {
     private val subtitlePickerCodes = mapOf("English" to 4110, "French" to 4111, "Yoruba" to 4112, "Spanish" to 4113)
     private val audioPickerCodes = mapOf("English" to 4120, "French" to 4121, "Yoruba" to 4122)
     // OAFLIX Studio design tokens: charcoal foundations, signal red and cool neutral typography.
-    private val bg = Color.rgb(9, 10, 13)
-    private val panel = Color.rgb(20, 22, 27)
-    private val panelRaised = Color.rgb(29, 32, 39)
-    private val red = Color.rgb(229, 9, 20)
-    private val redSoft = Color.rgb(255, 112, 122)
-    private val muted = Color.rgb(161, 168, 180)
-    private val white = Color.rgb(248, 249, 252)
+    private val bg = Color.rgb(8, 8, 9)
+    private val panel = Color.rgb(24, 24, 28)
+    private val panelRaised = Color.rgb(31, 31, 36)
+    private val red = Color.rgb(215, 25, 32)
+    private val redSoft = Color.rgb(255, 94, 101)
+    private val muted = Color.rgb(161, 161, 170)
+    private val white = Color.rgb(255, 255, 255)
     private val displayFace = Typeface.create("sans-serif-black", Typeface.NORMAL)
     private val bodyFace = Typeface.create("sans-serif", Typeface.NORMAL)
     private val isSuperAdmin: Boolean get() = role == "super_admin"
@@ -206,7 +216,7 @@ class MainActivity : Activity() {
     private fun handlePendingPushNavigation() {
         val target = pendingPushTargetTab
         val allowed = when {
-            isSuperAdmin -> setOf("Overview", "Library", "Reviews", "Approved", "Creators", "Analytics", "Applications", "Feedback", "Genres", "Brand Intro", "Submit", "Series", "Upload Content", "Learn", "Notifications", "Profile", "Account Profile", "My Studio", "Settings", "Update", "More")
+            isSuperAdmin -> setOf("Overview", "Library", "Reviews", "Approved", "Creators", "Analytics", "Applications", "Feedback", "Genres", "Audit Logs", "Brand Intro", "Submit", "Series", "Upload Content", "Learn", "Notifications", "Profile", "Account Profile", "My Studio", "Settings", "Update", "More")
             isModerator -> setOf("Overview", "Reviews", "Notifications", "Profile", "Account Profile", "My Studio", "Settings", "Update", "More")
             else -> setOf("Overview", "Library", "Submit", "Series", "Upload Content", "Learn", "Notifications", "Profile", "Account Profile", "My Studio", "Settings", "Update", "More")
         }
@@ -242,8 +252,8 @@ class MainActivity : Activity() {
             setTextColor(white); setPadding(dp(16), dp(13), dp(16), dp(13))
             background = GradientDrawable().apply {
                 cornerRadius = dp(14).toFloat()
-                setColor(if (primary) red else Color.rgb(35, 29, 32))
-                setStroke(dp(1), if (primary) Color.rgb(255, 91, 101) else Color.rgb(78, 57, 62))
+                setColor(if (primary) red else Color.rgb(31, 31, 36))
+                setStroke(dp(1), if (primary) Color.rgb(255, 91, 101) else Color.rgb(62, 62, 70))
             }
             elevation = dp(if (primary) 3 else 1).toFloat()
             isClickable = true; isFocusable = true
@@ -404,7 +414,7 @@ class MainActivity : Activity() {
         c.addView(text(note, 11f, muted))
         content.addView(c, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
     }
-    private fun surface(color: Int = panel, stroke: Int = Color.rgb(75, 37, 40)): GradientDrawable =
+    private fun surface(color: Int = panel, stroke: Int = Color.rgb(60, 60, 68)): GradientDrawable =
         GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = dp(17).toFloat()
@@ -430,13 +440,16 @@ class MainActivity : Activity() {
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(22), dp(16), dp(22), dp(13))
+            setPadding(if (isWideLayout) dp(22) else dp(10), if (isWideLayout) dp(16) else dp(9), if (isWideLayout) dp(22) else dp(10), if (isWideLayout) dp(13) else dp(9))
             background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
                 intArrayOf(Color.rgb(25, 13, 17), Color.rgb(12, 10, 12)))
         }
-        val brand = column()
-        brand.addView(text("OAFLIX", 21f, white, true).apply { letterSpacing = .08f })
-        brand.addView(text(when { isSuperAdmin -> "STUDIO  /  ADMIN COMMAND"; isModerator -> "STUDIO  /  REVIEW DESK"; else -> "STUDIO  /  CREATOR WORKSPACE" }, 9f, redSoft, true).apply { letterSpacing = .12f })
+        val brand = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        brand.addView(OaflixBrandMark.image(this, if (isWideLayout) 48 else 36), LinearLayout.LayoutParams(dp(if (isWideLayout) 48 else 36), dp(if (isWideLayout) 48 else 36)))
+        val brandCaption = column().apply { setPadding(dp(8), 0, 0, 0) }
+        brandCaption.addView(text("OAFLIX", if (isWideLayout) 18f else 15f, white, true).apply { letterSpacing = .04f })
+        brandCaption.addView(text("STUDIO  /  " + when { isSuperAdmin -> "ADMIN"; isModerator -> "MODERATION"; else -> "CREATOR" }, 7f, redSoft, true).apply { letterSpacing = .06f })
+        brand.addView(brandCaption)
         if (useSidebar) {
             val menu = TextView(this).apply {
                 text = "☰"; textSize = 27f; gravity = Gravity.CENTER
@@ -444,9 +457,9 @@ class MainActivity : Activity() {
                 contentDescription = "Open navigation menu"
                 setPadding(dp(10), dp(4), dp(14), dp(4))
                 isClickable = true; isFocusable = true
-                setOnClickListener { toggleAdminDrawer(true) }
+                setOnClickListener { if (isWideLayout) toggleAdminDrawer(!sidebarExpanded) else toggleAdminDrawer(true) }
             }
-            header.addView(menu, LinearLayout.LayoutParams(dp(52), dp(48)))
+            header.addView(menu, LinearLayout.LayoutParams(dp(if (isWideLayout) 52 else 40), dp(44)))
         }
         header.addView(brand, LinearLayout.LayoutParams(0, -2, 1f))
         val rolePill = TextView(this).apply {
@@ -455,7 +468,23 @@ class MainActivity : Activity() {
             setPadding(dp(12), dp(8), dp(12), dp(8)); background = surface(panelRaised, Color.rgb(93, 38, 43))
             typeface = bodyFace
         }
+        rolePill.visibility = if (isWideLayout) View.VISIBLE else View.GONE
+        rolePill.isClickable = true
+        rolePill.isFocusable = true
+        rolePill.setOnClickListener { showProfileMenu(rolePill) }
         header.addView(rolePill)
+        if (isWideLayout) {
+            header.addView(button("⌕  Search", { showGlobalSearchDialog() }), LinearLayout.LayoutParams(dp(142), dp(42)).apply { leftMargin = dp(10) })
+        } else {
+            header.addView(button("⌕", { showGlobalSearchDialog() }), LinearLayout.LayoutParams(dp(36), dp(38)).apply { leftMargin = dp(3) })
+            val profileButton = TextView(this).apply {
+                text = "♙"; textSize = 18f; gravity = Gravity.CENTER
+                setTextColor(white); background = surface(panelRaised, Color.rgb(60, 60, 68))
+                isClickable = true; isFocusable = true
+                setOnClickListener { showProfileMenu(this) }
+            }
+            header.addView(profileButton, LinearLayout.LayoutParams(dp(36), dp(38)).apply { leftMargin = dp(3) })
+        }
         val bellWrap = android.widget.FrameLayout(this).apply {
             isClickable = true; isFocusable = true
             contentDescription = "Open notifications"
@@ -465,7 +494,7 @@ class MainActivity : Activity() {
             text = "🔔"; textSize = 23f; gravity = Gravity.CENTER
             setTextColor(white); contentDescription = "Notifications"
         }
-        bellWrap.addView(bell, android.widget.FrameLayout.LayoutParams(dp(48), dp(48)))
+        bellWrap.addView(bell, android.widget.FrameLayout.LayoutParams(dp(if (isWideLayout) 48 else 40), dp(if (isWideLayout) 48 else 40)))
         val bellBadge = TextView(this).apply {
             text = ""; textSize = 9f; gravity = Gravity.CENTER
             setTextColor(white); setPadding(dp(4), 0, dp(4), 0)
@@ -474,7 +503,7 @@ class MainActivity : Activity() {
         }
         notificationBellBadge = bellBadge
         bellWrap.addView(bellBadge, android.widget.FrameLayout.LayoutParams(dp(19), dp(19), Gravity.TOP or Gravity.END))
-        header.addView(bellWrap, LinearLayout.LayoutParams(dp(48), dp(48)).apply { leftMargin = dp(8) })
+        header.addView(bellWrap, LinearLayout.LayoutParams(dp(if (isWideLayout) 48 else 40), dp(if (isWideLayout) 48 else 40)).apply { leftMargin = dp(if (isWideLayout) 8 else 3) })
         workspace.addView(header)
         workspace.addView(View(this).apply { setBackgroundColor(Color.rgb(115, 31, 43)) }, LinearLayout.LayoutParams(-1, dp(1)))
         val scroller = ScrollView(this).apply { clipToPadding = false; isFillViewport = true }
@@ -516,7 +545,7 @@ class MainActivity : Activity() {
             }
             root.addView(scrim, android.widget.FrameLayout.LayoutParams(-1, -1))
             drawerScrim = scrim
-            root.addView(nav, android.widget.FrameLayout.LayoutParams(dp(292), -1, Gravity.START or Gravity.TOP))
+            root.addView(nav, android.widget.FrameLayout.LayoutParams(dp(if (resources.configuration.screenWidthDp < 340) 260 else 292), -1, Gravity.START or Gravity.TOP))
             nav.elevation = dp(28).toFloat()
         } else {
             root.addView(workspace, android.widget.FrameLayout.LayoutParams(-1, -1))
@@ -554,11 +583,15 @@ class MainActivity : Activity() {
         nav.removeAllViews()
         if (useSidebar) {
             val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(8), dp(8), dp(8), dp(16)) }
-            val brand = column()
+            val brand = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            brand.addView(OaflixBrandMark.image(this, if (sidebarExpanded) 42 else 36),
+                LinearLayout.LayoutParams(dp(if (sidebarExpanded) 42 else 36), dp(if (sidebarExpanded) 42 else 36)))
             if (sidebarExpanded) {
-                brand.addView(text("OAFLIX", 21f, white, true).apply { letterSpacing = .08f })
-                brand.addView(text("STUDIO", 9f, redSoft, true).apply { letterSpacing = .24f })
-            } else brand.addView(text("O", 21f, redSoft, true), LinearLayout.LayoutParams(-1, dp(42)))
+                val caption = column().apply { setPadding(dp(7), 0, 0, 0) }
+                caption.addView(text("OAFLIX", 16f, white, true))
+                caption.addView(text("STUDIO", 8f, redSoft, true).apply { letterSpacing = .2f })
+                brand.addView(caption)
+            }
             top.addView(brand, LinearLayout.LayoutParams(0, -2, 1f))
             val toggle = TextView(this).apply {
                 text = "✕"; textSize = 21f; gravity = Gravity.CENTER; setTextColor(white)
@@ -580,27 +613,67 @@ class MainActivity : Activity() {
         }
         val items = when {
             isSuperAdmin -> listOf(
-                Triple("Command centre", "⌂", "Overview"),
-                Triple("Review queue", "✓", "Reviews"),
-                Triple("Content library", "▣", "Library"),
-                Triple("Audience", "▥", "Analytics"),
+                Triple("Overview", "⌂", "Overview"),
+                Triple("Review Queue", "✓", "Reviews"),
+                Triple("Content Library", "▣", "Library"),
+                Triple("Approved Titles", "◉", "Approved"),
+                Triple("Creators", "♙", "Creators"),
+                Triple("Applications", "✦", "Applications"),
+                Triple("Feedback", "✉", "Feedback"),
+                Triple("Platform Analytics", "▥", "Analytics"),
+                Triple("Genres", "≡", "Genres"),
+                Triple("Audit Logs", "▤", "Audit Logs"),
+                Triple("Brand Intro", "▶", "Brand Intro"),
+                Triple("My Profile", "♙", "Profile"),
                 Triple("More", "•••", "More")
             )
             isModerator -> listOf(
-                Triple("Review desk", "⌂", "Overview"),
-                Triple("Assigned queue", "✓", "Reviews"),
+                Triple("Overview", "⌂", "Overview"),
+                Triple("Assigned Reviews", "✓", "Reviews"),
                 Triple("Notifications", "✉", "Notifications"),
+                Triple("My Profile", "♙", "Profile"),
                 Triple("More", "•••", "More")
             )
             else -> listOf(
                 Triple("Overview", "⌂", "Overview"),
-                Triple("My content", "▣", "Library"),
-                Triple("Submit", "＋", "Submit"),
+                Triple("My Content", "▣", "Library"),
+                Triple("Upload Content", "＋", "Submit"),
+                Triple("My Series", "▤", "Series"),
+                Triple("OAFLIX Learn", "✦", "Learn"),
+                Triple("Analytics", "▥", "My Studio"),
                 Triple("Notifications", "✉", "Notifications"),
+                Triple("My Profile", "♙", "Profile"),
                 Triple("More", "•••", "More")
             )
         }
-        items.forEach { (item, symbol, destination) ->
+        items.forEachIndexed { index, (item, symbol, destination) ->
+            if (isWideLayout && sidebarExpanded) {
+                val groupTitle = when {
+                    isSuperAdmin -> when (index) {
+                        1 -> "CONTENT MANAGEMENT"
+                        4 -> "PEOPLE & COMMUNITY"
+                        7 -> "ANALYTICS"
+                        8 -> "PLATFORM CONTROL"
+                        11 -> "ACCOUNT"
+                        else -> null
+                    }
+                    isModerator -> when (index) {
+                        1 -> "MODERATION"
+                        3 -> "ACCOUNT"
+                        else -> null
+                    }
+                    else -> when (index) {
+                        1 -> "MY WORKSPACE"
+                        5 -> "PERFORMANCE"
+                        6 -> "ACCOUNT"
+                        else -> null
+                    }
+                }
+                if (groupTitle != null) nav.addView(text(groupTitle, 8f, muted, true).apply {
+                    letterSpacing = .12f
+                    setPadding(dp(9), dp(11), 0, dp(5))
+                }, LinearLayout.LayoutParams(-1, -2))
+            }
             val selected = if (currentTab in setOf("Account Profile", "My Studio", "Settings", "Update")) destination == "Profile" else currentTab == destination
             val tile = LinearLayout(this).apply {
                 orientation = if (useSidebar) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
@@ -643,7 +716,7 @@ class MainActivity : Activity() {
                 if (useSidebar) leftMargin = dp(6) else topMargin = dp(1)
             })
             nav.addView(tile, if (useSidebar) {
-                LinearLayout.LayoutParams(-1, dp(if (sidebarExpanded) 52 else 54)).apply { bottomMargin = dp(7) }
+                LinearLayout.LayoutParams(-1, dp(if (sidebarExpanded) 47 else 50)).apply { bottomMargin = dp(5) }
             } else {
                 LinearLayout.LayoutParams(0, -1, 1f).apply { setMargins(dp(3), 0, dp(3), 0) }
             })
@@ -696,50 +769,582 @@ class MainActivity : Activity() {
         content.addView(row, LinearLayout.LayoutParams(-1, -2))
     }
 
+
+
+    private fun showProfileMenu(anchor: View) {
+        val menu = android.widget.PopupMenu(this, anchor)
+        menu.menu.add("My profile").setOnMenuItemClickListener { openTab("Profile"); true }
+        menu.menu.add("Settings").setOnMenuItemClickListener { openTab("Settings"); true }
+        menu.menu.add("App updates").setOnMenuItemClickListener { openTab("Update"); true }
+        menu.menu.add("Sign out").setOnMenuItemClickListener { signOutStudio(); true }
+        menu.show()
+    }
+
+    private fun showGlobalSearchDialog() {
+        val wrap = column().apply { setPadding(dp(8), dp(8), dp(8), dp(4)) }
+        val query = EditText(this).apply {
+            hint = if (isCreator) "Search my titles…" else "Search titles and submissions…"
+            setTextColor(white); setHintTextColor(muted); setSingleLine(true)
+            setPadding(dp(13), dp(12), dp(13), dp(12)); background = surface(panelRaised)
+        }
+        val status = text("Search the content you are authorized to access.", 10f, muted)
+        val results = column()
+        wrap.addView(query, LinearLayout.LayoutParams(-1, dp(50)))
+        wrap.addView(status)
+        wrap.addView(results)
+        val dialog = AlertDialog.Builder(this).setTitle("OAFLIX Studio search")
+            .setView(wrap).setNegativeButton("CLOSE", null).create()
+        val searchButton = button("SEARCH", {
+            val term = query.text.toString().trim()
+            if (term.length < 2) { status.text = "Enter at least two characters."; return@button }
+            status.text = "Searching secure Studio records…"
+            results.removeAllViews()
+            thread {
+                try {
+                    val encoded = java.net.URLEncoder.encode(term, "UTF-8").replace("+", "%20")
+                    val (code, raw) = if (isCreator) {
+                        request("/rest/v1/movie_submissions?select=id,title,content_type,status&publisher_id=eq.$userId&title=ilike.*$encoded*&order=created_at.desc&limit=15")
+                    } else if (isModerator) {
+                        val (assignmentCode, assignmentRaw) = request("/rest/v1/studio_submission_assignments?select=submission_id&moderator_id=eq.$userId&limit=500")
+                        if (assignmentCode !in 200..299) throw Exception("Your assigned records could not be searched.")
+                        val assignments = JSONArray(assignmentRaw)
+                        val assignedIds = (0 until assignments.length()).mapNotNull { assignments.optJSONObject(it)?.optString("submission_id")?.takeIf { id -> id.isNotBlank() && id != "null" } }
+                        if (assignedIds.isEmpty()) 200 to "[]" else {
+                            val idFilter = assignedIds.joinToString(",")
+                            request("/rest/v1/movie_submissions?select=id,title,content_type,status&id=in.($idFilter)&title=ilike.*$encoded*&order=created_at.desc&limit=15")
+                        }
+                    } else {
+                        request("/rest/v1/movies?select=id,title,content_type,is_published&title=ilike.*$encoded*&order=updated_at.desc&limit=15")
+                    }
+                    if (code !in 200..299) throw Exception("Search could not be completed.")
+                    val rows = JSONArray(raw)
+                    runOnUiThread {
+                        results.removeAllViews()
+                        status.text = if (rows.length() == 0) "No matching content found." else "${rows.length()} result(s)"
+                        for (i in 0 until rows.length()) {
+                            val row = rows.getJSONObject(i)
+                            val item = button(row.optString("title", "Untitled") + "  ·  " +
+                                row.optString("content_type", "content").replace('_',' ') + "  ›", {
+                                    dialog.dismiss()
+                                    openTab(if (isCreator) "Library" else if (isModerator) "Reviews" else "Library")
+                                })
+                            results.addView(item, LinearLayout.LayoutParams(-1, dp(44)).apply { topMargin = dp(5) })
+                        }
+                    }
+                } catch (e: Exception) {
+                    runOnUiThread { status.text = e.message ?: "Search failed. Try again." }
+                }
+            }
+        }, true)
+        wrap.addView(searchButton, LinearLayout.LayoutParams(-1, dp(46)).apply { topMargin = dp(9) })
+        dialog.show()
+    }
+
+    /**
+     * Cinematic dashboard layout matching the supplied OAFLIX Studio reference.
+     * Existing loaders remain the source of truth for every displayed metric and list.
+     */
+    private fun referencePanel(title: String, subtitle: String = ""): LinearLayout {
+        val panelView = column().apply {
+            setPadding(dp(16), dp(15), dp(16), dp(15))
+            background = surface(Color.rgb(18, 18, 22), Color.rgb(48, 48, 55))
+            elevation = dp(2).toFloat()
+        }
+        panelView.addView(text(title, 15f, white, true))
+        if (subtitle.isNotBlank()) panelView.addView(text(subtitle, 10f, muted))
+        return panelView
+    }
+
+    private fun referenceMetricGrid(items: List<Triple<String, String, String>>) {
+        items.chunked(if (isWideLayout && resources.configuration.screenWidthDp >= 1000) 4 else 2).forEach { pair ->
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            pair.forEachIndexed { index, item ->
+                val tile = column().apply {
+                    setPadding(dp(14), dp(13), dp(12), dp(13))
+                    background = surface(Color.rgb(22, 22, 27), Color.rgb(49, 49, 57))
+                    elevation = dp(2).toFloat()
+                }
+                tile.addView(text(item.first.uppercase(), 8.5f, muted, true).apply { letterSpacing = .05f })
+                val valueView = text(item.second, 25f, white, true).apply { setPadding(0, dp(7), 0, dp(1)) }
+                metricValueViews[item.first] = valueView
+                tile.addView(valueView)
+                tile.addView(text(item.third, 9.5f, muted))
+                row.addView(tile, LinearLayout.LayoutParams(0, -2, 1f).apply {
+                    if (index > 0) leftMargin = dp(5)
+                    if (index < pair.lastIndex) rightMargin = dp(5)
+                })
+            }
+            if (pair.size == 1) row.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+            content.addView(row, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(9) })
+        }
+    }
+
+    private fun referenceQuickAction(label: String, symbol: String, destination: String) {
+        val tile = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(12).toFloat()
+                setColor(Color.rgb(177, 18, 28))
+                setStroke(dp(1), Color.rgb(216, 42, 51))
+            }
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { openTab(destination) }
+        }
+        tile.addView(text(symbol, 19f, white, true), LinearLayout.LayoutParams(dp(34), -2))
+        tile.addView(text(label, 12f, white, true), LinearLayout.LayoutParams(0, -2, 1f))
+        tile.addView(text("›", 22f, white, true))
+        content.addView(tile, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(7) })
+    }
+
+
+    private fun applyDashboardRange(days: Int) {
+        dashboardRangeDays = days
+        dashboardRangeStart = null
+        dashboardRangeEnd = null
+        renderTab("Overview")
+        buildNav()
+    }
+
+    private fun showCustomDashboardRange() {
+        val today = java.time.LocalDate.now()
+        val startSeed = dashboardRangeStart ?: today.minusDays(29)
+        val startCalendar = Calendar.getInstance().apply {
+            set(startSeed.year, startSeed.monthValue - 1, startSeed.dayOfMonth)
+        }
+        DatePickerDialog(this, { _, sy, sm, sd ->
+            val start = java.time.LocalDate.of(sy, sm + 1, sd)
+            val endSeed = dashboardRangeEnd ?: today
+            val endCalendar = Calendar.getInstance().apply {
+                set(endSeed.year, endSeed.monthValue - 1, endSeed.dayOfMonth)
+            }
+            DatePickerDialog(this, { _, ey, em, ed ->
+                val end = java.time.LocalDate.of(ey, em + 1, ed)
+                if (end.isBefore(start)) {
+                    Toast.makeText(this, "End date must be on or after the start date.", Toast.LENGTH_LONG).show()
+                    return@DatePickerDialog
+                }
+                dashboardRangeStart = start
+                dashboardRangeEnd = end
+                dashboardRangeDays = (java.time.temporal.ChronoUnit.DAYS.between(start, end).toInt() + 1).coerceAtLeast(1)
+                renderTab("Overview")
+                buildNav()
+            }, endCalendar.get(Calendar.YEAR), endCalendar.get(Calendar.MONTH), endCalendar.get(Calendar.DAY_OF_MONTH)).apply {
+                datePicker.minDate = start.atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+                datePicker.maxDate = today.atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+            }.show()
+        }, startCalendar.get(Calendar.YEAR), startCalendar.get(Calendar.MONTH), startCalendar.get(Calendar.DAY_OF_MONTH)).apply {
+            datePicker.maxDate = today.atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+        }.show()
+    }
+
+    private fun addDashboardRangeFilters() {
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        listOf(7, 30, 90).forEach { days ->
+            val active = dashboardRangeStart == null && dashboardRangeDays == days
+            val label = when (days) { 7 -> "7D"; 30 -> "30D"; else -> "90D" }
+            val chip = button(label, { applyDashboardRange(days) }, active)
+            row.addView(chip, LinearLayout.LayoutParams(0, dp(39), 1f).apply { rightMargin = dp(5) })
+        }
+        val custom = button("CUSTOM", { showCustomDashboardRange() }, dashboardRangeStart != null)
+        row.addView(custom, LinearLayout.LayoutParams(0, dp(39), 1.25f))
+        content.addView(row, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
+    }
+
+    private fun referenceLineChart(values: List<Int>, labels: List<String>): View {
+        return object : View(this) {
+            private val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.rgb(54, 54, 62)
+                strokeWidth = dp(1).toFloat()
+            }
+            private val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = red
+                style = Paint.Style.STROKE
+                strokeWidth = dp(2).toFloat()
+                strokeCap = Paint.Cap.ROUND
+                strokeJoin = Paint.Join.ROUND
+            }
+            private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(255, 110, 116) }
+            private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = muted
+                textSize = dp(9).toFloat()
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            }
+            override fun onDraw(canvas: Canvas) {
+                super.onDraw(canvas)
+                if (values.isEmpty()) return
+                val left = dp(28).toFloat()
+                val right = (width - dp(8)).toFloat()
+                val top = dp(10).toFloat()
+                val bottom = (height - dp(25)).toFloat()
+                val plotHeight = (bottom - top).coerceAtLeast(dp(20).toFloat())
+                val plotWidth = (right - left).coerceAtLeast(dp(20).toFloat())
+                for (grid in 0..3) {
+                    val y = top + plotHeight * grid / 3f
+                    canvas.drawLine(left, y, right, y, gridPaint)
+                }
+                val maximum = (values.maxOrNull() ?: 0).coerceAtLeast(1).toFloat()
+                val points = values.mapIndexed { index, value ->
+                    val x = if (values.size == 1) left else left + plotWidth * index / (values.size - 1).toFloat()
+                    val y = bottom - (value / maximum) * plotHeight
+                    x to y
+                }
+                val line = Path().apply {
+                    points.forEachIndexed { index, point ->
+                        if (index == 0) moveTo(point.first, point.second) else lineTo(point.first, point.second)
+                    }
+                }
+                val fill = Path().apply {
+                    moveTo(points.first().first, bottom)
+                    points.forEach { lineTo(it.first, it.second) }
+                    lineTo(points.last().first, bottom)
+                    close()
+                }
+                val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    shader = LinearGradient(left, top, left, bottom,
+                        intArrayOf(Color.argb(105, 215, 25, 32), Color.argb(5, 215, 25, 32)),
+                        null, Shader.TileMode.CLAMP)
+                }
+                canvas.drawPath(fill, fillPaint)
+                canvas.drawPath(line, linePaint)
+                points.forEach { canvas.drawCircle(it.first, it.second, dp(3).toFloat(), dotPaint) }
+                labels.forEachIndexed { index, label ->
+                    val x = if (labels.size == 1) left else left + plotWidth * index / (labels.size - 1).toFloat()
+                    val textWidth = labelPaint.measureText(label)
+                    canvas.drawText(label, (x - textWidth / 2).coerceIn(left, right - textWidth), height - dp(5).toFloat(), labelPaint)
+                }
+            }
+        }
+    }
+
+    private fun loadAdminReferenceMetrics() {
+        val loading = listOf("Total viewers", "Active creators", "Movies & series", "Total plays")
+        loading.forEach { metricValueViews[it]?.text = "…" }
+        thread {
+            try {
+                fun exactCount(path: String): Int {
+                    val connection = (URL(base + path).openConnection() as HttpURLConnection)
+                    connection.connectTimeout = 15000
+                    connection.readTimeout = 20000
+                    connection.setRequestProperty("apikey", key)
+                    connection.setRequestProperty("Authorization", "Bearer $token")
+                    connection.setRequestProperty("Accept", "application/json")
+                    connection.setRequestProperty("Prefer", "count=exact")
+                    connection.setRequestProperty("Range", "0-0")
+                    val code = connection.responseCode
+                    val range = connection.getHeaderField("Content-Range").orEmpty()
+                    val raw = (if (code in 200..299) connection.inputStream else connection.errorStream)
+                        ?.bufferedReader()?.use { it.readText() }.orEmpty()
+                    connection.disconnect()
+                    if (code !in 200..299) throw Exception("Dashboard count unavailable.")
+                    return range.substringAfter('/').toIntOrNull() ?: JSONArray(raw).length()
+                }
+                val viewers = linkedSetOf<String>()
+                val rangeToday = java.time.LocalDate.now()
+                val rangeStart = dashboardRangeStart ?: rangeToday.minusDays((dashboardRangeDays - 1).toLong())
+                val rangeEnd = dashboardRangeEnd ?: rangeToday
+                var totalPlays = 0
+                var observed = 0
+                var exactTotal = false
+                var offset = 0
+                val pageSize = 1000
+                var pageCount: Int
+                do {
+                    val viewerPath = "/rest/v1/movie_views?select=user_id&created_at=gte.$rangeStart" +
+                        "T00:00:00&created_at=lte.$rangeEnd" + "T23:59:59&order=created_at.desc"
+                    val connection = (URL(base + viewerPath).openConnection() as HttpURLConnection)
+                    connection.connectTimeout = 15000
+                    connection.readTimeout = 20000
+                    connection.setRequestProperty("apikey", key)
+                    connection.setRequestProperty("Authorization", "Bearer $token")
+                    connection.setRequestProperty("Accept", "application/json")
+                    connection.setRequestProperty("Prefer", "count=exact")
+                    connection.setRequestProperty("Range", "$offset-${offset + pageSize - 1}")
+                    val code = connection.responseCode
+                    val raw = (if (code in 200..299) connection.inputStream else connection.errorStream)
+                        ?.bufferedReader()?.use { it.readText() }.orEmpty()
+                    if (code !in 200..299) throw Exception("Viewer totals unavailable.")
+                    val range = connection.getHeaderField("Content-Range").orEmpty()
+                    val total = range.substringAfter('/').toIntOrNull()
+                    if (offset == 0 && total != null) {
+                        totalPlays = total
+                        exactTotal = true
+                    }
+                    val page = JSONArray(raw)
+                    observed += page.length()
+                    for (i in 0 until page.length()) {
+                        val id = page.optJSONObject(i)?.optString("user_id").orEmpty()
+                        if (id.isNotBlank() && id != "null") viewers.add(id)
+                    }
+                    connection.disconnect()
+                    pageCount = page.length()
+                    offset += pageCount
+                } while (pageCount == pageSize && (!exactTotal || offset < totalPlays))
+                if (!exactTotal) totalPlays = observed
+                val creators = exactCount("/rest/v1/studio_memberships?select=id&role=eq.creator&status=eq.active")
+                val titles = exactCount("/rest/v1/movies?select=id&is_published=eq.true&content_type=in.(movie,series)")
+                runOnUiThread {
+                    if (currentTab == "Overview") {
+                        metricValueViews["Total viewers"]?.text = viewers.size.toString()
+                        metricValueViews["Active creators"]?.text = creators.toString()
+                        metricValueViews["Movies & series"]?.text = titles.toString()
+                        metricValueViews["Total plays"]?.text = totalPlays.toString()
+                    }
+                }
+            } catch (_: Exception) {
+                runOnUiThread {
+                    if (currentTab == "Overview") loading.forEach { metricValueViews[it]?.text = "—" }
+                }
+            }
+        }
+    }
+
+    private fun loadCreatorReferenceMetrics() {
+        val labels = listOf("Published titles", "Total views", "Total plays", "Likes")
+        thread {
+            try {
+                val analyticsResult = request("/rest/v1/rpc/studio_creator_analytics", "POST", JSONObject())
+                val submissionResult = request("/rest/v1/movie_submissions?select=id,status&publisher_id=eq.$userId&limit=500")
+                if (analyticsResult.first !in 200..299 || submissionResult.first !in 200..299) {
+                    throw Exception("Creator metrics unavailable")
+                }
+                val analytics = JSONObject(analyticsResult.second)
+                val rows = JSONArray(submissionResult.second)
+                var approved = 0
+                var pending = 0
+                var changes = 0
+                var rejected = 0
+                var drafts = 0
+                val ownSubmissionIds = linkedSetOf<String>()
+                for (i in 0 until rows.length()) {
+                    val submission = rows.optJSONObject(i) ?: continue
+                    val submissionId = submission.optString("id")
+                    if (submissionId.isNotBlank()) ownSubmissionIds.add(submissionId)
+                    when (submission.optString("status")) {
+                        "approved" -> approved++
+                        "pending", "reviewing" -> pending++
+                        "changes_requested" -> changes++
+                        "rejected" -> rejected++
+                        else -> drafts++
+                    }
+                }
+                var published = 0
+                if (ownSubmissionIds.isNotEmpty()) {
+                    val idFilter = ownSubmissionIds.joinToString(",")
+                    val publishedResult = request("/rest/v1/movies?select=id&is_published=eq.true&submission_id=in.($idFilter)&limit=1000")
+                    if (publishedResult.first !in 200..299) throw Exception("Published title count unavailable")
+                    published = JSONArray(publishedResult.second).length()
+                }
+                val views = analytics.optLong("views", 0L)
+                val plays = analytics.optLong("plays", 0L)
+                val likes = analytics.optLong("likes", 0L)
+                runOnUiThread {
+                    if (currentTab != "Overview") return@runOnUiThread
+                    metricValueViews["Published titles"]?.text = published.toString()
+                    metricValueViews["Total views"]?.text = views.toString()
+                    metricValueViews["Total plays"]?.text = plays.toString()
+                    metricValueViews["Likes"]?.text = likes.toString()
+                    val statuses = referencePanel("SUBMISSION STATUS", "Your projects, separated by their actual review state")
+                    val values = listOf(
+                        "Approved" to approved, "Under review" to pending,
+                        "Changes requested" to changes, "Rejected" to rejected, "Drafts" to drafts
+                    )
+                    val total = values.sumOf { it.second }.coerceAtLeast(1)
+                    values.forEach { (label, count) ->
+                        val line = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+                        line.addView(text(label, 10f, muted), LinearLayout.LayoutParams(0, -2, 1f))
+                        line.addView(text(count.toString(), 11f, white, true))
+                        statuses.addView(line, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(7) })
+                        val track = android.widget.FrameLayout(this).apply {
+                            background = GradientDrawable().apply { cornerRadius = dp(5).toFloat(); setColor(Color.rgb(43,43,49)) }
+                        }
+                        val fill = View(this).apply {
+                            background = GradientDrawable().apply { cornerRadius = dp(5).toFloat(); setColor(when(label) {
+                                "Approved" -> Color.rgb(34, 197, 112)
+                                "Under review" -> Color.rgb(244, 153, 50)
+                                "Changes requested" -> Color.rgb(235, 75, 78)
+                                "Rejected" -> Color.rgb(180, 60, 65)
+                                else -> Color.rgb(112, 112, 124)
+                            }) }
+                        }
+                        track.addView(fill, android.widget.FrameLayout.LayoutParams(0, dp(7)))
+                        statuses.addView(track, LinearLayout.LayoutParams(-1, dp(7)).apply { topMargin = dp(4) })
+                        track.post {
+                            val width = (track.width * count.toFloat() / total).toInt().coerceAtLeast(if (count > 0) dp(3) else 0)
+                            fill.layoutParams = android.widget.FrameLayout.LayoutParams(width, dp(7))
+                        }
+                    }
+                    content.addView(statuses, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12); bottomMargin = dp(12) })
+                }
+            } catch (_: Exception) {
+                runOnUiThread {
+                    if (currentTab == "Overview") content.addView(text("Creator performance is temporarily unavailable. Pull up to retry from My Studio.", 11f, muted))
+                }
+            }
+        }
+    }
+
+    private fun loadAuditLogs() {
+        val loading = text("Loading administrative audit history…", 12f, muted)
+        content.addView(loading)
+        thread {
+            try {
+                val (code, raw) = request("/rest/v1/studio_audit_logs?select=id,actor_id,action,entity_type,entity_id,metadata,created_at&order=created_at.desc&limit=100")
+                if (code !in 200..299) throw Exception("Audit history could not be loaded.")
+                val rows = JSONArray(raw)
+                runOnUiThread {
+                    content.removeView(loading)
+                    if (rows.length() == 0) content.addView(text("No audit events have been recorded yet.", 12f, muted))
+                    for (i in 0 until rows.length()) {
+                        val row = rows.optJSONObject(i) ?: continue
+                        val tile = column().apply {
+                            setPadding(dp(14), dp(12), dp(14), dp(12))
+                            background = surface(panel, Color.rgb(58, 58, 65))
+                        }
+                        tile.addView(text(row.optString("action", "Platform action").replace('_', ' ').uppercase(), 10f, redSoft, true))
+                        tile.addView(text(row.optString("entity_type", "platform").replace('_', ' ') + " · " +
+                            row.optString("entity_id", "—"), 11f, white, true))
+                        tile.addView(text("Actor: " + row.optString("actor_id", "system").take(8) +
+                            "  ·  " + row.optString("created_at", "").replace("T", " ").take(16), 9f, muted))
+                        val metadata = row.optJSONObject("metadata")
+                        if (metadata != null && metadata.length() > 0) tile.addView(text(metadata.toString(), 9f, muted).apply { maxLines = 2 })
+                        content.addView(tile, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(7) })
+                    }
+                }
+            } catch (e: Exception) {
+                runOnUiThread { content.removeView(loading); content.addView(text(e.message ?: "Audit history unavailable.", 12f, red)) }
+            }
+        }
+    }
+
+    private fun loadReferenceRecentActivity() {
+        val panelView = referencePanel("RECENT ACTIVITY", "Latest updates from your Studio inbox")
+        panelView.addView(text("Loading recent activity…", 10f, muted))
+        content.addView(panelView, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
+        thread {
+            try {
+                val activity = mutableListOf<Triple<String, String, String>>()
+                val notificationResult = request("/rest/v1/studio_notifications?select=title,body,created_at,target_tab&user_id=eq.$userId&order=created_at.desc&limit=8")
+                if (notificationResult.first !in 200..299) throw Exception("Notifications unavailable")
+                val notifications = JSONArray(notificationResult.second)
+                for (i in 0 until notifications.length()) {
+                    val item = notifications.optJSONObject(i) ?: continue
+                    activity.add(Triple(
+                        item.optString("created_at"),
+                        item.optString("title", "Studio update"),
+                        item.optString("body", "") + "|target:" + item.optString("target_tab", "Notifications")
+                    ))
+                }
+                if (isSuperAdmin) {
+                    val submissions = request("/rest/v1/movie_submissions?select=title,status,created_at&order=created_at.desc&limit=8")
+                    val applications = request("/rest/v1/creator_applications?select=applicant_name,status,created_at&order=created_at.desc&limit=8")
+                    if (submissions.first !in 200..299 || applications.first !in 200..299) throw Exception("Platform activity unavailable")
+                    val submissionRows = JSONArray(submissions.second)
+                    for (i in 0 until submissionRows.length()) {
+                        val item = submissionRows.optJSONObject(i) ?: continue
+                        activity.add(Triple(item.optString("created_at"), "Submission · " + item.optString("title", "Untitled"),
+                            "Status: " + item.optString("status", "unknown") + "|target:Reviews"))
+                    }
+                    val applicationRows = JSONArray(applications.second)
+                    for (i in 0 until applicationRows.length()) {
+                        val item = applicationRows.optJSONObject(i) ?: continue
+                        activity.add(Triple(item.optString("created_at"), "Creator application · " + item.optString("applicant_name", "Applicant"),
+                            "Status: " + item.optString("status", "pending") + "|target:Applications"))
+                    }
+                }
+                val latest = activity.sortedByDescending { it.first }.take(6)
+                runOnUiThread {
+                    if (currentTab != "Overview") return@runOnUiThread
+                    panelView.removeAllViews()
+                    panelView.addView(text("RECENT ACTIVITY", 9f, redSoft, true))
+                    if (latest.isEmpty()) panelView.addView(text("No recent activity yet.", 11f, muted))
+                    for (item in latest) {
+                        val bodyParts = item.third.split("|target:")
+                        val target = bodyParts.getOrNull(1).orEmpty()
+                        val line = LinearLayout(this).apply {
+                            orientation = LinearLayout.VERTICAL
+                            setPadding(0, dp(8), 0, dp(8))
+                            isClickable = true
+                            setOnClickListener { openTab(if (target.isBlank() || target == "null") "Notifications" else target) }
+                        }
+                        line.addView(text(item.second, 11f, white, true))
+                        line.addView(text(bodyParts.firstOrNull().orEmpty(), 10f, muted))
+                        panelView.addView(line)
+                    }
+                }
+            } catch (_: Exception) {
+                runOnUiThread { if (currentTab == "Overview") { panelView.removeAllViews(); panelView.addView(text("Recent activity could not be loaded.", 11f, muted)) } }
+            }
+        }
+    }
+
+    private fun renderReferenceOverview() {
+        content.addView(text(if (isSuperAdmin) "ADMIN DASHBOARD" else if (isModerator) "MODERATOR DASHBOARD" else "CREATOR DASHBOARD", 9f, redSoft, true).apply { letterSpacing = .2f })
+        content.addView(text(if (isSuperAdmin) "Admin Dashboard" else if (isModerator) "Review Dashboard" else "Creator Dashboard", 29f, white, true).apply { setPadding(0, dp(5), 0, dp(2)) })
+        content.addView(text("Welcome back, " + when {
+            isSuperAdmin -> "Super Admin!"
+            isModerator -> "Moderator!"
+            else -> "Creator!"
+        }, 13f, muted).apply { setPadding(0, 0, 0, dp(16)) })
+
+        when {
+            isSuperAdmin -> {
+                sectionLabel("PLATFORM OVERVIEW")
+                referenceMetricGrid(listOf(
+                    Triple("Total viewers", "…", "Distinct viewers in selected range"),
+                    Triple("Active creators", "…", "Active creator memberships"),
+                    Triple("Movies & series", "…", "Published titles"),
+                    Triple("Total plays", "…", "Recorded plays in selected range")
+                ))
+                loadAdminReferenceMetrics()
+                sectionLabel("PLATFORM PERFORMANCE")
+                addDashboardRangeFilters()
+                loadAdminAudienceSnapshot()
+                sectionLabel("QUICK ACTIONS")
+                referenceQuickAction("Add movie", "＋", "Submit")
+                referenceQuickAction("Add series", "▤", "Series")
+                referenceQuickAction("Review submissions", "✓", "Reviews")
+                referenceQuickAction("Manage creators", "♙", "Creators")
+                sectionLabel("TOP PERFORMING CONTENT")
+                loadAdminContentPerformance()
+                loadReferenceRecentActivity()
+            }
+            isModerator -> {
+                sectionLabel("YOUR REVIEW DESK")
+                referenceMetricGrid(listOf(
+                    Triple("Assigned reviews", "…", "Submissions assigned to you"),
+                    Triple("Unread updates", unreadNotificationCount.toString(), "Your Studio inbox")
+                ))
+                loadOverview()
+                referenceQuickAction("Open assigned reviews", "✓", "Reviews")
+                loadReferenceRecentActivity()
+            }
+            else -> {
+                sectionLabel("YOUR PERFORMANCE")
+                referenceMetricGrid(listOf(
+                    Triple("Published titles", "…", "Your approved work"),
+                    Triple("Total views", "…", "Audience reach"),
+                    Triple("Total plays", "…", "Recorded plays"),
+                    Triple("Likes", "…", "Audience appreciation")
+                ))
+                loadCreatorReferenceMetrics()
+                sectionLabel("YOUR CONTENT")
+                loadCreatorSubmissions()
+                loadPublishedMovies()
+                loadReferenceRecentActivity()
+                referenceQuickAction("Upload content", "＋", "Upload Content")
+                referenceQuickAction("Manage series", "▤", "Series")
+            }
+        }
+    }
+
     private fun renderTab(tab: String) {
         metricValueViews.clear()
         content.removeAllViews()
         when (tab) {
-            "Overview" -> {
-                content.addView(text(when { isSuperAdmin -> "THE STUDIO AT A GLANCE"; isModerator -> "YOUR ASSIGNED REVIEW DESK"; else -> "YOUR CREATOR SPACE" }, 9f, redSoft, true).apply { letterSpacing = .2f })
-                content.addView(text(when { isSuperAdmin -> "Command centre."; isModerator -> "Review with confidence."; else -> "Create something unforgettable." }, if (isSuperAdmin) 31f else 28f, white, true).apply { setPadding(0, dp(8), 0, dp(5)) })
-                content.addView(text(userEmail, 11f, muted).apply { setPadding(0, 0, 0, dp(18)) })
-                when {
-                    isSuperAdmin -> {
-                        heroPanel("OAFLIX STUDIO  /  COMMAND CENTRE", "Turn views into momentum.", "Your audience, content performance and creator operations — brought together in one control room.", "EXPLORE AUDIENCE INSIGHTS   →", "Analytics")
-                        sectionLabel("Platform overview")
-                        metricRow(Triple("Published titles", "…", "Live in the catalogue"), Triple("Pending reviews", "…", "Awaiting a decision"))
-                        metricRow(Triple("Studio members", "…", "Active creator access"), Triple("Unread updates", "…", "Needs your attention"))
-                        sectionLabel("Live audience  /  last 7 days")
-                        loadAdminAudienceSnapshot()
-                        sectionLabel("Content performance")
-                        loadAdminContentPerformance()
-                        sectionLabel("Your command shortcuts")
-                        actionTile("▣", "Content library", "Manage films, series, artwork and metadata", "Library")
-                        actionTile("✓", "Review centre", "Approve, schedule or return submissions", "Reviews")
-                        actionTile("♙", "Creator network", "Memberships, applications and access", "Creators")
-                        actionTile("✦", "Creator applications", "Review requests to join the creator community", "Applications")
-                        actionTile("✉", "Viewer feedback", "Read viewer suggestions, reports and messages", "Feedback")
-                        actionTile("▶", "Official OAFLIX intro", "Upload and manage the platform opening video", "Brand Intro")
-                    }
-                    isModerator -> {
-                        heroPanel("MODERATION WORKSPACE", "Your reviews.\nYour focus.", "Work through submissions assigned to you. Administrative publishing controls remain with Super Admins.", "OPEN ASSIGNED QUEUE   →", "Reviews")
-                        sectionLabel("Your review desk")
-                        metricRow(Triple("Assigned reviews", "…", "Awaiting your review"), Triple("Unread updates", "…", "Your inbox"))
-                        sectionLabel("Quick access")
-                        actionTile("✓", "Open assigned reviews", "Review only submissions assigned to you", "Reviews")
-                    }
-                    else -> {
-                        heroPanel("YOUR NEXT STORY STARTS HERE", "Make it.\nShare it.\nOwn the moment.", "Your workspace for building films, tracking submissions and growing your craft.", "START A SUBMISSION   →", "Submit")
-                        sectionLabel("Your workspace")
-                        metricRow(Triple("My submissions", "—", "Your projects"), Triple("Learning", "→", "Build your skills"))
-                        sectionLabel("Keep creating")
-                        actionTile("▣", "My films", "Your content and submission history", "Library")
-                        actionTile("＋", "Submit a film", "Send your next project to OAFLIX", "Submit")
-                        actionTile("✦", "OAFLIX LEARN", "Courses and creative development", "Learn")
-                    }
-                }
-            }
+            "Overview" -> renderReferenceOverview()
             "Library" -> {
                 if (isSuperAdmin) {
                     heading("The catalogue", "The complete OAFLIX content library")
@@ -830,6 +1435,10 @@ class MainActivity : Activity() {
                 heading("Genre management", "Manage the categories publishers can assign to titles")
                 if (isSuperAdmin) loadGenres() else content.addView(text("Only Super Admins can manage genres.", 12f, muted))
             }
+            "Audit Logs" -> {
+                heading("Security & audit logs", "A read-only record of administrative actions and platform changes.")
+                if (isSuperAdmin) loadAuditLogs() else content.addView(text("Only Super Admins can view audit logs.", 12f, muted))
+            }
             "Submit" -> {
                 heading("Create or upload content", "Series titles and episode videos have separate workspaces to keep your uploads organised.")
                 actionTile("▤", "Create a series", "Set up the series title and cover artwork first", "Series")
@@ -906,6 +1515,8 @@ class MainActivity : Activity() {
             actionTile("✦", "Creator applications", "Review creator access requests", "Applications")
             actionTile("✉", "Viewer feedback", "Read reports, suggestions and viewer messages", "Feedback")
             actionTile("≡", "Genres", "Manage content categories", "Genres")
+            actionTile("▤", "Audit logs", "Review administrative actions and security events", "Audit Logs")
+            actionTile("✦", "Featured titles", "Manage titles promoted on OAFLIX Viewer", "Library")
             actionTile("▶", "Brand intro", "Manage the official OAFLIX opening video", "Brand Intro")
             actionTile("▥", "Analytics", "Audience reach and content performance", "Analytics")
         } else if (isModerator) {
@@ -1735,7 +2346,7 @@ class MainActivity : Activity() {
         thread {
             try {
                 // RLS limits creator/publisher results to their own approved titles.
-                val path = "/rest/v1/movies?select=id,title,synopsis,content_type,producer,submission_id,release_date&is_published=eq.true&order=created_at.desc&limit=100"
+                val path = "/rest/v1/movies?select=id,title,synopsis,content_type,producer,submission_id,release_date,poster_url,is_featured&is_published=eq.true&order=created_at.desc&limit=100"
                 val result = request(path)
                 if (result.first !in 200..299) throw Exception(result.second)
                 val rows = JSONArray(result.second)
@@ -1766,6 +2377,17 @@ class MainActivity : Activity() {
                                 background = surface(panel, Color.rgb(57, 48, 53))
                             }
                             tile.addView(text("PUBLISHED TITLE", 9f, redSoft, true).apply { letterSpacing = .14f })
+                            val posterUrl = row.optString("poster_url", "")
+                            if (posterUrl.isNotBlank() && posterUrl != "null") {
+                                val poster = ImageView(this).apply {
+                                    scaleType = ImageView.ScaleType.CENTER_CROP
+                                    background = surface(Color.rgb(35, 35, 40), Color.rgb(58, 58, 65))
+                                    clipToOutline = true
+                                    contentDescription = row.optString("title", "Content") + " poster"
+                                }
+                                loadReferencePoster(poster, posterUrl)
+                                tile.addView(poster, LinearLayout.LayoutParams(dp(78), dp(112)).apply { topMargin = dp(8); bottomMargin = dp(7) })
+                            }
                             tile.addView(text(row.optString("title", "Untitled"), 17f, white, true).apply { setPadding(0, dp(5), 0, dp(3)) })
                             val meta = listOf(
                                 row.optString("content_type", "movie").replace('_',' ').uppercase(),
@@ -1779,6 +2401,24 @@ class MainActivity : Activity() {
                             val release = row.optString("release_date", "")
                             if (release.isNotBlank() && release != "null") tile.addView(text("RELEASE DATE  •  " + release.take(10), 9f, muted, true))
                             tile.addView(button("EDIT TITLE & METADATA", { showEditPublishedMovie(row) }, true))
+                            if (isSuperAdmin) {
+                                val featuredNow = row.optBoolean("is_featured", false)
+                                tile.addView(button(if (featuredNow) "REMOVE FROM FEATURED" else "FEATURE ON OAFLIX", {
+                                    thread {
+                                        try {
+                                            val (featureCode, featureRaw) = request("/rest/v1/movies?id=eq.$id", "PATCH",
+                                                JSONObject().put("is_featured", !featuredNow))
+                                            if (featureCode !in 200..299) throw Exception(featureRaw.take(180))
+                                            runOnUiThread {
+                                                Toast.makeText(this, if (featuredNow) "Removed from featured titles." else "Added to featured titles.", Toast.LENGTH_SHORT).show()
+                                                openTab("Library")
+                                            }
+                                        } catch (e: Exception) {
+                                            runOnUiThread { Toast.makeText(this, e.message ?: "Could not update featured status.", Toast.LENGTH_LONG).show() }
+                                        }
+                                    }
+                                }))
+                            }
                             tile.addView(button("PERMANENTLY DELETE", {
                                 android.app.AlertDialog.Builder(this).setTitle("Delete this title permanently?")
                                     .setMessage("Only this selected video will be deleted. Related episodes and parent titles are protected; a series with episodes cannot be deleted until those episodes are removed individually.")
@@ -3078,7 +3718,7 @@ class MainActivity : Activity() {
     }
     private fun openTab(tab: String) {
         val allowed = when {
-            isSuperAdmin -> setOf("Overview", "Library", "Reviews", "Approved", "Creators", "Analytics", "Applications", "Feedback", "Genres", "Submit", "Series", "Upload Content", "Learn", "Notifications", "Profile", "Account Profile", "My Studio", "Settings", "Update")
+            isSuperAdmin -> setOf("Overview", "Library", "Reviews", "Approved", "Creators", "Analytics", "Applications", "Feedback", "Genres", "Audit Logs", "Submit", "Series", "Upload Content", "Learn", "Notifications", "Profile", "Account Profile", "My Studio", "Settings", "Update")
             isModerator -> setOf("Overview", "Reviews", "Notifications", "Profile", "Account Profile", "My Studio", "Settings", "Update")
             else -> setOf("Overview", "Library", "Submit", "Series", "Upload Content", "Learn", "Notifications", "Profile", "Account Profile", "My Studio", "Settings", "Update")
         }
@@ -3203,8 +3843,12 @@ class MainActivity : Activity() {
         content.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
         thread {
             try {
-                val since = java.time.LocalDate.now().minusDays(6).toString() + "T00:00:00"
-                val (code, raw) = request("/rest/v1/movie_views?select=user_id,created_at&created_at=gte.$since&order=created_at.asc&limit=5000")
+                val today = java.time.LocalDate.now()
+                val startDate = dashboardRangeStart ?: today.minusDays((dashboardRangeDays - 1).toLong())
+                val endDate = dashboardRangeEnd ?: today
+                val since = startDate.toString() + "T00:00:00"
+                val until = endDate.toString() + "T23:59:59"
+                val (code, raw) = request("/rest/v1/movie_views?select=user_id,created_at&created_at=gte.$since&created_at=lte.$until&order=created_at.asc&limit=10000")
                 if (code !in 200..299) throw Exception(raw.take(120))
                 val rows = JSONArray(raw)
                 val audience = linkedSetOf<String>()
@@ -3219,7 +3863,7 @@ class MainActivity : Activity() {
                 runOnUiThread {
                     if (currentTab != "Overview") return@runOnUiThread
                     card.removeAllViews()
-                    card.addView(text("LIVE AUDIENCE", 9f, redSoft, true).apply { letterSpacing = .16f })
+                    card.addView(text("PLATFORM PERFORMANCE  ·  ${dashboardRangeDays} DAYS", 9f, redSoft, true).apply { letterSpacing = .16f })
                     val summary = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
                     val left = column()
                     left.addView(text(audience.size.toString(), 30f, white, true))
@@ -3230,24 +3874,42 @@ class MainActivity : Activity() {
                     right.addView(text("Recorded plays", 10f, muted))
                     summary.addView(right, LinearLayout.LayoutParams(0, -2, 1f))
                     card.addView(summary, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(9); bottomMargin = dp(12) })
-                    val maxPlays = (daily.values.maxOrNull() ?: 0).coerceAtLeast(1)
-                    for (dayOffset in 6 downTo 0) {
-                        val date = java.time.LocalDate.now().minusDays(dayOffset.toLong()).toString()
-                        val line = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-                        line.addView(text(date.substring(5), 9f, muted), LinearLayout.LayoutParams(dp(48), -2))
-                        val bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
-                            max = maxPlays; progress = daily[date] ?: 0
-                            progressTintList = android.content.res.ColorStateList.valueOf(red)
-                            progressBackgroundTintList = android.content.res.ColorStateList.valueOf(Color.rgb(56, 48, 52))
-                        }
-                        line.addView(bar, LinearLayout.LayoutParams(0, dp(7), 1f).apply { leftMargin = dp(7); rightMargin = dp(8) })
-                        line.addView(text((daily[date] ?: 0).toString(), 9f, white, true), LinearLayout.LayoutParams(dp(28), -2))
-                        card.addView(line, LinearLayout.LayoutParams(-1, dp(19)))
+                    val totalDays = java.time.temporal.ChronoUnit.DAYS.between(startDate, endDate).toInt() + 1
+                    val bucketCount = minOf(7, totalDays).coerceAtLeast(1)
+                    val bucketValues = (0 until bucketCount).map { bucket ->
+                        val bucketStart = startDate.plusDays((totalDays * bucket / bucketCount).toLong())
+                        val bucketEnd = startDate.plusDays((totalDays * (bucket + 1) / bucketCount - 1).coerceAtLeast(0).toLong())
+                        val count = daily.entries.filter { (date, _) ->
+                            val parsed = runCatching { java.time.LocalDate.parse(date) }.getOrNull()
+                            parsed != null && !parsed.isBefore(bucketStart) && !parsed.isAfter(bucketEnd)
+                        }.sumOf { it.value }
+                        Triple(bucketStart, bucketEnd, count)
                     }
+                    val chartValues = bucketValues.map { it.third }
+                    val chartLabels = bucketValues.map { it.first.toString().substring(5) }
+                    card.addView(referenceLineChart(chartValues, chartLabels),
+                        LinearLayout.LayoutParams(-1, dp(178)).apply { topMargin = dp(3) })
                     card.addView(text("Activity reflects recorded movie-view events. Audience counts distinct signed-in accounts.", 9f, muted).apply { setPadding(0, dp(8), 0, 0) })
                 }
             } catch (e: Exception) {
                 runOnUiThread { if (currentTab == "Overview") { card.removeAllViews(); card.addView(text("AUDIENCE DATA UNAVAILABLE", 9f, redSoft, true)); card.addView(text(e.message ?: "Could not load recent Viewer activity.", 11f, muted)) } }
+            }
+        }
+    }
+
+    private fun loadReferencePoster(image: ImageView, source: String) {
+        if (source.isBlank() || source == "null") return
+        image.tag = source
+        thread {
+            val bitmap = try {
+                val connection = (URL(source).openConnection() as HttpURLConnection)
+                connection.connectTimeout = 7000
+                connection.readTimeout = 9000
+                connection.setRequestProperty("Accept", "image/*")
+                connection.inputStream.use { BitmapFactory.decodeStream(it) }.also { connection.disconnect() }
+            } catch (_: Exception) { null }
+            if (bitmap != null) runOnUiThread {
+                if (image.tag == source) image.setImageBitmap(bitmap)
             }
         }
     }
@@ -3257,7 +3919,7 @@ class MainActivity : Activity() {
         content.addView(loading)
         thread {
             try {
-                val (code, raw) = request("/rest/v1/movies?select=id,title,content_type,views_count&is_published=eq.true&order=views_count.desc&limit=5")
+                val (code, raw) = request("/rest/v1/movies?select=id,title,content_type,views_count,poster_url&is_published=eq.true&order=views_count.desc&limit=5")
                 if (code !in 200..299) throw Exception(raw.take(140))
                 val rows = JSONArray(raw)
                 runOnUiThread {
@@ -3274,6 +3936,14 @@ class MainActivity : Activity() {
                             setPadding(dp(13), dp(11), dp(13), dp(11))
                             background = surface(panel, Color.rgb(54, 49, 53))
                         }
+                        val poster = ImageView(this).apply {
+                            scaleType = ImageView.ScaleType.CENTER_CROP
+                            background = surface(Color.rgb(35, 35, 40), Color.rgb(58, 58, 65))
+                            clipToOutline = true
+                            contentDescription = item.optString("title", "Content") + " poster"
+                        }
+                        loadReferencePoster(poster, item.optString("poster_url", ""))
+                        line.addView(poster, LinearLayout.LayoutParams(dp(56), dp(78)).apply { rightMargin = dp(12) })
                         val details = column()
                         details.addView(text(item.optString("title", "Untitled"), 12f, white, true))
                         details.addView(text(item.optString("content_type", "movie").replace('_',' ').uppercase(), 9f, muted))
@@ -3360,7 +4030,17 @@ class MainActivity : Activity() {
                 val averageCompletion = analytics.optInt("average_completion_percent", 0)
                 val draftCount = statusCounts["draft"] ?: 0
                 val pendingCount = statusCounts["pending"] ?: 0
-                val publishedCount = (statusCounts["approved"] ?: 0) + (statusCounts["published"] ?: 0)
+                val approvedCount = statusCounts["approved"] ?: 0
+                val submissionIds = (0 until submissions.length()).mapNotNull {
+                    submissions.optJSONObject(it)?.optString("id")?.takeIf { id -> id.isNotBlank() && id != "null" }
+                }
+                var publishedCount = 0
+                if (submissionIds.isNotEmpty()) {
+                    val ids = submissionIds.joinToString(",")
+                    val publishedResult = request("/rest/v1/movies?select=id&is_published=eq.true&submission_id=in.($ids)&limit=1000")
+                    if (publishedResult.first !in 200..299) throw Exception("Could not verify published title count.")
+                    publishedCount = JSONArray(publishedResult.second).length()
+                }
 
                 runOnUiThread {
                     content.removeView(loading)
@@ -3368,9 +4048,10 @@ class MainActivity : Activity() {
                     metricRow(Triple("Total views", totalViews.toString(), "Viewer reach across your titles"), Triple("Plays", totalPlays.toString(), "Recorded play events"))
                     metricRow(Triple("Downloads", totalDownloads.toString(), "Offline downloads"), Triple("Likes", totalLikes.toString(), "Audience appreciation"))
                     sectionLabel("CREATOR PROGRESS")
-                    metricRow(Triple("Published", publishedCount.toString(), "Approved titles"), Triple("In review", pendingCount.toString(), "Awaiting moderation"))
-                    metricRow(Triple("Drafts", draftCount.toString(), "Still in progress"), Triple("Submissions", submissions.length().toString(), "All your projects"))
-                    metricRow(Triple("Watch progress", activeWatchProgress.toString(), "Viewer progress records"), Triple("Average completion", "$averageCompletion%", "Average across saved viewing sessions"))
+                    metricRow(Triple("Published", publishedCount.toString(), "Live in OAFLIX Viewer"), Triple("Approved", approvedCount.toString(), "Passed review, not necessarily live"))
+                    metricRow(Triple("In review", pendingCount.toString(), "Awaiting moderation"), Triple("Drafts", draftCount.toString(), "Still in progress"))
+                    metricRow(Triple("Submissions", submissions.length().toString(), "All your projects"), Triple("Watch progress", activeWatchProgress.toString(), "Viewer progress records"))
+                    card("Average completion", "$averageCompletion%", "Average across saved viewing sessions")
                     content.addView(text("Performance and viewing progress are calculated securely from OAFLIX Viewer activity for your published titles.", 10f, muted).apply { setPadding(0, dp(10), 0, 0) })
                 }
             } catch (e: Exception) {
