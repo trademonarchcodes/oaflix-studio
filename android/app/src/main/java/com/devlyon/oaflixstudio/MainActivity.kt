@@ -2761,7 +2761,7 @@ class MainActivity : Activity() {
                 for (i in 0 until rows.length()) {
                     val item = rows.optJSONObject(i) ?: continue
                     val path = item.optString("poster_path", "")
-                    if (path.isNotBlank() && path != "null") {
+                    if (i < 12 && path.isNotBlank() && path != "null") {
                         posterUrls[item.optString("id")] = runCatching { signedStudioObjectUrl(path) }.getOrDefault("")
                     }
                 }
@@ -4079,7 +4079,8 @@ class MainActivity : Activity() {
                             contentDescription = item.optString("title", "Content") + " poster"
                         }
                         loadReferencePoster(poster, item.optString("poster_url", ""))
-                        line.addView(poster, LinearLayout.LayoutParams(dp(56), dp(78)).apply { rightMargin = dp(12) })
+                        line.addView(poster, LinearLayout.LayoutParams(dp(56), dp(78)).apply { rightMargin = dp(10) })
+                        line.addView(text("#" + (i + 1), 13f, redSoft, true), LinearLayout.LayoutParams(dp(26), -2).apply { rightMargin = dp(7) })
                         val details = column()
                         details.addView(text(item.optString("title", "Untitled"), 12f, white, true))
                         details.addView(text(item.optString("content_type", "movie").replace('_',' ').uppercase(), 9f, muted))
