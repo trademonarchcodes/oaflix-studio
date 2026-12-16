@@ -2271,7 +2271,7 @@ class MainActivity : Activity() {
         thread {
             try {
                 // RLS limits creator/publisher results to their own approved titles.
-                val path = "/rest/v1/movies?select=id,title,synopsis,content_type,producer,submission_id,release_date&is_published=eq.true&order=created_at.desc&limit=100"
+                val path = "/rest/v1/movies?select=id,title,synopsis,content_type,producer,submission_id,release_date,poster_url&is_published=eq.true&order=created_at.desc&limit=100"
                 val result = request(path)
                 if (result.first !in 200..299) throw Exception(result.second)
                 val rows = JSONArray(result.second)
@@ -2302,6 +2302,17 @@ class MainActivity : Activity() {
                                 background = surface(panel, Color.rgb(57, 48, 53))
                             }
                             tile.addView(text("PUBLISHED TITLE", 9f, redSoft, true).apply { letterSpacing = .14f })
+                            val posterUrl = row.optString("poster_url", "")
+                            if (posterUrl.isNotBlank() && posterUrl != "null") {
+                                val poster = ImageView(this).apply {
+                                    scaleType = ImageView.ScaleType.CENTER_CROP
+                                    background = surface(Color.rgb(35, 35, 40), Color.rgb(58, 58, 65))
+                                    clipToOutline = true
+                                    contentDescription = row.optString("title", "Content") + " poster"
+                                }
+                                loadReferencePoster(poster, posterUrl)
+                                tile.addView(poster, LinearLayout.LayoutParams(dp(78), dp(112)).apply { topMargin = dp(8); bottomMargin = dp(7) })
+                            }
                             tile.addView(text(row.optString("title", "Untitled"), 17f, white, true).apply { setPadding(0, dp(5), 0, dp(3)) })
                             val meta = listOf(
                                 row.optString("content_type", "movie").replace('_',' ').uppercase(),
