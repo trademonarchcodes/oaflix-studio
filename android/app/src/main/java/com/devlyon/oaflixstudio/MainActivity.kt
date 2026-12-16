@@ -216,7 +216,7 @@ class MainActivity : Activity() {
     private fun handlePendingPushNavigation() {
         val target = pendingPushTargetTab
         val allowed = when {
-            isSuperAdmin -> setOf("Overview", "Library", "Reviews", "Approved", "Creators", "Analytics", "Applications", "Feedback", "Genres", "Audit Logs", "Brand Intro", "Submit", "Series", "Upload Content", "Learn", "Notifications", "Profile", "Account Profile", "My Studio", "Settings", "Update", "More")
+            isSuperAdmin -> setOf("Overview", "Library", "Reviews", "Approved", "Creators", "Analytics", "Applications", "Feedback", "Genres", "Audit Logs", "Brand Intro", "Submit", "Series", "Upload Content", "Learn", "Notifications", "Profile", "Account Profile", "My Studio", "Settings", "Update")
             isModerator -> setOf("Overview", "Reviews", "Notifications", "Profile", "Account Profile", "My Studio", "Settings", "Update")
             else -> setOf("Overview", "Library", "Submit", "Series", "Upload Content", "My Submissions", "Learn", "Notifications", "Profile", "Account Profile", "My Studio", "Settings", "Update")
         }
@@ -625,7 +625,8 @@ class MainActivity : Activity() {
                 Triple("Audit Logs", "▤", "Audit Logs"),
                 Triple("Brand Intro", "▶", "Brand Intro"),
                 Triple("My Profile", "♙", "Profile"),
-                Triple("More", "•••", "More")
+                Triple("Settings", "⚙", "Settings"),
+                Triple("App Updates", "↻", "Update")
             )
             isModerator -> listOf(
                 Triple("Overview", "⌂", "Overview"),
@@ -676,7 +677,7 @@ class MainActivity : Activity() {
                     setPadding(dp(9), dp(11), 0, dp(5))
                 }, LinearLayout.LayoutParams(-1, -2))
             }
-            val selected = if (currentTab in setOf("Account Profile", "My Studio", "Settings", "Update")) destination == "Profile" else currentTab == destination
+            val selected = if (currentTab in setOf("Account Profile", "My Studio")) destination == "Profile" else currentTab == destination
             val tile = LinearLayout(this).apply {
                 orientation = if (useSidebar) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
                 gravity = if (useSidebar) Gravity.CENTER_VERTICAL else Gravity.CENTER
@@ -3853,7 +3854,7 @@ class MainActivity : Activity() {
     }
     private fun openTab(tab: String) {
         val allowed = when {
-            isSuperAdmin -> setOf("Overview", "Library", "Reviews", "Approved", "Creators", "Analytics", "Applications", "Feedback", "Genres", "Audit Logs", "Submit", "Series", "Upload Content", "Learn", "Notifications", "Profile", "Account Profile", "My Studio", "Settings", "Update", "More")
+            isSuperAdmin -> setOf("Overview", "Library", "Reviews", "Approved", "Creators", "Analytics", "Applications", "Feedback", "Genres", "Audit Logs", "Submit", "Series", "Upload Content", "Learn", "Notifications", "Profile", "Account Profile", "My Studio", "Settings", "Update")
             isModerator -> setOf("Overview", "Reviews", "Notifications", "Profile", "Account Profile", "My Studio", "Settings", "Update")
             else -> setOf("Overview", "Library", "Submit", "Series", "Upload Content", "My Submissions", "Learn", "Notifications", "Profile", "Account Profile", "My Studio", "Settings", "Update")
         }
