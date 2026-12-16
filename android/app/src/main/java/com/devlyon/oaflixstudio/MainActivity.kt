@@ -745,6 +745,19 @@ class MainActivity : Activity() {
                 heading("Submit a film", "Prepare your title and send it securely for review")
                 showNativeSubmissionForm()
             }
+            "Series" -> {
+                heading("My series", "Create and manage series titles separately from episode video uploads.")
+                val coverStatus = text("No series cover selected.", 10f, muted)
+                content.addView(button("CHOOSE SERIES COVER ARTWORK", {
+                    chooseSubmissionFile(posterPickerCode, "image/*")
+                    coverStatus.text = "Choose the cover in the file picker."
+                }))
+                content.addView(coverStatus)
+                content.addView(button("＋  CREATE SERIES TITLE", {
+                    createSeriesDraft { _, _ -> openTab("Series") }
+                }, true), LinearLayout.LayoutParams(-1, dp(48)).apply { topMargin = dp(8); bottomMargin = dp(14) })
+                loadCreatorSeries()
+            }
             "Learn" -> {
                 heading("OAFLIX LEARN", "Courses and creative development")
                 if (role == "creator" || role == "super_admin") {
@@ -769,6 +782,7 @@ class MainActivity : Activity() {
                 } else {
                     sectionLabel("Creator toolkit")
                     actionTile("▣", "My films", "Track drafts, submissions and published work", "Library")
+                    actionTile("▤", "My series", "Create series titles separately from episode uploads", "Series")
                     actionTile("＋", "Submit a film", "Prepare your next project for OAFLIX", "Submit")
                     actionTile("✦", "OAFLIX Learn", "Explore courses and creative development", "Learn")
                 }
@@ -872,17 +886,8 @@ class MainActivity : Activity() {
         val partInput = field("Part number").apply { inputType = 2 }
         val episodeTitleInput = field("Episode / part title (optional)")
         val parentTitles = mutableListOf<Pair<String,String>>()
-        val createSeriesButton = button("＋  CREATE NEW SERIES TITLE", {
-            createSeriesDraft { id, seriesName ->
-                parentTitles.removeAll { it.first == "submission:$id" }
-                parentTitles.add("submission:$id" to seriesName)
-                parentTitles.sortBy { it.second.lowercase(Locale.ROOT) }
-                val labels = listOf("Choose parent series") + parentTitles.map { it.second }
-                parentTitle.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, labels)
-                val index = parentTitles.indexOfFirst { it.first == "submission:$id" }
-                if (index >= 0) parentTitle.setSelection(index + 1)
-                parentLoadStatus.text = "New series submitted for review. It is now selected for this episode."
-            }
+        val createSeriesButton = button("＋  OPEN SERIES MANAGER", {
+            openTab("Series")
         }, true)
         var requestedReleaseAt: String? = null
         val releaseDateStatus = text("No preferred release date selected", 11f, muted)
@@ -1650,6 +1655,34 @@ class MainActivity : Activity() {
                 }
             } catch (e: Exception) {
                 runOnUiThread { Toast.makeText(this, "Could not open editor: " + (e.message ?: ""), Toast.LENGTH_LONG).show() }
+            }
+        }
+    }
+
+    private fun loadCreatorSeries() {
+        val loading = text("Loading your series…", 12f, muted)
+        content.addView(loading)
+        thread {
+            try {
+                val result = request("/rest/v1/movie_submissions?select=id,title,status,created_at&publisher_id=eq.$userId&content_type=eq.series&order=created_at.desc&limit=100")
+                val rows = JSONArray(result.second)
+                runOnUiThread {
+                    content.removeView(loading)
+                    if (result.first !in 200..299) {
+                        content.addView(text("Could not load your series: " + result.second.take(160), 12f, red))
+                        return@runOnUiThread
+                    }
+                    if (rows.length() == 0) content.addView(text("Your series titles will appear here. Create a series first, then upload each episode from Submit a film.", 12f, muted))
+                    for (i in 0 until rows.length()) {
+                        val row = rows.getJSONObject(i)
+                        val card = column().apply { setPadding(dp(14), dp(12), dp(14), dp(12)); background = surface(panel) }
+                        card.addView(text(row.optString("title", "Untitled series"), 15f, white, true))
+                        card.addView(text(row.optString("status", "draft").uppercase() + "  •  SERIES TITLE", 9f, redSoft, true))
+                        content.addView(card, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+                    }
+                }
+            } catch (e: Exception) {
+                runOnUiThread { content.removeView(loading); content.addView(text(e.message ?: "Series list unavailable.", 12f, red)) }
             }
         }
     }
