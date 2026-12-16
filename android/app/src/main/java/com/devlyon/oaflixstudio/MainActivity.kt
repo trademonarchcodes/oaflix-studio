@@ -2995,12 +2995,64 @@ class MainActivity : Activity() {
             }
         }
     }
+    private fun loadCreatorStudioMetrics() {
+        val loading = text("Loading your Studio performance…", 12f, muted)
+        content.addView(loading)
+        thread {
+            try {
+                val submissionsResult = request("/rest/v1/movie_submissions?select=id,status&publisher_id=eq.$userId&order=created_at.desc&limit=300")
+                if (submissionsResult.first !in 200..299) throw Exception("Could not load your submission progress.")
+                val submissions = JSONArray(submissionsResult.second)
+                val submissionIds = (0 until submissions.length()).map { submissions.getJSONObject(it).optString("id") }.filter { it.isNotBlank() }
+                val statusCounts = (0 until submissions.length()).map { submissions.getJSONObject(it).optString("status") }.groupingBy { it }.eachCount()
+                var totalViews = 0L
+                var totalLikes = 0L
+                var totalPlays = 0
+                var totalDownloads = 0
+                if (submissionIds.isNotEmpty()) {
+                    val inList = submissionIds.joinToString(",")
+                    val moviesResult = request("/rest/v1/movies?select=id,views_count,likes_count,submission_id&submission_id=in.($inList)")
+                    if (moviesResult.first !in 200..299) throw Exception("Could not load published performance data.")
+                    val movies = JSONArray(moviesResult.second)
+                    val movieIds = (0 until movies.length()).map { movies.getJSONObject(it).optString("id") }.filter { it.isNotBlank() }
+                    for (i in 0 until movies.length()) {
+                        val row = movies.getJSONObject(i)
+                        totalViews += row.optLong("views_count", 0L)
+                        totalLikes += row.optLong("likes_count", 0L)
+                    }
+                    if (movieIds.isNotEmpty()) {
+                        val movieList = movieIds.joinToString(",")
+                        val playsResult = request("/rest/v1/movie_views?select=id&movie_id=in.($movieList)&limit=10000")
+                        if (playsResult.first in 200..299) totalPlays = JSONArray(playsResult.second).length()
+                        val downloadsResult = request("/rest/v1/movie_downloads?select=id&movie_id=in.($movieList)&limit=10000")
+                        if (downloadsResult.first in 200..299) totalDownloads = JSONArray(downloadsResult.second).length()
+                    }
+                }
+                val draftCount = statusCounts["draft"] ?: 0
+                val pendingCount = statusCounts["pending"] ?: 0
+                val publishedCount = (statusCounts["approved"] ?: 0) + (statusCounts["published"] ?: 0)
+                runOnUiThread {
+                    content.removeView(loading)
+                    sectionLabel("AUDIENCE & ENGAGEMENT")
+                    metricRow(Triple("Total views", totalViews.toString(), "Recorded views across your titles"), Triple("Plays", totalPlays.toString(), "Viewer play events"))
+                    metricRow(Triple("Downloads", totalDownloads.toString(), "Offline downloads"), Triple("Likes", totalLikes.toString(), "Audience appreciation"))
+                    sectionLabel("CREATOR PROGRESS")
+                    metricRow(Triple("Published", publishedCount.toString(), "Approved titles"), Triple("In review", pendingCount.toString(), "Awaiting moderation"))
+                    metricRow(Triple("Drafts", draftCount.toString(), "Still in progress"), Triple("Submissions", submissions.length().toString(), "All your projects"))
+                    content.addView(text("Performance figures are based on activity recorded by OAFLIX Viewer. Download tracking begins with the latest Viewer update.", 10f, muted).apply { setPadding(0, dp(10), 0, 0) })
+                }
+            } catch (e: Exception) {
+                runOnUiThread { content.removeView(loading); content.addView(text(e.message ?: "Your Studio performance could not be loaded.", 12f, red)) }
+            }
+        }
+    }
+
     private fun loadNotifications() {
         val loading = text("Loading your private notifications…", 13f, muted)
         content.addView(loading)
         thread {
             try {
-                val result = request("/rest/v1/studio_notifications?select=id,title,body,notification_type,entity_type,entity_id,created_at,read_at&user_id=eq.$userId&order=created_at.desc&limit=50")
+                val result = request("/rest/v1/studio_notifications?select=id,title,body,notification_type,entity_type,entity_id,target_tab,created_at,read_at&user_id=eq.$userId&order=created_at.desc&limit=50")
                 if (result.first !in 200..299) throw Exception("Notifications request failed (HTTP ${result.first}): " + result.second.take(180))
                 val rows = JSONArray(result.second)
                 runOnUiThread {
@@ -3012,7 +3064,7 @@ class MainActivity : Activity() {
                         val row = rows.getJSONObject(i)
                         val id = row.optString("id")
                         val fresh = row.isNull("read_at")
-                        val item = column().apply { setPadding(dp(15), dp(13), dp(15), dp(13)); setBackgroundColor(if (fresh) Color.rgb(38,24,29) else panel); setOnClickListener { markNotificationRead(id, this, row.optString("entity_type"), row.optString("entity_id"), row.optString("notification_type")) } }
+                        val item = column().apply { setPadding(dp(15), dp(13), dp(15), dp(13)); setBackgroundColor(if (fresh) Color.rgb(38,24,29) else panel); setOnClickListener { markNotificationRead(id, this, row.optString("entity_type"), row.optString("entity_id"), row.optString("notification_type"), row.optString("target_tab")) } }
                         val titleLine = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
                         titleLine.addView(text(row.optString("title", "Studio update"), 15f, white, true), LinearLayout.LayoutParams(0,-2,1f))
                         if (fresh) titleLine.addView(text("NEW", 9f, red, true))
@@ -3168,7 +3220,7 @@ class MainActivity : Activity() {
             }.show()
     }
 
-    private fun markNotificationRead(id: String, item: LinearLayout, entityType: String = "", entityId: String = "", notificationType: String = "") {
+    private fun markNotificationRead(id: String, item: LinearLayout, entityType: String = "", entityId: String = "", notificationType: String = "", targetTab: String = "") {
         thread {
             try {
                 val body = JSONObject().put("read_at", java.time.Instant.now().toString())
@@ -3188,14 +3240,15 @@ class MainActivity : Activity() {
                         Toast.makeText(this, "Marked as read", Toast.LENGTH_SHORT).show()
                         refreshTabCounters()
                         val kind = entityType.lowercase()
-                        val destination = when {
-                            kind.contains("submission") -> if (notificationType.contains("approved") || notificationType.contains("published")) "Approved" else "Reviews"
-                            kind == "movie" || kind == "film" || kind == "episode" -> "Library"
-                            kind.contains("creator") || kind.contains("application") -> "Applications"
-                            kind.contains("feedback") -> "Feedback"
-                            kind.contains("course") -> "Learn"
-                            else -> if (entityId.isNotBlank()) "Library" else "Overview"
-                        }
+                        val destination = targetTab.takeIf { it in setOf("Reviews", "Approved", "Library", "Applications", "Feedback", "Learn", "Creators", "Profile") }
+                            ?: when {
+                                kind.contains("submission") -> if (isCreator) "Library" else if (notificationType.contains("approved") || notificationType.contains("published")) "Approved" else "Reviews"
+                                kind == "movie" || kind == "film" || kind == "episode" -> "Library"
+                                kind.contains("creator") || kind.contains("application") -> "Applications"
+                                kind.contains("feedback") -> "Feedback"
+                                kind.contains("course") -> "Learn"
+                                else -> if (entityId.isNotBlank()) "Library" else "Overview"
+                            }
                         openTab(destination)
                     } else Toast.makeText(this, "Could not mark as read. Check permissions.", Toast.LENGTH_LONG).show()
                 }
