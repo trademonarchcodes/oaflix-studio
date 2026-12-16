@@ -21,8 +21,8 @@ object StudioPushSync {
         if (body != null) {
             connection.doOutput = true
             connection.setRequestProperty("Content-Type", "application/json")
-            if (method == "POST" && path.startsWith("/rest/v1/")) connection.setRequestProperty("Prefer", "resolution=merge-duplicates,return=minimal")
-            body.toString().byteInputStream().use { it.copyTo(connection.outputStream) }
+            if (method == "POST" && path.contains("on_conflict=")) connection.setRequestProperty("Prefer", "resolution=merge-duplicates,return=minimal")
+            connection.outputStream.use { output -> output.write(body.toString().toByteArray(Charsets.UTF_8)) }
         }
         val status = connection.responseCode
         val response = (if (status in 200..299) connection.inputStream else connection.errorStream)?.bufferedReader()?.use { it.readText() } ?: ""
