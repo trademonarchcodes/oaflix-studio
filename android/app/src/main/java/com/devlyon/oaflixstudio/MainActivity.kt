@@ -630,6 +630,60 @@ class MainActivity : Activity() {
         } else {
             nav.addView(menuItems, LinearLayout.LayoutParams(-1, -1))
         }
+        // Keep Sign out pinned at the bottom of the sidebar, separate from the scrolling navigation.
+        if (useSidebar) {
+            nav.addView(View(this).apply { setBackgroundColor(Color.rgb(63, 38, 43)) },
+                LinearLayout.LayoutParams(-1, dp(1)).apply {
+                    topMargin = dp(8)
+                    bottomMargin = dp(8)
+                })
+            val signOutTile = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(7), dp(7), dp(8), dp(7))
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(15).toFloat()
+                    setColor(Color.rgb(48, 19, 25))
+                    setStroke(dp(1), Color.rgb(119, 48, 59))
+                }
+                isClickable = true
+                isFocusable = true
+                contentDescription = "Sign out of OAFLIX Studio"
+                setOnClickListener {
+                    androidx.appcompat.app.AlertDialog.Builder(this@MainActivity)
+                        .setTitle("Sign out?")
+                        .setMessage("Are you sure you want to sign out of OAFLIX Studio?")
+                        .setNegativeButton("Cancel", null)
+                        .setPositiveButton("Sign out") { _, _ -> signOutStudio() }
+                        .show()
+                }
+            }
+            val signOutIcon = TextView(this).apply {
+                text = "⇥"
+                textSize = 23f
+                gravity = Gravity.CENTER
+                setTextColor(Color.rgb(255, 164, 164))
+                typeface = Typeface.create("sans-serif-black", Typeface.BOLD)
+                includeFontPadding = false
+            }
+            signOutTile.addView(signOutIcon, LinearLayout.LayoutParams(dp(42), dp(42)))
+            if (sidebarExpanded) {
+                signOutTile.addView(TextView(this).apply {
+                    text = "Sign out"
+                    textSize = 11.5f
+                    gravity = Gravity.CENTER_VERTICAL or Gravity.START
+                    setTextColor(Color.rgb(255, 190, 190))
+                    typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                    includeFontPadding = false
+                    setPadding(dp(11), 0, 0, 0)
+                }, LinearLayout.LayoutParams(0, -2, 1f))
+            }
+            nav.addView(signOutTile, LinearLayout.LayoutParams(-1, dp(54)).apply {
+                leftMargin = dp(2)
+                rightMargin = dp(2)
+                topMargin = dp(2)
+            })
+        }
         val items = when {
             isSuperAdmin -> listOf(
                 Triple("Overview", "⌂", "Overview"),
