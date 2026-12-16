@@ -91,3 +91,11 @@ This is an active implementation record. It does not claim the redesign is finis
 - Changed the shared button and panel defaults toward the reference's neutral charcoal surfaces.
 
 The signed production APK is still intentionally withheld until the remaining screens and the latest compile/QA checks are complete.
+
+
+- Added a Super Admin read-only Audit Logs screen using the existing `studio_audit_logs` table; its existing RLS policy limits reads to Super Admins.
+- Added direct Audit Logs navigation and a More-tools shortcut.
+- Added featured/unfeatured controls backed by the existing `movies.is_featured` field, available only to Super Admins.
+- Admin Total Viewers and Total Plays now use the selected analytics date range; creator/title totals remain current platform-state counts.
+- Fixed custom analytics ranges shorter than seven days so chart buckets do not duplicate events.
+- Confirmed the existing push Edge Function is a queue consumer requiring a server-side secret and a queue ID. The current Viewer notification schema requires a movie ID, so a general platform announcement cannot safely be bolted onto the existing release-notification path without a separate authorized announcement design. No insecure client-side service-role access was introduced.
