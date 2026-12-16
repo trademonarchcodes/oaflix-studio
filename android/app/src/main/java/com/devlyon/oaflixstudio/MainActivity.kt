@@ -92,6 +92,7 @@ class MainActivity : Activity() {
     private var updateActionButton: TextView? = null
     private var notificationBellBadge: TextView? = null
     private var unreadNotificationCount = 0
+    private var submissionInProgress = false
     private val notificationRefreshHandler = Handler(Looper.getMainLooper())
     private val notificationRefreshRunnable = object : Runnable {
         override fun run() {
@@ -320,6 +321,30 @@ class MainActivity : Activity() {
         c.disconnect()
         return status to response
     }
+    private fun friendlyBackendMessage(raw: String, fallback: String): String {
+        val value = raw.trim()
+        val lower = value.lowercase(Locale.ROOT)
+        return when {
+            value.isBlank() -> fallback
+            listOf("timeout", "timed out", "unable to resolve host", "unknownhost", "connection reset", "failed to connect", "network").any { lower.contains(it) } ->
+                "We couldn't connect. Check your internet connection and try again."
+            listOf("401", "unauthorized", "jwt", "token expired", "invalid login credentials").any { lower.contains(it) } ->
+                "Your session may have expired. Please sign in again."
+            listOf("403", "permission denied", "row-level security", "rls", "not allowed").any { lower.contains(it) } ->
+                "You don't have permission to complete this action. Please contact the OAFLIX team if you need help."
+            listOf("413", "payload too large", "file too large", "quota").any { lower.contains(it) } ->
+                "The file is too large to upload. Choose a smaller file and try again."
+            listOf("duplicate key", "unique constraint", "already exists").any { lower.contains(it) } ->
+                "This item may already exist. Check your Library before trying again."
+            listOf("pgrst", "postgrest", "postgres", "sqlstate", "supabase", "http ", "storageapi", "violates", "foreign key", "{", "stack trace").any { lower.contains(it) } ->
+                fallback
+            else -> value.take(220)
+        }
+    }
+
+    private fun friendlyErrorMessage(error: Throwable?, fallback: String): String =
+        friendlyBackendMessage(error?.message.orEmpty(), fallback)
+
     private fun showLogin(message: String = "") {
         shell()
         val wrap = column().apply { setPadding(dp(26), dp(44), dp(26), dp(24)) }
@@ -2097,12 +2122,17 @@ class MainActivity : Activity() {
         form.addView(text("Artwork: max 10 MB. Video: max 50 MB per file on the current Free-plan setup. Large full-length films are not supported on this limit.", 10f, muted))
         val status = text("", 12f, red)
         form.addView(status)
-        form.addView(button("SAVE METADATA DRAFT", {
-            saveNativeSubmission(titleInput, producerInput, directorInput, runtimeInput, introStartInput, introEndInput, synopsisInput, genresInput, ratingInput, status, false, requestedReleaseAt, contentType, parentTitle, parentTitles, introAsset, introAssets, seasonInput, episodeInput, partInput, episodeTitleInput)
-        }))
-        form.addView(button("UPLOAD & SUBMIT FOR REVIEW", {
-            saveNativeSubmission(titleInput, producerInput, directorInput, runtimeInput, introStartInput, introEndInput, synopsisInput, genresInput, ratingInput, status, true, requestedReleaseAt, contentType, parentTitle, parentTitles, introAsset, introAssets, seasonInput, episodeInput, partInput, episodeTitleInput)
-        }, true))
+        lateinit var submissionButtons: List<TextView>
+        submissionButtons = listOf(
+            button("SAVE METADATA DRAFT", {
+                saveNativeSubmission(titleInput, producerInput, directorInput, runtimeInput, introStartInput, introEndInput, synopsisInput, genresInput, ratingInput, status, false, requestedReleaseAt, contentType, parentTitle, parentTitles, introAsset, introAssets, seasonInput, episodeInput, partInput, episodeTitleInput, submissionButtons)
+            }),
+            button("UPLOAD & SUBMIT FOR REVIEW", {
+                saveNativeSubmission(titleInput, producerInput, directorInput, runtimeInput, introStartInput, introEndInput, synopsisInput, genresInput, ratingInput, status, true, requestedReleaseAt, contentType, parentTitle, parentTitles, introAsset, introAssets, seasonInput, episodeInput, partInput, episodeTitleInput, submissionButtons)
+            }, true)
+        )
+        form.addView(submissionButtons[0])
+        form.addView(submissionButtons[1])
         content.addView(form)
     }
 
@@ -2363,8 +2393,9 @@ class MainActivity : Activity() {
     private fun saveNativeSubmission(
         titleInput: EditText, producerInput: EditText, directorInput: EditText,
         runtimeInput: EditText, introStartInput: EditText, introEndInput: EditText, synopsisInput: EditText, genresInput: EditText,
-        ratingInput: EditText, status: TextView, upload: Boolean, requestedReleaseAt: String?, contentType: Spinner, parentTitle: Spinner, parentTitles: List<Pair<String,String>>, introAsset: Spinner, introAssets: List<Pair<String,String>>, seasonInput: EditText, episodeInput: EditText, partInput: EditText, episodeTitleInput: EditText
+        ratingInput: EditText, status: TextView, upload: Boolean, requestedReleaseAt: String?, contentType: Spinner, parentTitle: Spinner, parentTitles: List<Pair<String,String>>, introAsset: Spinner, introAssets: List<Pair<String,String>>, seasonInput: EditText, episodeInput: EditText, partInput: EditText, episodeTitleInput: EditText, actionButtons: List<TextView>
     ) {
+        if (submissionInProgress) return
         val titleValue = titleInput.text.toString().trim()
         val producerValue = producerInput.text.toString().trim()
         val type = when (contentType.selectedItemPosition) {
@@ -2456,8 +2487,14 @@ class MainActivity : Activity() {
                 }
             }
         }
+        submissionInProgress = true
+        actionButtons.forEachIndexed { index, actionButton ->
+            actionButton.isEnabled = false
+            actionButton.alpha = 0.72f
+            actionButton.text = if (upload && index == 1) "SUBMITTING…" else if (!upload && index == 0) "SAVING…" else actionButton.text.toString()
+        }
         status.setTextColor(muted)
-        status.text = if (upload) "Preparing your submission…" else "Saving draft…"
+        status.text = if (upload) "Submitting your submission… Please keep OAFLIX Studio open." else "Saving your draft…"
         thread {
             try {
                 val payload = JSONObject()
@@ -2588,8 +2625,15 @@ class MainActivity : Activity() {
                     if (updateCode !in 200..299) throw Exception("Files uploaded but submission could not enter review: " + updateRaw.take(180))
                 }
                 runOnUiThread {
+                    submissionInProgress = false
+                    actionButtons.forEachIndexed { index, actionButton ->
+                        actionButton.isEnabled = false
+                        actionButton.alpha = 0.72f
+                        if (upload && index == 1) actionButton.text = "SUBMITTED ✓"
+                        if (!upload && index == 0) actionButton.text = "DRAFT SAVED ✓"
+                    }
                     status.setTextColor(Color.rgb(110, 220, 150))
-                    status.text = if (upload) "Upload complete. Your film is now in the review queue." else "Draft saved. You can finish the upload later."
+                    status.text = if (upload) "Success! Your submission has been received and is now awaiting review." else "Success! Your draft has been saved. You can find it in your Library."
                     if (upload) {
                         selectedPosterUri = null; selectedVideoUri = null; selectedPublisherIntroUri = null
                         renditionUris.clear(); subtitleUris.clear(); audioUris.clear()
@@ -2598,7 +2642,10 @@ class MainActivity : Activity() {
                     }
                 }
             } catch (e: Exception) {
-                runOnUiThread { status.setTextColor(red); status.text = e.message ?: "Submission failed." }
+                runOnUiThread {
+                    status.setTextColor(red)
+                    status.text = friendlyErrorMessage(e, "We couldn't confirm that your submission went through. Check My Submissions before trying again.")
+                }
             }
         }
     }
