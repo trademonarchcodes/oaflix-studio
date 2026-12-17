@@ -182,6 +182,8 @@ class MainActivity : Activity() {
     private var unreadNotificationCount = 0
     private var submissionInProgress = false
     private var seriesCreationInProgress = false
+    private var preferredEpisodeParentKey: String? = null
+    private var openingEpisodeSubmission = false
     private var refreshActionButton: TextView? = null
     private val notificationRefreshHandler = Handler(Looper.getMainLooper())
     private val notificationRefreshRunnable = object : Runnable {
@@ -1850,8 +1852,9 @@ class MainActivity : Activity() {
             }
             "Upload Content" -> {
                 addSubpageBackButton()
-                heading("Upload a film or episode", "Choose the parent series and episode number separately from the video file.")
-                showNativeSubmissionForm()
+                heading(if (openingEpisodeSubmission) "Add an episode" else "Upload a movie", if (openingEpisodeSubmission) "Add an episode directly to the selected series." else "Upload a movie with its artwork and video.")
+                showNativeSubmissionForm(forceEpisode = openingEpisodeSubmission)
+                openingEpisodeSubmission = false
             }
             "Series" -> {
                 addSubpageBackButton()
@@ -2199,7 +2202,7 @@ class MainActivity : Activity() {
     }
 
 
-    private fun showNativeSubmissionForm() {
+    private fun showNativeSubmissionForm(forceEpisode: Boolean = false) {
         val draftKey = "submission_$userId"
         val savedDraft = runCatching { JSONObject(workDraftPrefs.getString(draftKey, "{}") ?: "{}") }.getOrDefault(JSONObject())
         val form = column().apply {
@@ -2244,7 +2247,7 @@ class MainActivity : Activity() {
         val ratingInput = field("Content rating (e.g. 13+)")
         val contentType = Spinner(this).apply {
             adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item,
-                listOf("Movie", "Series", "Episode in a Series", "Movie Part", "Animation", "Short Clip", "Sermon"))
+                if (forceEpisode) listOf("Episode in a Series") else listOf("Movie", "Series", "Movie Part", "Animation", "Sermon"))
         }
         val parentTitle = Spinner(this)
         val parentLoadStatus = text("Loading available parent titles…", 10f, muted)
@@ -2265,13 +2268,15 @@ class MainActivity : Activity() {
         form.addView(text("Save a draft as you work, or upload your assets and send the complete package for review.", 11f, muted).apply {
             setLineSpacing(dp(2).toFloat(), 1f); setPadding(0, 0, 0, dp(13))
         })
-        form.addView(text("01  /  CONTENT STRUCTURE", 9f, redSoft, true).apply { setPadding(0, dp(8), 0, dp(5)) })
-        form.addView(text("CONTENT TYPE", 9f, muted, true).apply { setPadding(0, dp(7), 0, dp(4)) })
-        form.addView(contentType, LinearLayout.LayoutParams(-1, dp(52)))
+        form.addView(text(if (forceEpisode) "ADD EPISODE TO SERIES" else "01  /  CONTENT STRUCTURE", 9f, redSoft, true).apply { setPadding(0, dp(8), 0, dp(5)) })
+        if (!forceEpisode) {
+            form.addView(text("CONTENT TYPE", 9f, muted, true).apply { setPadding(0, dp(7), 0, dp(4)) })
+            form.addView(contentType, LinearLayout.LayoutParams(-1, dp(52)))
+        } else form.addView(text("This episode will be attached to the series you selected.", 11f, muted))
         form.addView(text("SELECT A SERIES FOR THIS EPISODE", 9f, muted, true).apply { setPadding(0, dp(7), 0, dp(4)) })
         form.addView(parentTitle, LinearLayout.LayoutParams(-1, dp(52)))
         form.addView(parentLoadStatus)
-        form.addView(text("Choose “Episode in a Series” above to attach this submission to an existing draft, pending or published series. Then select the series here and enter its season and episode numbers.", 10f, muted).apply { setPadding(0, dp(2), 0, dp(5)) })
+        if (!forceEpisode) form.addView(text("Episodes are added from inside Series. Choose the series and enter its season and episode numbers.", 10f, muted).apply { setPadding(0, dp(2), 0, dp(5)) })
         form.addView(text("OPTIONAL PUBLISHER INTRO / RECAP · SKIPPABLE", 9f, redSoft, true).apply { setPadding(0, dp(10), 0, dp(4)) })
         form.addView(introAsset, LinearLayout.LayoutParams(-1, dp(52)))
         form.addView(introAssetStatus)
@@ -2347,8 +2352,11 @@ class MainActivity : Activity() {
                         parentTitle.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, labels).also {
                             it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
                         }
-                        parentTitle.setSelection(0, false)
+                        val preferred = preferredEpisodeParentKey
+                        val preferredIndex = preferred?.let { key -> parentTitles.indexOfFirst { it.first == key } } ?: -1
+                        parentTitle.setSelection(if (forceEpisode && preferredIndex >= 0) preferredIndex + 1 else 0, false)
                         parentTitle.minimumHeight = dp(52)
+                        if (forceEpisode && preferredIndex >= 0) preferredEpisodeParentKey = null
                         parentLoadStatus.text = if (parentTitles.isEmpty()) "No series submissions or published movies found." else "${parentTitles.size} parent title(s) available. Draft and pending series can be selected now."
                         introAssets.clear()
                         introAssets.addAll(introFound)
@@ -2444,7 +2452,7 @@ class MainActivity : Activity() {
         episodeInput.setText(savedDraft.optString("episode"))
         partInput.setText(savedDraft.optString("part"))
         episodeTitleInput.setText(savedDraft.optString("episodeTitle"))
-        contentType.setSelection(savedDraft.optInt("contentType", 0).coerceIn(0, 6))
+        contentType.setSelection(if (forceEpisode) 0 else savedDraft.optInt("contentType", 0).coerceIn(0, 4))
         requestedReleaseAt = savedDraft.optString("releaseAt").takeIf { it.isNotBlank() }
         if (!requestedReleaseAt.isNullOrBlank()) releaseDateStatus.text = "Preferred release date restored."
         fun restoreUri(value: String): Uri? = runCatching {
@@ -2847,13 +2855,12 @@ class MainActivity : Activity() {
         if (submissionInProgress) return
         val titleValue = titleInput.text.toString().trim()
         val producerValue = producerInput.text.toString().trim()
-        val type = when (contentType.selectedItemPosition) {
-            1 -> "series"
-            2 -> "episode"
-            3 -> "movie_part"
-            4 -> "animation"
-            5 -> "short_clip"
-            6 -> "sermon"
+        val type = when (contentType.selectedItem?.toString()) {
+            "Series" -> "series"
+            "Episode in a Series" -> "episode"
+            "Movie Part" -> "movie_part"
+            "Animation" -> "animation"
+            "Sermon" -> "sermon"
             else -> "movie"
         }
         val parentKey = parentTitles.getOrNull(parentTitle.selectedItemPosition - 1)?.first
@@ -3457,7 +3464,7 @@ class MainActivity : Activity() {
         content.addView(loading)
         thread {
             try {
-                val result = request("/rest/v1/movie_submissions?select=id,title,status,created_at&publisher_id=eq.$userId&content_type=eq.series&order=created_at.desc&limit=100")
+                val result = request("/rest/v1/movie_submissions?select=id,title,status,movie_id,created_at&publisher_id=eq.$userId&content_type=eq.series&order=created_at.desc&limit=100")
                 val rows = JSONArray(result.second)
                 runOnUiThread {
                     content.removeView(loading)
@@ -3470,7 +3477,15 @@ class MainActivity : Activity() {
                         val row = rows.getJSONObject(i)
                         val card = column().apply { setPadding(dp(14), dp(12), dp(14), dp(12)); background = surface(panel) }
                         card.addView(text(row.optString("title", "Untitled series"), 15f, white, true))
-                        card.addView(text(row.optString("status", "draft").uppercase() + "  •  SERIES TITLE", 9f, redSoft, true))
+                        card.addView(text(row.optString("status", "draft").uppercase() + "  •  SERIES", 9f, redSoft, true))
+                        val seriesId = row.optString("movie_id").takeIf { it.isNotBlank() && it != "null" }
+                        val submissionId = row.optString("id")
+                        val parentKey = if (seriesId != null) "series:$seriesId" else "submission:$submissionId"
+                        card.addView(button("＋  ADD EPISODE TO THIS SERIES", {
+                            preferredEpisodeParentKey = parentKey
+                            openingEpisodeSubmission = true
+                            openTab("Upload Content")
+                        }, true), LinearLayout.LayoutParams(-1, dp(46)).apply { topMargin = dp(10) })
                         content.addView(card, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
                     }
                 }
