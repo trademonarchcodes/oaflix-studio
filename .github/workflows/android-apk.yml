@@ -7,6 +7,11 @@ on:
         required: true
         default: "1.0.1"
         type: string
+      mandatory_update:
+        description: "Mark this release as mandatory for existing Studio installs"
+        required: true
+        default: false
+        type: boolean
   push:
     branches: [main]
     paths:
@@ -147,11 +152,13 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           STUDIO_BUILD: ${{ github.run_number }}
           STUDIO_VERSION: ${{ github.event.inputs.version_name || format('1.0.{0}', github.run_number) }}
+          STUDIO_MANDATORY: ${{ github.event.inputs.mandatory_update || 'false' }}
         run: |
           cat > update.json <<EOF
           {
             "version": "OAFLIX Studio ${STUDIO_VERSION}",
             "versionCode": ${STUDIO_BUILD},
+            "mandatory": ${STUDIO_MANDATORY},
             "apkUrl": "https://github.com/trademonarchcodes/oaflix-studio/releases/download/studio-android-build-${STUDIO_BUILD}/OAFLIX-Studio-Android.apk"
           }
           EOF
