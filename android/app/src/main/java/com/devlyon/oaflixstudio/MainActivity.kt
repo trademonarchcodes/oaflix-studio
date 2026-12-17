@@ -5154,7 +5154,7 @@ class MainActivity : Activity() {
                 val deferCount = updatePrefs.getInt("defer_count", 0)
                 val lastDeferredVersion = updatePrefs.getString("last_deferred_version", "").orEmpty()
                 latestStudioForcedByDeferrals = build > BuildConfig.VERSION_CODE &&
-                    deferCount >= 3 && lastDeferredVersion.isNotBlank() && lastDeferredVersion != tag
+                    StudioUpdateDeferralPolicy.requiresMandatoryUpdate(deferCount, lastDeferredVersion, tag)
                 latestStudioMandatory = build > BuildConfig.VERSION_CODE && (mandatory || latestStudioForcedByDeferrals)
                 mandatoryUpdatePending = latestStudioMandatory
                 if (build <= BuildConfig.VERSION_CODE) {
