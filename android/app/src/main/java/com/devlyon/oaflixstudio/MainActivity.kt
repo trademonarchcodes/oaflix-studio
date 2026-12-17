@@ -237,6 +237,7 @@ class MainActivity : Activity() {
     private val publisherIntroPickerCode = 4201
     private val renditionUris = linkedMapOf<String, Uri>()
     private val subtitleUris = linkedMapOf<String, Uri>()
+    private val submissionSubtitleStatusViews = mutableMapOf<String, TextView>()
     private val audioUris = linkedMapOf<String, Uri>()
     private lateinit var posterFileStatus: TextView
     private lateinit var videoFileStatus: TextView
@@ -2394,10 +2395,10 @@ class MainActivity : Activity() {
         }
         form.addView(text("SUBTITLE TRACKS · SRT OR WEBVTT", 9f, redSoft, true).apply { setPadding(0, dp(14), 0, dp(3)) })
         form.addView(text("Upload subtitles for this movie or episode. Analyst exports both .srt and .vtt; SRT files are converted to WebVTT automatically so the Viewer can play them.", 10f, muted).apply { setPadding(0, 0, 0, dp(5)) })
-        val subtitleStatus = mutableMapOf<String, TextView>()
+        submissionSubtitleStatusViews.clear()
         subtitlePickerCodes.forEach { (language, code) ->
             val label = text("$language subtitles: not added", 10f, muted)
-            subtitleStatus[language] = label
+            submissionSubtitleStatusViews[language] = label
             form.addView(button("UPLOAD $language SUBTITLES (.SRT / .VTT)", { chooseSubmissionFile(code, "*/*") }))
             form.addView(label)
         }
@@ -2612,7 +2613,10 @@ class MainActivity : Activity() {
             runOnUiThread { brandIntroFileStatus?.text = displayFile(uri) }
         } else {
             renditionPickerCodes.entries.firstOrNull { it.value == requestCode }?.let { renditionUris[it.key] = uri }
-            subtitlePickerCodes.entries.firstOrNull { it.value == requestCode }?.let { subtitleUris[it.key] = uri }
+            subtitlePickerCodes.entries.firstOrNull { it.value == requestCode }?.let {
+                subtitleUris[it.key] = uri
+                runOnUiThread { submissionSubtitleStatusViews[it.key]?.text = it.key + " subtitles selected: " + displayFile(uri) }
+            }
             audioPickerCodes.entries.firstOrNull { it.value == requestCode }?.let { audioUris[it.key] = uri }
             if (::posterFileStatus.isInitialized) {
                 val selected = renditionPickerCodes.entries.firstOrNull { it.value == requestCode }?.key
@@ -3045,6 +3049,7 @@ class MainActivity : Activity() {
                     if (upload) {
                         selectedPosterUri = null; selectedVideoUri = null; selectedPublisherIntroUri = null
                         renditionUris.clear(); subtitleUris.clear(); audioUris.clear()
+                        submissionSubtitleStatusViews.values.forEach { it.text = "Subtitle file: not added" }
                         posterFileStatus.text = "No cover artwork selected"; videoFileStatus.text = "No video selected"
                         publisherIntroFileStatus?.text = "No creator intro video selected."
                     }
