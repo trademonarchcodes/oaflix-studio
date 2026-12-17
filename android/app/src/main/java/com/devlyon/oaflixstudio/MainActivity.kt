@@ -1916,6 +1916,7 @@ class MainActivity : Activity() {
     private fun showStudioTourStop() {
         val stops = studioTourStops()
         if (studioPracticalTourStep >= stops.size) {
+            getSharedPreferences("oaflix_studio_tour", MODE_PRIVATE).edit().putBoolean("complete", true).apply()
             studioPracticalTourStep = -1
             renderTab(currentTab)
             Toast.makeText(this, "Studio walkthrough complete.", Toast.LENGTH_LONG).show()
@@ -1945,6 +1946,7 @@ class MainActivity : Activity() {
             showStudioTourStop()
         }, true), LinearLayout.LayoutParams(0, dp(44), 1f))
         actions.addView(button("EXIT", {
+            getSharedPreferences("oaflix_studio_tour", MODE_PRIVATE).edit().putBoolean("complete", true).apply()
             studioPracticalTourStep = -1
             renderTab(currentTab)
         }, false), LinearLayout.LayoutParams(dp(90), dp(44)).apply { leftMargin = dp(8) })
