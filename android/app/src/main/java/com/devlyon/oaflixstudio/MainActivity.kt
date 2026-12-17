@@ -1879,7 +1879,9 @@ class MainActivity : Activity() {
                 content.addView(text("OAFLIX Studio • Designed for the people behind the stories.", 10f, muted).apply { setPadding(0, dp(16), 0, 0) })
             }
         }
-       
+        addStudioTourCard()
+    }
+
     private data class StudioTourStop(val tab: String, val title: String, val task: String)
     private fun studioTourStops(): List<StudioTourStop> = if (isSuperAdmin) listOf(
         StudioTourStop("Overview", "Your control room", "Explore the dashboard and use Refresh."),
