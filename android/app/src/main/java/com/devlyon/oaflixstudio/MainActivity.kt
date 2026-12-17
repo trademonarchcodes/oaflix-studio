@@ -1,6 +1,11 @@
 package com.devlyon.oaflixstudio
 
 import android.app.Activity
+import com.google.android.play.core.appupdate.AppUpdateInfo
+import com.google.android.play.core.appupdate.AppUpdateManager
+import com.google.android.play.core.appupdate.AppUpdateManagerFactory
+import com.google.android.play.core.install.model.AppUpdateType
+import com.google.android.play.core.install.model.UpdateAvailability
 import android.app.AlertDialog
 import com.devlyon.oaflixstudio.BuildConfig
 import android.app.DownloadManager
@@ -85,6 +90,13 @@ class MainActivity : Activity() {
     private val metricValueViews = mutableMapOf<String, TextView>()
     private var selectedPosterUri: Uri? = null
     private var seriesCoverStatus: TextView? = null
+    private val playStoreInstalled: Boolean get() = runCatching {
+        if (Build.VERSION.SDK_INT >= 30) packageManager.getInstallSourceInfo(packageName).installingPackageName == "com.android.vending"
+        else @Suppress("DEPRECATION") packageManager.getInstallerPackageName(packageName) == "com.android.vending"
+    }.getOrDefault(false)
+    private val playUpdateManager: AppUpdateManager by lazy { AppUpdateManagerFactory.create(this) }
+    private var playUpdateInfo: AppUpdateInfo? = null
+    private val playUpdateRequestCode = 8410
     private var studioDownloadManager: DownloadManager? = null
     private var studioDownloadId: Long = -1L
     private var analystDownloadId: Long = -1L
@@ -5192,6 +5204,32 @@ class MainActivity : Activity() {
         }
     }
     private fun checkForUpdate(silent: Boolean = false) {
+        if (playStoreInstalled) {
+            if (!silent) Toast.makeText(this, "Checking Google Play for Studio updates…", Toast.LENGTH_SHORT).show()
+            playUpdateManager.appUpdateInfo
+                .addOnSuccessListener { info ->
+                    playUpdateInfo = info
+                    if (info.updateAvailability() == UpdateAvailability.UPDATE_AVAILABLE &&
+                        info.isUpdateTypeAllowed(AppUpdateType.IMMEDIATE)) {
+                        latestStudioBuild = info.availableVersionCode()
+                        latestStudioTag = "Google Play build " + info.availableVersionCode()
+                        latestStudioApkUrl = ""
+                        latestStudioMandatory = info.updatePriority() >= 4
+                        mandatoryUpdatePending = latestStudioMandatory
+                        updateStatusText?.text = "Update available on Google Play: " + info.availableVersionCode()
+                        showStudioUpdateDialog(latestStudioBuild, latestStudioMandatory)
+                    } else if (info.updateAvailability() == UpdateAvailability.DEVELOPER_TRIGGERED_UPDATE_IN_PROGRESS) {
+                        playUpdateManager.startUpdateFlowForResult(info, AppUpdateType.IMMEDIATE, this, playUpdateRequestCode)
+                    } else {
+                        updateStatusText?.text = "You are using the latest published Studio version."
+                    }
+                }
+                .addOnFailureListener { error ->
+                    updateStatusText?.text = error.message ?: "Google Play update check failed. Try again."
+                    if (!silent) Toast.makeText(this, updateStatusText?.text ?: "Update check failed.", Toast.LENGTH_LONG).show()
+                }
+            return
+        }
         if (!silent) Toast.makeText(this, "Checking for OAFLIX Studio updates…", Toast.LENGTH_SHORT).show()
         thread {
             try {
@@ -5276,6 +5314,16 @@ class MainActivity : Activity() {
     }
 
     private fun downloadStudioUpdate() {
+        if (playStoreInstalled) {
+            val info = playUpdateInfo
+            if (info == null) { checkForUpdate(); return }
+            if (info.updateAvailability() == UpdateAvailability.UPDATE_AVAILABLE && info.isUpdateTypeAllowed(AppUpdateType.IMMEDIATE)) {
+                playUpdateManager.startUpdateFlowForResult(info, AppUpdateType.IMMEDIATE, this, playUpdateRequestCode)
+            } else {
+                Toast.makeText(this, "Google Play cannot start this update right now. Please try again shortly.", Toast.LENGTH_LONG).show()
+            }
+            return
+        }
         try {
             if (latestStudioApkUrl.isBlank()) { checkForUpdate(); return }
             val request = DownloadManager.Request(Uri.parse(latestStudioApkUrl))
@@ -5298,6 +5346,13 @@ class MainActivity : Activity() {
     }
 
     private fun downloadAnalystApk() {
+        if (playStoreInstalled) {
+            val market = Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=com.devlyon.oaflixanalyst"))
+            runCatching { startActivity(market) }.onFailure {
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=com.devlyon.oaflixanalyst")))
+            }
+            return
+        }
         try {
             val manager = studioDownloadManager ?: (getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager).also { studioDownloadManager = it }
             if (analystDownloadId >= 0L) manager.remove(analystDownloadId)
