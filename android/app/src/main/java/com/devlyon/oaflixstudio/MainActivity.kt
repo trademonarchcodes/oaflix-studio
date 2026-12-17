@@ -2214,7 +2214,8 @@ class MainActivity : Activity() {
         runtimeInput.inputType = 2
         val introStartInput = field("Intro start time in seconds (optional)").apply { inputType = 2 }
         val introEndInput = field("Intro end time in seconds (optional)").apply { inputType = 2 }
-        val synopsisInput = field("Synopsis", true)
+        val contentWarningsInput = field("Content advisories (e.g. violence, smoking, faith-based themes)", true)
+        val synopsisInput = field("Full synopsis", true)
         val genresInput = field("Choose genres from the admin-managed list").apply { isFocusable = false; isClickable = true }
         genresInput.setOnClickListener {
             thread {
@@ -2351,8 +2352,8 @@ class MainActivity : Activity() {
         loadParentTitles()
         form.addView(text("02  /  TITLE DETAILS", 9f, redSoft, true).apply { setPadding(0, dp(16), 0, dp(2)) })
         form.addView(text("Add the information viewers will see on OAFLIX.", 11f, muted).apply { setPadding(0, 0, 0, dp(4)) })
-        listOf(titleInput, producerInput, directorInput, runtimeInput, introStartInput, introEndInput, synopsisInput, genresInput, ratingInput).forEach { input ->
-            form.addView(input, LinearLayout.LayoutParams(-1, if (input === synopsisInput) dp(110) else dp(52)).apply { topMargin = dp(9) })
+        listOf(titleInput, producerInput, directorInput, runtimeInput, introStartInput, introEndInput, contentWarningsInput, synopsisInput, genresInput, ratingInput).forEach { input ->
+            form.addView(input, LinearLayout.LayoutParams(-1, if (input === synopsisInput || input === contentWarningsInput) dp(96) else dp(52)).apply { topMargin = dp(9) })
         }
         syncTypeFields()
         posterFileStatus = text("No cover artwork selected", 11f, muted)
@@ -2413,6 +2414,7 @@ class MainActivity : Activity() {
         runtimeInput.setText(savedDraft.optString("runtime"))
         introStartInput.setText(savedDraft.optString("introStart"))
         introEndInput.setText(savedDraft.optString("introEnd"))
+        contentWarningsInput.setText(savedDraft.optJSONArray("contentWarnings")?.let { a -> (0 until a.length()).joinToString("\n") { a.optString(it) } } ?: savedDraft.optString("contentWarnings"))
         synopsisInput.setText(savedDraft.optString("synopsis"))
         genresInput.setText(savedDraft.optString("genres"))
         ratingInput.setText(savedDraft.optString("rating"))
@@ -2437,7 +2439,7 @@ class MainActivity : Activity() {
                 .put("title", titleInput.text.toString()).put("producer", producerInput.text.toString())
                 .put("director", directorInput.text.toString()).put("runtime", runtimeInput.text.toString())
                 .put("introStart", introStartInput.text.toString()).put("introEnd", introEndInput.text.toString())
-                .put("synopsis", synopsisInput.text.toString()).put("genres", genresInput.text.toString())
+                .put("contentWarnings", contentWarningsInput.text.toString()).put("synopsis", synopsisInput.text.toString()).put("genres", genresInput.text.toString())
                 .put("rating", ratingInput.text.toString()).put("season", seasonInput.text.toString())
                 .put("episode", episodeInput.text.toString()).put("part", partInput.text.toString())
                 .put("episodeTitle", episodeTitleInput.text.toString()).put("contentType", contentType.selectedItemPosition)
@@ -2449,7 +2451,7 @@ class MainActivity : Activity() {
         }
         persistSubmissionDraft = { persistDraftNow() }
         listOf(titleInput, producerInput, directorInput, runtimeInput, introStartInput, introEndInput,
-            synopsisInput, genresInput, ratingInput, seasonInput, episodeInput, partInput, episodeTitleInput).forEach { input ->
+            contentWarningsInput, synopsisInput, genresInput, ratingInput, seasonInput, episodeInput, partInput, episodeTitleInput).forEach { input ->
             input.addTextChangedListener(object : android.text.TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
                 override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { persistDraftNow() }
@@ -2465,10 +2467,10 @@ class MainActivity : Activity() {
         lateinit var submissionButtons: List<TextView>
         submissionButtons = listOf(
             button("SAVE METADATA DRAFT", {
-                saveNativeSubmission(titleInput, producerInput, directorInput, runtimeInput, introStartInput, introEndInput, synopsisInput, genresInput, ratingInput, status, false, requestedReleaseAt, contentType, parentTitle, parentTitles, introAsset, introAssets, seasonInput, episodeInput, partInput, episodeTitleInput, submissionButtons)
+                saveNativeSubmission(titleInput, producerInput, directorInput, runtimeInput, introStartInput, introEndInput, contentWarningsInput, synopsisInput, genresInput, ratingInput, status, false, requestedReleaseAt, contentType, parentTitle, parentTitles, introAsset, introAssets, seasonInput, episodeInput, partInput, episodeTitleInput, submissionButtons)
             }),
             button("UPLOAD & SUBMIT FOR REVIEW", {
-                saveNativeSubmission(titleInput, producerInput, directorInput, runtimeInput, introStartInput, introEndInput, synopsisInput, genresInput, ratingInput, status, true, requestedReleaseAt, contentType, parentTitle, parentTitles, introAsset, introAssets, seasonInput, episodeInput, partInput, episodeTitleInput, submissionButtons)
+                saveNativeSubmission(titleInput, producerInput, directorInput, runtimeInput, introStartInput, introEndInput, contentWarningsInput, synopsisInput, genresInput, ratingInput, status, true, requestedReleaseAt, contentType, parentTitle, parentTitles, introAsset, introAssets, seasonInput, episodeInput, partInput, episodeTitleInput, submissionButtons)
             }, true)
         )
         form.addView(submissionButtons[0])
@@ -2778,7 +2780,7 @@ class MainActivity : Activity() {
     }
     private fun saveNativeSubmission(
         titleInput: EditText, producerInput: EditText, directorInput: EditText,
-        runtimeInput: EditText, introStartInput: EditText, introEndInput: EditText, synopsisInput: EditText, genresInput: EditText,
+        runtimeInput: EditText, introStartInput: EditText, introEndInput: EditText, contentWarningsInput: EditText, synopsisInput: EditText, genresInput: EditText,
         ratingInput: EditText, status: TextView, upload: Boolean, requestedReleaseAt: String?, contentType: Spinner, parentTitle: Spinner, parentTitles: List<Pair<String,String>>, introAsset: Spinner, introAssets: List<Pair<String,String>>, seasonInput: EditText, episodeInput: EditText, partInput: EditText, episodeTitleInput: EditText, actionButtons: List<TextView>
     ) {
         if (submissionInProgress) return
@@ -2887,6 +2889,7 @@ class MainActivity : Activity() {
                     .put("publisher_id", userId)
                     .put("title", titleValue)
                     .put("producer", producerValue)
+                    .put("content_warnings", JSONArray(contentWarningsInput.text.toString().split(Regex("[\\n,]")).map { it.trim() }.filter { it.isNotBlank() }))
                     .put("synopsis", synopsisInput.text.toString().trim())
                     .put("director", directorInput.text.toString().trim().ifBlank { JSONObject.NULL })
                     .put("runtime_minutes", runtimeInput.text.toString().trim().toIntOrNull() ?: JSONObject.NULL)
@@ -3482,12 +3485,13 @@ class MainActivity : Activity() {
         }
         val title=field(item.optString("title"),"Film title")
         val producer=field(item.optString("producer"),"Producer / studio")
-        val synopsis=field(item.optString("synopsis"),"Synopsis",true)
+        val contentWarnings=field(item.optJSONArray("content_warnings")?.let { a -> (0 until a.length()).joinToString("\n") { a.optString(it) } } ?: "", "Content advisories / viewer guidance",true)
+        val synopsis=field(item.optString("synopsis"),"Full synopsis",true)
         val posterLabel=text("No replacement artwork selected",10f,muted)
         val videoLabel=text("No replacement video selected",10f,muted)
         val progress=text("Saving your changes…",11f,muted)
         wrap.addView(text("Edit your own unapproved submission. Saving does not approve or publish it.",11f,muted))
-        listOf(title,producer,synopsis).forEach { wrap.addView(it,LinearLayout.LayoutParams(-1,if(it===synopsis)dp(100) else dp(50)).apply{bottomMargin=dp(8)}) }
+        listOf(title,producer,contentWarnings,synopsis).forEach { wrap.addView(it,LinearLayout.LayoutParams(-1,if(it===synopsis || it===contentWarnings)dp(90) else dp(50)).apply{bottomMargin=dp(8)}) }
         wrap.addView(button("CHOOSE REPLACEMENT COVER",{chooseSubmissionFile(posterPickerCode,"image/*");posterLabel.text="Choose artwork in the file picker."}))
         wrap.addView(posterLabel)
         if(item.optString("content_type")!="series"){
@@ -3509,7 +3513,7 @@ class MainActivity : Activity() {
                     try {
                         val folder="$userId/studio/$id"; val patch=JSONObject()
                             .put("title",title.text.toString().trim()).put("producer",producer.text.toString().trim())
-                            .put("synopsis",synopsis.text.toString().trim()).put("description",synopsis.text.toString().trim())
+                            .put("content_warnings",JSONArray(contentWarnings.text.toString().split(Regex("[\\n,]")).map { it.trim() }.filter { it.isNotBlank() })).put("synopsis",synopsis.text.toString().trim())
                             .put("updated_at",java.time.Instant.now().toString())
                         if(poster!=null){
                             val mime=contentResolver.getType(poster)?: "image/jpeg"
