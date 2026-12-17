@@ -2393,9 +2393,13 @@ class MainActivity : Activity() {
             }.show()
         }))
         form.addView(releaseDateStatus)
-        form.addView(button("CHOOSE POSTER ARTWORK · WITH TITLE", { chooseSubmissionFile(posterPickerCode, "image/*") }))
+        form.addView(text("REQUIRED IMAGE 1 · POSTER ARTWORK · WITH TITLE", 11f, redSoft, true).apply { setPadding(0, dp(12), 0, dp(3)) })
+        form.addView(text("Portrait 2:3 · Recommended size: 1000 × 1500 px · JPG, PNG or WebP · Max 10 MB. The movie/series title must appear on this artwork.", 10f, muted))
+        form.addView(button("CHOOSE POSTER ARTWORK (REQUIRED)", { chooseSubmissionFile(posterPickerCode, "image/*") }))
         form.addView(posterFileStatus)
-        form.addView(button("CHOOSE FEATURED BACKDROP · NO TITLE", { chooseSubmissionFile(backdropPickerCode, "image/*") }))
+        form.addView(text("REQUIRED IMAGE 2 · FEATURED BACKDROP · NO TITLE", 11f, redSoft, true).apply { setPadding(0, dp(12), 0, dp(3)) })
+        form.addView(text("Landscape 16:9 · Recommended size: 1920 × 1080 px · JPG, PNG or WebP · Max 10 MB. Do NOT place the movie/series title or text on this image.", 10f, muted))
+        form.addView(button("CHOOSE FEATURED BACKDROP (REQUIRED)", { chooseSubmissionFile(backdropPickerCode, "image/*") }))
         form.addView(backdropFileStatus)
         form.addView(button("CHOOSE VIDEO FILE", { chooseSubmissionFile(videoPickerCode, "video/*") }))
         form.addView(videoFileStatus)
@@ -2858,8 +2862,8 @@ class MainActivity : Activity() {
         val poster = selectedPosterUri
         val backdrop = selectedBackdropUri
         val video = selectedVideoUri
-        if (upload && (poster == null || (video == null && type != "series"))) {
-            status.text = if (type == "series") "Choose cover artwork for the series." else "Choose both cover artwork and a video before submitting."; return
+        if (upload && (poster == null || backdrop == null || (video == null && type != "series"))) {
+            status.text = "Both images are compulsory: add poster artwork WITH title (2:3 portrait, 1000 × 1500 px) AND featured backdrop WITHOUT title/text (16:9 landscape, 1920 × 1080 px). Also add the video for non-series submissions."; return
         }
         if (upload && requestedReleaseAt.isNullOrBlank()) {
             status.text = "Choose your preferred release date before submitting."; return
@@ -2872,12 +2876,16 @@ class MainActivity : Activity() {
         }
         if (upload) {
             val posterSize = fileSize(poster!!)
+            val backdropSize = fileSize(backdrop!!)
             val videoSize = video?.let { fileSize(it) } ?: 0L
-            if (posterSize > 10L * 1024 * 1024) { status.text = "Cover artwork must be 10 MB or smaller."; return }
+            if (posterSize > 10L * 1024 * 1024) { status.text = "Poster artwork must be 10 MB or smaller."; return }
+            if (backdropSize > 10L * 1024 * 1024) { status.text = "Featured backdrop must be 10 MB or smaller."; return }
             if (videoSize > 2L * 1024 * 1024 * 1024) { status.text = "Selected video is too large to process on this device (maximum 2 GB)."; return }
             val posterType = contentResolver.getType(poster) ?: ""
+            val backdropType = contentResolver.getType(backdrop) ?: ""
             val videoType = video?.let { contentResolver.getType(it) } ?: ""
-            if (posterType !in listOf("image/jpeg", "image/png", "image/webp")) { status.text = "Cover must be JPG, PNG or WebP."; return }
+            if (posterType !in listOf("image/jpeg", "image/png", "image/webp")) { status.text = "Poster artwork must be JPG, PNG or WebP."; return }
+            if (backdropType !in listOf("image/jpeg", "image/png", "image/webp")) { status.text = "Featured backdrop must be JPG, PNG or WebP."; return }
             if (type != "series" && videoType !in listOf("video/mp4", "video/webm", "video/quicktime")) { status.text = "Video must be MP4, WebM or MOV."; return }
             if (type != "series" && video != null) {
                 val expectedOrientation = if (type == "short_clip") "Portrait" else "Landscape"
@@ -2963,17 +2971,14 @@ class MainActivity : Activity() {
                     val posterName = "poster." + (contentResolver.getType(poster!!) ?: "image/jpeg").substringAfter("/").replace("jpeg", "jpg")
                     val (posterCode, posterRaw) = uploadStudioObject(poster, "$basePath/$posterName")
                     if (posterCode !in 200..299) throw Exception("Cover upload failed: " + posterRaw.take(180))
-                    if (backdrop != null) {
-                        val backdropMime = contentResolver.getType(backdrop) ?: "image/jpeg"
-                        if (backdropMime !in listOf("image/jpeg", "image/png", "image/webp") || fileSize(backdrop) > 10L * 1024 * 1024) throw Exception("Featured backdrop must be JPG, PNG or WebP and no larger than 10 MB.")
-                        val backdropExtension = when (backdropMime) { "image/png" -> "png"; "image/webp" -> "webp"; else -> "jpg" }
-                        runOnUiThread { status.text = "Uploading featured backdrop…" }
-                        val backdropPath = "$basePath/backdrop.$backdropExtension"
-                        val (backdropCode, backdropRaw) = uploadStudioObject(backdrop, backdropPath, backdropMime)
-                        if (backdropCode !in 200..299) throw Exception("Featured backdrop upload failed: " + backdropRaw.take(180))
-                        val (backdropSaveCode, backdropSaveRaw) = request("/rest/v1/movie_submissions?id=eq.$submissionId", "PATCH", JSONObject().put("backdrop_path", backdropPath))
-                        if (backdropSaveCode !in 200..299) throw Exception("Backdrop uploaded but could not be linked to the submission: " + backdropSaveRaw.take(180))
-                    }
+                    runOnUiThread { status.text = "Uploading featured backdrop…" }
+                    val backdropMime = contentResolver.getType(backdrop!!) ?: "image/jpeg"
+                    val backdropExtension = when (backdropMime) { "image/png" -> "png"; "image/webp" -> "webp"; else -> "jpg" }
+                    val backdropPath = "$basePath/backdrop.$backdropExtension"
+                    val (backdropCode, backdropRaw) = uploadStudioObject(backdrop, backdropPath, backdropMime)
+                    if (backdropCode !in 200..299) throw Exception("Featured backdrop upload failed: " + backdropRaw.take(180))
+                    val (backdropSaveCode, backdropSaveRaw) = request("/rest/v1/movie_submissions?id=eq.$submissionId", "PATCH", JSONObject().put("backdrop_path", backdropPath))
+                    if (backdropSaveCode !in 200..299) throw Exception("Backdrop uploaded but could not be linked to the submission: " + backdropSaveRaw.take(180))
                     var videoName: String? = null
                     var uploadedVideoDimensions: VideoDimensions? = null
                     if (video != null) {
