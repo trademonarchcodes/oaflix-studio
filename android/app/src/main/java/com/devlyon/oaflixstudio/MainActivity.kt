@@ -173,6 +173,7 @@ class MainActivity : Activity() {
             .setMessage("STEP ${step + 1} OF ${titles.size}\n\n${messages[step]}")
             .setNegativeButton("SKIP TOUR") { _, _ ->
                 getSharedPreferences("oaflix_studio_tour", MODE_PRIVATE).edit().putBoolean("complete", true).apply()
+                requestStudioNotificationsAfterTourSkip()
             }
             .setPositiveButton(if (step == titles.lastIndex) "FINISH" else if (step == 2 && Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) "ALLOW NOTIFICATIONS" else "CONTINUE") { _, _ ->
                 when {
@@ -184,13 +185,27 @@ class MainActivity : Activity() {
                 }
             }
             .create()
-        dialog.setOnCancelListener { getSharedPreferences("oaflix_studio_tour", MODE_PRIVATE).edit().putBoolean("complete", true).apply() }
+        dialog.setOnCancelListener {
+            getSharedPreferences("oaflix_studio_tour", MODE_PRIVATE).edit().putBoolean("complete", true).apply()
+            requestStudioNotificationsAfterTourSkip()
+        }
         dialog.show()
+    }
+
+    private fun requestStudioNotificationsAfterTourSkip() {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED &&
+            !getSharedPreferences("oaflix_studio_tour", MODE_PRIVATE).getBoolean("notification_prompted", false)) {
+            getSharedPreferences("oaflix_studio_tour", MODE_PRIVATE).edit().putBoolean("notification_prompted", true).apply()
+            requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 732)
+        }
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == 731) {
+        if (requestCode == 731 || requestCode == 732) {
+            getSharedPreferences("oaflix_studio_tour", MODE_PRIVATE).edit().putBoolean("notification_prompted", true).apply()
+            if (requestCode == 732) return
             if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
                 showStudioPermissionTour(3)
             } else {
