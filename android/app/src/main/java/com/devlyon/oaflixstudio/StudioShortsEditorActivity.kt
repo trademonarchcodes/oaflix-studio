@@ -355,7 +355,6 @@ class StudioShortsEditorActivity : Activity() {
                     if (!frame.compress(Bitmap.CompressFormat.JPEG, 88, out)) throw IOException("Could not prepare Short cover artwork.")
                 }
                 frame.recycle()
-                val requestedRelease = java.time.Instant.now().plusSeconds(8L * 24L * 60L * 60L).toString()
                 val submission = JSONObject()
                     .put("publisher_id", userId)
                     .put("title", title)
@@ -364,7 +363,6 @@ class StudioShortsEditorActivity : Activity() {
                     .put("description", description)
                     .put("content_type", "short_clip")
                     .put("status", "draft")
-                    .put("requested_release_at", requestedRelease)
                     .put("runtime_minutes", ((endInput.text.toString().toDoubleOrNull() ?: 0.0) - (startInput.text.toString().toDoubleOrNull() ?: 0.0)).div(60.0).let { kotlin.math.ceil(it).toInt().coerceAtLeast(1) })
                     .put("genres", JSONArray())
                     .put("content_warnings", JSONArray())
@@ -388,6 +386,7 @@ class StudioShortsEditorActivity : Activity() {
                     .put("video_path", videoPath)
                     .put("playback_sources", renditions)
                     .put("status", "pending")
+                    .put("requested_release_at", JSONObject.NULL)
                 val (patchCode, patchRaw) = backendRequest("/rest/v1/movie_submissions?id=eq.$submissionId&publisher_id=eq.$userId", "PATCH", patch)
                 if (patchCode !in 200..299) throw IOException("Your files uploaded, but the Short could not enter the admin queue: $patchRaw")
                 runOnUiThread {
