@@ -1952,9 +1952,6 @@ class MainActivity : Activity() {
                 Toast.makeText(this, "Unable to open the Analyst download. Visit the OAFLIX Analyst releases page.", Toast.LENGTH_LONG).show()
             }
         }, true), LinearLayout.LayoutParams(-1, dp(48)))
-        analystApp.addView(button("VIEW ALL ANALYST VERSIONS", {
-            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/trademonarchcodes/oaflix-analyst/releases")))
-        }), LinearLayout.LayoutParams(-1, dp(44)).apply { topMargin = dp(8) })
         content.addView(analystApp, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
 
         sectionLabel("HELP & ABOUT")
