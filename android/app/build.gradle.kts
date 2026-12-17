@@ -11,8 +11,8 @@ android {
         applicationId = "com.devlyon.oaflixstudio"
         minSdk = 23
         targetSdk = 35
-        versionCode = System.getenv("OAFLIX_STUDIO_VERSION_CODE")?.toIntOrNull() ?: 209
-        versionName = System.getenv("OAFLIX_STUDIO_VERSION_NAME") ?: "1.0.209"
+        versionCode = System.getenv("OAFLIX_STUDIO_VERSION_CODE")?.toIntOrNull() ?: 210
+        versionName = System.getenv("OAFLIX_STUDIO_VERSION_NAME") ?: "1.0.210"
     }
     signingConfigs {
         create("release") {
