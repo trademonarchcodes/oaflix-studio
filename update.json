@@ -1,6 +1,6 @@
 {
-  "version": "OAFLIX Studio 1.0.215",
-  "versionCode": 215,
+  "version": "OAFLIX Studio 1.0.216",
+  "versionCode": 216,
   "mandatory": false,
-  "apkUrl": "https://github.com/trademonarchcodes/oaflix-studio/releases/download/studio-android-build-215/OAFLIX-Studio-Android.apk"
+  "apkUrl": "https://github.com/trademonarchcodes/oaflix-studio/releases/download/studio-android-build-216/OAFLIX-Studio-Android.apk"
 }
