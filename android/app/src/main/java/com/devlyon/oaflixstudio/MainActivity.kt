@@ -5072,7 +5072,7 @@ class MainActivity : Activity() {
         val builder = AlertDialog.Builder(this)
             .setTitle(if (mandatory) "OAFLIX Studio update required" else if (available) "OAFLIX Studio update available" else "OAFLIX Studio is up to date")
             .setMessage("Installed build: $installed\\nLatest build: $latestBuild\\n\\n" +
-                if (mandatory) "This release is marked mandatory. Studio remains locked until the required update is installed. Tap below to download it; Android will ask you to confirm installation." else if (available) "Download the latest Studio APK. Android will ask you to confirm installation." else "You already have the latest published Studio build.")
+                if (mandatory) "This update is required after repeated postponements or because the release was marked mandatory. Studio remains locked until it is installed. Tap below to download it; Android will ask you to confirm installation." else if (available) "Download the latest Studio APK. Android will ask you to confirm installation." else "You already have the latest published Studio build.")
             .setPositiveButton(if (available) if (mandatory) "DOWNLOAD REQUIRED UPDATE" else "DOWNLOAD UPDATE" else "CHECK AGAIN") { _, _ ->
                 if (available) downloadStudioUpdate() else checkForUpdate()
             }
