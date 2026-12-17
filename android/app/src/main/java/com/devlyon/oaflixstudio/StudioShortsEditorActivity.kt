@@ -4,6 +4,8 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
 import android.graphics.Color
+import android.graphics.Bitmap
+import android.provider.OpenableColumns
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.widget.MediaController
@@ -33,6 +35,11 @@ import androidx.media3.transformer.ProgressHolder
 import androidx.media3.transformer.Transformer
 import androidx.media3.common.util.UnstableApi
 import java.io.File
+import java.io.FileOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.IOException
 import kotlin.concurrent.thread
 
@@ -49,6 +56,11 @@ class StudioShortsEditorActivity : Activity() {
     private var progressPoll: Runnable? = null
     private var outputFile: File? = null
     private var exporting = false
+    private var exportedUri: Uri? = null
+    private val base = "https://ucmjkynbsuwvaqtfzrcq.supabase.co"
+    private val key = "sb_publishable_M-YFR6WlHVbmPQiq6GY3Yg_-6ec8GOP"
+    private val accessToken: String get() = intent.getStringExtra("studio_access_token").orEmpty()
+    private val userId: String get() = intent.getStringExtra("studio_user_id").orEmpty()
     private lateinit var preview: VideoView
     private lateinit var fileLabel: TextView
     private lateinit var startInput: EditText
@@ -57,6 +69,10 @@ class StudioShortsEditorActivity : Activity() {
     private lateinit var progress: ProgressBar
     private lateinit var status: TextView
     private lateinit var exportButton: Button
+    private lateinit var publishPanel: LinearLayout
+    private lateinit var shortTitleInput: EditText
+    private lateinit var shortDescriptionInput: EditText
+    private lateinit var publishShortButton: Button
 
     private val bg = Color.rgb(8, 8, 10)
     private val panel = Color.rgb(25, 25, 30)
@@ -109,6 +125,27 @@ class StudioShortsEditorActivity : Activity() {
         body.addView(label("The crop fills a 1080 × 1920 frame. Wide footage is centre-cropped; review the preview before exporting.", 11f, muted, false), params(bottom = 12))
         exportButton = actionButton("EXPORT MP4", true) { requestDestination() }
         body.addView(exportButton, params(top = 12))
+        publishPanel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(14), dp(14), dp(14))
+            background = GradientDrawable().apply { cornerRadius = dp(14).toFloat(); setColor(panel); setStroke(dp(1), Color.rgb(76, 76, 84)) }
+            visibility = View.GONE
+        }
+        publishPanel.addView(label("SUBMIT YOUR SHORT FOR APPROVAL", 16f, white, true))
+        publishPanel.addView(label("Your exported Short will go to the admin review queue. It will appear in OAFLIX Shorts as soon as an admin approves it.", 11f, muted, false), params(top = 5, bottom = 10))
+        shortTitleInput = EditText(this).apply {
+            hint = "Short title"; setTextColor(white); setHintTextColor(muted); setSingleLine(true)
+            setPadding(dp(12), dp(10), dp(12), dp(10)); background = GradientDrawable().apply { cornerRadius = dp(10).toFloat(); setColor(bg); setStroke(dp(1), Color.rgb(74,74,82)) }
+        }
+        shortDescriptionInput = EditText(this).apply {
+            hint = "Short description (optional)"; setTextColor(white); setHintTextColor(muted); minLines = 2; gravity = Gravity.TOP
+            setPadding(dp(12), dp(10), dp(12), dp(10)); background = GradientDrawable().apply { cornerRadius = dp(10).toFloat(); setColor(bg); setStroke(dp(1), Color.rgb(74,74,82)) }
+        }
+        publishPanel.addView(shortTitleInput, params(top = 6))
+        publishPanel.addView(shortDescriptionInput, params(top = 8))
+        publishShortButton = actionButton("SUBMIT SHORT FOR ADMIN APPROVAL", true) { submitShortForApproval() }
+        publishPanel.addView(publishShortButton, params(top = 10))
+        body.addView(publishPanel, params(top = 14))
         progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100
             progress = 0
@@ -218,9 +255,11 @@ class StudioShortsEditorActivity : Activity() {
                             runOnUiThread {
                                 exporting = false
                                 exportButton.isEnabled = true
+                                exportedUri = destination
                                 progress.progress = 100
-                                status.text = "MP4 saved successfully. Your original video was not changed."
-                                toast("Short exported successfully.")
+                                status.text = "MP4 saved. Add a title below to submit it for admin approval."
+                                publishPanel.visibility = View.VISIBLE
+                                toast("Short exported. Ready to submit for approval.")
                             }
                         } catch (failure: Exception) {
                             output.delete()
@@ -242,6 +281,127 @@ class StudioShortsEditorActivity : Activity() {
             startProgressPolling(job)
         } catch (failure: Exception) {
             finishFailure(failure.message ?: "Could not start MP4 export.")
+        }
+    }
+
+    private fun backendRequest(path: String, method: String, body: JSONObject? = null): Pair<Int, String> {
+        val connection = (URL(base + path).openConnection() as HttpURLConnection)
+        connection.requestMethod = method
+        connection.connectTimeout = 20000
+        connection.readTimeout = 45000
+        connection.setRequestProperty("apikey", key)
+        connection.setRequestProperty("Authorization", "Bearer $accessToken")
+        connection.setRequestProperty("Accept", "application/json")
+        if (body != null) {
+            connection.doOutput = true
+            connection.setRequestProperty("Content-Type", "application/json")
+            connection.setRequestProperty("Prefer", "return=representation")
+            connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+        }
+        val code = connection.responseCode
+        val raw = (if (code in 200..299) connection.inputStream else connection.errorStream)?.bufferedReader()?.use { it.readText() }.orEmpty()
+        connection.disconnect()
+        return code to raw
+    }
+
+    private fun uploadShortObject(uri: Uri, objectPath: String, mime: String): Pair<Int, String> {
+        val encoded = objectPath.split("/").joinToString("/") { java.net.URLEncoder.encode(it, "UTF-8").replace("+", "%20") }
+        val connection = (URL("$base/storage/v1/object/oaflix-media/$encoded").openConnection() as HttpURLConnection)
+        connection.requestMethod = "POST"
+        connection.connectTimeout = 20000
+        connection.readTimeout = 120000
+        connection.doOutput = true
+        connection.setRequestProperty("apikey", key)
+        connection.setRequestProperty("Authorization", "Bearer $accessToken")
+        connection.setRequestProperty("Content-Type", mime)
+        connection.setRequestProperty("x-upsert", "false")
+        connection.setRequestProperty("cache-control", "3600")
+        contentResolver.openInputStream(uri).use { input ->
+            if (input == null) throw IOException("The exported Short could not be opened.")
+            connection.outputStream.use { output -> input.copyTo(output, 64 * 1024) }
+        }
+        val code = connection.responseCode
+        val raw = (if (code in 200..299) connection.inputStream else connection.errorStream)?.bufferedReader()?.use { it.readText() }.orEmpty()
+        connection.disconnect()
+        return code to raw
+    }
+
+    private fun submitShortForApproval() {
+        val videoUri = exportedUri ?: run { toast("Export your Short first."); return }
+        val title = shortTitleInput.text.toString().trim()
+        if (title.isBlank()) { toast("Enter a title for your Short."); return }
+        if (accessToken.isBlank() || userId.isBlank()) { toast("Your Studio session is missing. Sign in again and reopen Shorts Editor."); return }
+        if (publishShortButton.isEnabled.not()) return
+        publishShortButton.isEnabled = false
+        publishShortButton.text = "UPLOADING SHORT…"
+        status.text = "Preparing your Short for admin review…"
+        thread {
+            var thumbnail: File? = null
+            try {
+                val videoBytes = contentResolver.query(videoUri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use {
+                    if (it.moveToFirst() && !it.isNull(0)) it.getLong(0) else -1L
+                } ?: -1L
+                if (videoBytes <= 0L) throw IOException("Could not read the exported MP4 size.")
+                if (videoBytes > 45L * 1024 * 1024) throw IOException("This Short is larger than the 45 MB upload limit. Trim it shorter and export again.")
+                val retriever = MediaMetadataRetriever()
+                val frame: Bitmap = try {
+                    retriever.setDataSource(this, videoUri)
+                    retriever.getFrameAtTime(500_000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                        ?: throw IOException("Could not create Short cover artwork from this video.")
+                } finally { retriever.release() }
+                thumbnail = File.createTempFile("oaflix-short-cover-", ".jpg", cacheDir)
+                FileOutputStream(thumbnail).use { out ->
+                    if (!frame.compress(Bitmap.CompressFormat.JPEG, 88, out)) throw IOException("Could not prepare Short cover artwork.")
+                }
+                frame.recycle()
+                val requestedRelease = java.time.Instant.now().plusSeconds(8L * 24L * 60L * 60L).toString()
+                val submission = JSONObject()
+                    .put("publisher_id", userId)
+                    .put("title", title)
+                    .put("producer", "OAFLIX Shorts")
+                    .put("synopsis", shortDescriptionInput.text.toString().trim())
+                    .put("description", shortDescriptionInput.text.toString().trim())
+                    .put("content_type", "short_clip")
+                    .put("status", "draft")
+                    .put("requested_release_at", requestedRelease)
+                    .put("runtime_minutes", ((endInput.text.toString().toDoubleOrNull() ?: 0.0) - (startInput.text.toString().toDoubleOrNull() ?: 0.0)).div(60.0).let { kotlin.math.ceil(it).toInt().coerceAtLeast(1) })
+                    .put("genres", JSONArray())
+                    .put("content_warnings", JSONArray())
+                    .put("playback_sources", JSONArray())
+                    .put("subtitle_tracks", JSONArray())
+                    .put("audio_tracks", JSONArray())
+                val (createCode, createRaw) = backendRequest("/rest/v1/movie_submissions?select=id", "POST", submission)
+                if (createCode !in 200..299) throw IOException("Could not create your Short submission: $createRaw")
+                val submissionId = JSONArray(createRaw).getJSONObject(0).getString("id")
+                val prefix = "$userId/studio/$submissionId"
+                val posterPath = "$prefix/short-poster.jpg"
+                val videoPath = "$prefix/short-video.mp4"
+                val (posterCode, posterRaw) = uploadShortObject(Uri.fromFile(thumbnail), posterPath, "image/jpeg")
+                if (posterCode !in 200..299) throw IOException("Short cover upload failed: $posterRaw")
+                val (videoCode, videoRaw) = uploadShortObject(videoUri, videoPath, "video/mp4")
+                if (videoCode !in 200..299) throw IOException("Short video upload failed: $videoRaw")
+                val renditions = JSONArray().put(JSONObject().put("label", "Original").put("height", JSONObject.NULL).put("path", videoPath).put("default", true))
+                val patch = JSONObject()
+                    .put("poster_path", posterPath)
+                    .put("backdrop_path", posterPath)
+                    .put("video_path", videoPath)
+                    .put("playback_sources", renditions)
+                    .put("status", "pending")
+                val (patchCode, patchRaw) = backendRequest("/rest/v1/movie_submissions?id=eq.$submissionId&publisher_id=eq.$userId", "PATCH", patch)
+                if (patchCode !in 200..299) throw IOException("Your files uploaded, but the Short could not enter the admin queue: $patchRaw")
+                runOnUiThread {
+                    publishShortButton.text = "SUBMITTED FOR REVIEW ✓"
+                    status.text = "Your Short is now in the admin approval queue. It will appear in OAFLIX Shorts immediately after approval."
+                    toast("Short submitted for admin approval.")
+                }
+            } catch (failure: Exception) {
+                runOnUiThread {
+                    publishShortButton.isEnabled = true
+                    publishShortButton.text = "RETRY SHORT SUBMISSION"
+                    status.text = failure.message ?: "Short submission failed. Please retry."
+                    toast(status.text.toString())
+                }
+            } finally { thumbnail?.delete() }
         }
     }
 
