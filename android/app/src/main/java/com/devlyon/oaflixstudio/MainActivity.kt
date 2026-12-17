@@ -1932,6 +1932,25 @@ class MainActivity : Activity() {
         }), LinearLayout.LayoutParams(-1, dp(46)))
         content.addView(storage, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
 
+        sectionLabel("OAFLIX APPS")
+        val analystApp = column().apply {
+            setPadding(dp(16), dp(15), dp(16), dp(15))
+            background = surface(panel, Color.rgb(67, 48, 53))
+        }
+        analystApp.addView(text("OAFLIX ANALYST", 11f, white, true))
+        analystApp.addView(text("Download the companion video-analysis app for transcription, scene analysis, subtitle editing and Shorts recommendations. The Analyst APK is published separately from Studio.", 11f, muted).apply { setPadding(0, dp(7), 0, dp(12)) })
+        analystApp.addView(button("DOWNLOAD OAFLIX ANALYST APK", {
+            try {
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/trademonarchcodes/oaflix-analyst/releases/download/analyst-android-build-60/OAFLIX-Analyst-release.apk")))
+            } catch (_: Exception) {
+                Toast.makeText(this, "Unable to open the Analyst download. Visit the OAFLIX Analyst releases page.", Toast.LENGTH_LONG).show()
+            }
+        }, true), LinearLayout.LayoutParams(-1, dp(48)))
+        analystApp.addView(button("VIEW ALL ANALYST VERSIONS", {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/trademonarchcodes/oaflix-analyst/releases")))
+        }), LinearLayout.LayoutParams(-1, dp(44)).apply { topMargin = dp(8) })
+        content.addView(analystApp, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
+
         sectionLabel("HELP & ABOUT")
         actionTile("↻", "App updates", "Check for the latest signed Studio release", "Update")
         card("App version", "${BuildConfig.VERSION_NAME}", "Build ${BuildConfig.VERSION_CODE} • ${packageName}")
