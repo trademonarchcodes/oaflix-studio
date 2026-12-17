@@ -2003,7 +2003,7 @@ class MainActivity : Activity() {
             setPadding(0, dp(6), 0, dp(12))
         })
         security.addView(button("CHANGE PASSWORD", { showPasswordChangeDialog() }, true), LinearLayout.LayoutParams(-1, dp(46)))
-        security.addView(button("PERMISSIONS & APP GUIDE", { startStudioPracticalTour() }), LinearLayout.LayoutParams(-1, dp(46)).apply { topMargin = dp(9) })
+        security.addView(button("PRACTICAL APP TOUR", { startStudioPracticalTour() }), LinearLayout.LayoutParams(-1, dp(46)).apply { topMargin = dp(9) })
         content.addView(security, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
 
         sectionLabel("NOTIFICATIONS")
@@ -4579,9 +4579,9 @@ class MainActivity : Activity() {
     }
     private fun openTab(tab: String) {
         val allowed = when {
-            isSuperAdmin -> setOf("Overview", "Library", "Reviews", "Approved", "Creators", "Analytics", "Applications", "Feedback", "Genres", "Audit Logs", "Brand Intro", "Submit", "Series", "Upload Content", "Learn", "Notifications", "Profile", "Account Profile", "My Studio", "Settings", "Update")
-            isModerator -> setOf("Overview", "Reviews", "Notifications", "Profile", "Account Profile", "My Studio", "Settings", "Update")
-            else -> setOf("Overview", "Library", "Submit", "Series", "Upload Content", "My Submissions", "Learn", "Notifications", "Profile", "Account Profile", "My Studio", "Settings", "Update")
+            isSuperAdmin -> setOf("Overview", "Library", "Reviews", "Approved", "Creators", "Analytics", "Applications", "Feedback", "Genres", "Audit Logs", "Brand Intro", "Submit", "Series", "Upload Content", "Learn", "Notifications", "Profile", "Account Profile", "My Studio", "Settings", "Update", "Shorts Editor", "Trailer AI")
+            isModerator -> setOf("Overview", "Reviews", "Notifications", "Profile", "Account Profile", "My Studio", "Settings", "Update", "Shorts Editor", "Trailer AI")
+            else -> setOf("Overview", "Library", "Submit", "Series", "Upload Content", "My Submissions", "Learn", "Notifications", "Profile", "Account Profile", "My Studio", "Settings", "Update", "Shorts Editor", "Trailer AI")
         }
         if (tab !in allowed) {
             Toast.makeText(this, "This section is not available for your Studio role.", Toast.LENGTH_SHORT).show()
