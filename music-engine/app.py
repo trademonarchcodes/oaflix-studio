@@ -1,3 +1,4 @@
+import asyncio
 import json
 import os
 import shutil
@@ -10,6 +11,7 @@ from urllib.parse import urlparse
 
 import httpx
 from fastapi import FastAPI, Header, HTTPException
+from fastapi.background import BackgroundTask
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
@@ -18,7 +20,7 @@ ACE_KEY = os.getenv("ACE_STEP_API_KEY", "")
 OAFLIX_KEY = os.getenv("OAFLIX_MUSIC_API_KEY", "")
 POLL_SECONDS = float(os.getenv("ACE_STEP_POLL_SECONDS", "2"))
 TASK_TIMEOUT = int(os.getenv("ACE_STEP_TASK_TIMEOUT_SECONDS", "900"))
-CROSSFADE_SECONDS = float(os.getenv("OAFLIX_MUSIC_CROSSFADE_SECONDS", "1.5"))
+CROSSFADE_SECONDS = max(0.25, min(4.0, float(os.getenv("OAFLIX_MUSIC_CROSSFADE_SECONDS", "1.5"))))
 
 app = FastAPI(title="OAFLIX Adaptive Soundtrack Engine", version="0.1.0")
 
@@ -35,7 +37,6 @@ class ComposeRequest(BaseModel):
     video_duration_sec: float = Field(gt=0, le=600)
     scenes: List[Scene] = Field(min_length=1, max_length=24)
     style: str = Field(default="cinematic orchestral score", max_length=180)
-    instrumental: bool = True
 
 
 def _auth(authorization: str | None) -> None:
@@ -48,14 +49,13 @@ def _auth(authorization: str | None) -> None:
 def _scene_prompt(scene: Scene, style: str, index: int, count: int) -> str:
     position = "opening" if index == 0 else ("finale" if index == count - 1 else "middle passage")
     return (
-        f"One section of a single continuous cinematic film score, {position}. "
-        f"Overall musical identity: {style}. "
+        f"Instrumental section of ONE continuous cinematic film score, {position}. "
+        f"Keep the same musical identity throughout: {style}. "
         f"Visual scene: {scene.visual_summary}. Emotional character: {scene.mood}. "
-        f"Intensity {scene.intensity} out of 10. Instrumental score only, no vocals, "
-        "no lyrics, no abrupt ending, no silence, preserve a coherent harmonic and "
-        "orchestral identity so this section can crossfade seamlessly with adjacent "
-        "sections of the same soundtrack. Develop the music naturally rather than "
-        "sounding like a separate unrelated song."
+        f"Intensity {scene.intensity} out of 10. No vocals or lyrics. "
+        "Create a flowing passage with a natural lead-in and unresolved musical tail "
+        "that can blend into the next passage. Maintain compatible harmony, timbre "
+        "and orchestration with the other sections; do not sound like a separate song."
     )
 
 
@@ -97,14 +97,14 @@ async def _ace_generate(client: httpx.AsyncClient, prompt: str, duration: float,
                 raw = row.get("result", "[]")
                 result_rows = json.loads(raw) if isinstance(raw, str) else raw
                 break
-        await __import__("asyncio").sleep(POLL_SECONDS)
+        await asyncio.sleep(POLL_SECONDS)
     if not result_rows:
         raise TimeoutError(f"ACE-Step timed out generating scene {index + 1}.")
     audio_path = next((item.get("file") for item in result_rows if item.get("file")), None)
     if not audio_path:
         raise RuntimeError("ACE-Step completed without an audio file.")
+
     parsed = urlparse(audio_path)
-    # Only accept a path on the configured ACE-Step service; never fetch arbitrary result URLs.
     if parsed.scheme or parsed.netloc:
         if parsed.netloc != urlparse(ACE_BASE).netloc:
             raise RuntimeError("ACE-Step returned an audio URL outside its configured service.")
@@ -131,26 +131,61 @@ def _render_single_track(files: List[Path], durations: List[float], output: Path
         )
         return
 
-    # The first section occupies its scene duration. Each later section includes
-    # the overlap needed to crossfade into it, so the final track equals video duration.
     args = [ffmpeg, "-y"]
     for path in files:
         args += ["-i", str(path)]
     filters = []
-    first = f"[0:a]atrim=0:{durations[0]:.3f},asetpts=PTS-STARTPTS[a0]"
-    filters.append(first)
-    previous = "[a0]"
+    first_duration = durations[0]
+    filters.append(f"[0:a]atrim=0:{first_duration:.3f},asetpts=PTS-STARTPTS[s0]")
+    previous = "[s0]"
     for index in range(1, len(files)):
-        label = f"a{index}"
         fade = min(CROSSFADE_SECONDS, max(0.25, durations[index] / 3.0))
+        segment_duration = durations[index] + fade
+        segment_label = f"seg{index}"
+        mix_label = f"mix{index}"
         filters.append(
-            f"{previous}[{index}:a]atrim=0:{durations[index] + fade:.3f},"
-            f"asetpts=PTS-STARTPTS,acrossfade=d={fade:.3f}:c1=tri:c2=tri[{label}]"
+            f"[{index}:a]atrim=0:{segment_duration:.3f},"
+            f"asetpts=PTS-STARTPTS[{segment_label}]"
         )
-        previous = f"[{label}]"
-    filters.append(f"{previous}afade=t=in:st=0:d=0.8,afade=t=out:st=0:d=1.2,atrim=0:{sum(durations):.3f},asetpts=PTS-STARTPTS[out]")
-    args += ["-filter_complex", ";".join(filters), "-map", "[out]", "-ac", "2", "-ar", "44100", str(output)]
+        filters.append(
+            f"{previous}[{segment_label}]acrossfade=d={fade:.3f}:c1=tri:c2=tri[{mix_label}]"
+        )
+        previous = f"[{mix_label}]"
+    total_duration = sum(durations)
+    filters.append(
+        f"{previous}afade=t=in:st=0:d=0.8,afade=t=out:st=0:d=1.2,"
+        f"atrim=0:{total_duration:.3f},asetpts=PTS-STARTPTS[out]"
+    )
+    args += [
+        "-filter_complex", ";".join(filters), "-map", "[out]",
+        "-ac", "2", "-ar", "44100", str(output),
+    ]
     subprocess.run(args, check=True, capture_output=True, text=True)
+
+
+def _continuous_scene_durations(scenes: List[Scene], video_duration: float) -> List[float]:
+    ordered = sorted(scenes, key=lambda scene: scene.start_sec)
+    if ordered[0].start_sec > 0.25:
+        raise HTTPException(422, "Scene analysis must start at the beginning of the video.")
+    if abs(ordered[-1].end_sec - video_duration) > 0.75:
+        raise HTTPException(422, "Scene analysis must cover the end of the video.")
+    durations = []
+    previous_end = 0.0
+    for scene in ordered:
+        if scene.end_sec <= scene.start_sec or scene.start_sec < previous_end - 0.25:
+            raise HTTPException(422, "Scene intervals must be ordered and non-overlapping.")
+        if scene.start_sec - previous_end > 0.75:
+            raise HTTPException(422, "Scene analysis contains a gap larger than 0.75 seconds.")
+        if scene.end_sec > video_duration + 0.25:
+            raise HTTPException(422, "A scene extends beyond the video duration.")
+        # Small detection gaps are absorbed into the preceding cue; the final
+        # durations always form one contiguous timeline matching the video.
+        durations.append(scene.end_sec - previous_end)
+        previous_end = scene.end_sec
+    durations[-1] += video_duration - previous_end
+    if any(duration <= 0 for duration in durations):
+        raise HTTPException(422, "Every scene must have a positive duration.")
+    return durations
 
 
 @app.get("/health")
@@ -162,30 +197,9 @@ async def health():
 async def adaptive_soundtrack(body: ComposeRequest, authorization: str | None = Header(default=None)):
     _auth(authorization)
     scenes = sorted(body.scenes, key=lambda scene: scene.start_sec)
-    if scenes[0].start_sec > 1.0 or scenes[-1].end_sec < body.video_duration_sec - 1.0:
-        raise HTTPException(422, "Scene analysis must cover the beginning and end of the video.")
-    previous_end = 0.0
-    for scene in scenes:
-        if scene.end_sec <= scene.start_sec or scene.start_sec < previous_end - 0.25:
-            raise HTTPException(422, "Scene intervals must be ordered and non-overlapping.")
-        if scene.end_sec > body.video_duration_sec + 0.5:
-            raise HTTPException(422, "A scene extends beyond the video duration.")
-        previous_end = scene.end_sec
-
-    durations = []
-    for index, scene in enumerate(scenes):
-        scene_duration = min(body.video_duration_sec, scene.end_sec) - scene.start_sec
-        if index > 0:
-            scene_duration = max(0.25, scene_duration)
-        durations.append(scene_duration)
-    # Normalize tiny gaps/overlaps into a continuous sequence based on scene boundaries.
-    durations[0] = max(0.25, scenes[0].end_sec - scenes[0].start_sec)
-    durations[-1] += max(0.0, body.video_duration_sec - scenes[-1].end_sec)
-    if abs(sum(durations) - body.video_duration_sec) > 2.0:
-        raise HTTPException(422, "Scene intervals do not cover the requested video duration.")
-
-    with tempfile.TemporaryDirectory(prefix="oaflix-music-") as temp:
-        folder = Path(temp)
+    durations = _continuous_scene_durations(scenes, body.video_duration_sec)
+    folder = Path(tempfile.mkdtemp(prefix="oaflix-music-"))
+    try:
         generated = []
         async with httpx.AsyncClient(timeout=60.0) as client:
             for index, scene in enumerate(scenes):
@@ -198,13 +212,19 @@ async def adaptive_soundtrack(body: ComposeRequest, authorization: str | None = 
         try:
             _render_single_track(generated, durations, output)
         except subprocess.CalledProcessError as exc:
-            raise HTTPException(502, f"Audio arrangement failed: {exc.stderr[-1200:] if exc.stderr else 'FFmpeg error'}")
+            detail = exc.stderr[-1200:] if exc.stderr else "FFmpeg error"
+            raise HTTPException(502, f"Audio arrangement failed: {detail}")
         except RuntimeError as exc:
             raise HTTPException(503, str(exc))
-        # Return a single continuous WAV file, not separate scene clips.
         return FileResponse(
             str(output),
             media_type="audio/wav",
             filename="OAFLIX-Adaptive-Soundtrack.wav",
-            background=None,
+            background=BackgroundTask(shutil.rmtree, folder, ignore_errors=True),
         )
+    except HTTPException:
+        shutil.rmtree(folder, ignore_errors=True)
+        raise
+    except (httpx.HTTPError, RuntimeError, TimeoutError, ValueError) as exc:
+        shutil.rmtree(folder, ignore_errors=True)
+        raise HTTPException(502, f"Music generation failed: {str(exc)[:500]}")
