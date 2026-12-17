@@ -210,8 +210,12 @@ class StudioShortsEditorActivity : Activity() {
                 fileLabel.text = uri.lastPathSegment?.substringAfterLast('/') ?: "Selected video"
                 startInput.setText("0")
                 endInput.setText("%.2f".format(java.util.Locale.US, durationMs / 1000.0))
-                preview.setVideoURI(uri)
                 preview.setMediaController(MediaController(this))
+                preview.setOnPreparedListener { player ->
+                    player.isLooping = true
+                    preview.start()
+                }
+                preview.setVideoURI(uri)
                 preview.seekTo(1)
                 status.text = "Video ready • " + "%.1f".format(java.util.Locale.US, durationMs / 1000.0) + " seconds"
             }
