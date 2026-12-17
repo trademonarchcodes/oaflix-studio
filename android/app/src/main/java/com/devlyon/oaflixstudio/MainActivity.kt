@@ -485,7 +485,12 @@ class MainActivity : Activity() {
                 val m = rows.getJSONObject(0)
                 if (m.optString("status") != "active") throw Exception("Your Studio membership is not active.")
                 role = m.optString("role", "creator")
-                runOnUiThread { showDashboard() }
+                runOnUiThread {
+                    showDashboard()
+                    if (!getSharedPreferences("oaflix_studio_tour", MODE_PRIVATE).getBoolean("complete", false)) {
+                        showStudioPermissionTour(0)
+                    }
+                }
             } catch (e: Exception) {
                 token = ""; prefs.edit().clear().apply()
                 runOnUiThread { showLogin(friendlyErrorMessage(e, "Studio access could not be verified.")) }
