@@ -31,11 +31,13 @@ import androidx.media3.transformer.ExportResult
 import androidx.media3.transformer.Presentation
 import androidx.media3.transformer.ProgressHolder
 import androidx.media3.transformer.Transformer
+import androidx.media3.common.util.UnstableApi
 import java.io.File
 import java.io.IOException
 import kotlin.concurrent.thread
 
 /** A local, review-before-export Shorts cutter. The selected source is never modified. */
+@UnstableApi
 class StudioShortsEditorActivity : Activity() {
     private val pickRequest = 7301
     private val saveRequest = 7302
@@ -193,56 +195,53 @@ class StudioShortsEditorActivity : Activity() {
         progress.visibility = View.VISIBLE
         progress.progress = 0
         status.text = "Preparing MP4 export…"
-        thread {
-            try {
-                val output = File.createTempFile("oaflix-studio-short-", ".mp4", cacheDir)
-                outputFile = output
-                val mediaItem = MediaItem.Builder().setUri(source)
-                    .setClippingConfiguration(MediaItem.ClippingConfiguration.Builder()
-                        .setStartPositionMs(startMs).setEndPositionMs(endMs).build()).build()
-                val edited = if (portraitCrop.isChecked) {
-                    val crop = Presentation.createForWidthAndHeight(1080, 1920, Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP)
-                    EditedMediaItem.Builder(mediaItem).setEffects(Effects(emptyList(), listOf(crop))).build()
-                } else EditedMediaItem.Builder(mediaItem).build()
-                runOnUiThread { status.text = "Rendering selected clip…" }
-                val listener = object : Transformer.Listener {
-                    override fun onCompleted(composition: androidx.media3.transformer.Composition, exportResult: ExportResult) {
-                        stopProgressPolling()
-                        thread {
-                            try {
-                                contentResolver.openOutputStream(destination, "w")?.use { out ->
-                                    output.inputStream().use { input -> input.copyTo(out) }
-                                } ?: throw IOException("Could not open the selected save location.")
-                                output.delete()
-                                outputFile = null
-                                runOnUiThread {
-                                    exporting = false
-                                    exportButton.isEnabled = true
-                                    progress.progress = 100
-                                    status.text = "MP4 saved successfully. Your original video was not changed."
-                                    toast("Short exported successfully.")
-                                }
-                            } catch (failure: Exception) {
-                                output.delete()
-                                runOnUiThread { finishFailure(failure.message ?: "Could not save the exported MP4.") }
+        try {
+            val output = File.createTempFile("oaflix-studio-short-", ".mp4", cacheDir)
+            outputFile = output
+            val mediaItem = MediaItem.Builder().setUri(source)
+                .setClippingConfiguration(MediaItem.ClippingConfiguration.Builder()
+                    .setStartPositionMs(startMs).setEndPositionMs(endMs).build()).build()
+            val edited = if (portraitCrop.isChecked) {
+                val crop = Presentation.createForWidthAndHeight(1080, 1920, Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP)
+                EditedMediaItem.Builder(mediaItem).setEffects(Effects(emptyList(), listOf(crop))).build()
+            } else EditedMediaItem.Builder(mediaItem).build()
+            val listener = object : Transformer.Listener {
+                override fun onCompleted(composition: androidx.media3.transformer.Composition, exportResult: ExportResult) {
+                    stopProgressPolling()
+                    thread {
+                        try {
+                            contentResolver.openOutputStream(destination, "w")?.use { out ->
+                                output.inputStream().use { input -> input.copyTo(out) }
+                            } ?: throw IOException("Could not open the selected save location.")
+                            output.delete()
+                            outputFile = null
+                            runOnUiThread {
+                                exporting = false
+                                exportButton.isEnabled = true
+                                progress.progress = 100
+                                status.text = "MP4 saved successfully. Your original video was not changed."
+                                toast("Short exported successfully.")
                             }
+                        } catch (failure: Exception) {
+                            output.delete()
+                            runOnUiThread { finishFailure(failure.message ?: "Could not save the exported MP4.") }
                         }
                     }
-                    override fun onError(composition: androidx.media3.transformer.Composition, exportResult: ExportResult, exportException: ExportException) {
-                        stopProgressPolling()
-                        output.delete()
-                        outputFile = null
-                        runOnUiThread { finishFailure("MP4 export failed: " + (exportException.message ?: "unsupported video format")) }
-                    }
                 }
-                val job = Transformer.Builder(this).setVideoMimeType(MimeTypes.VIDEO_H264)
-                    .setAudioMimeType(MimeTypes.AUDIO_AAC).addListener(listener).build()
-                transformer = job
-                job.start(edited, output.absolutePath)
-                startProgressPolling(job)
-            } catch (failure: Exception) {
-                runOnUiThread { finishFailure(failure.message ?: "Could not start MP4 export.") }
+                override fun onError(composition: androidx.media3.transformer.Composition, exportResult: ExportResult, exportException: ExportException) {
+                    stopProgressPolling()
+                    output.delete()
+                    outputFile = null
+                    finishFailure("MP4 export failed: " + (exportException.message ?: "unsupported video format"))
+                }
             }
+            val job = Transformer.Builder(this).setVideoMimeType(MimeTypes.VIDEO_H264)
+                .setAudioMimeType(MimeTypes.AUDIO_AAC).addListener(listener).build()
+            transformer = job
+            job.start(EditedMediaItem.Builder(mediaItem).setEffects(edited.effects).build(), output.absolutePath)
+            startProgressPolling(job)
+        } catch (failure: Exception) {
+            finishFailure(failure.message ?: "Could not start MP4 export.")
         }
     }
 
