@@ -42,7 +42,8 @@ Install FFmpeg on the same machine and ensure `ffmpeg` is on PATH. Keep this ser
 {
   "video_duration_sec": 42,
   "style": "cinematic orchestral score, restrained low strings and evolving brass",
-  "instrumental": true,
+  "bpm": 96,
+  "key_scale": "D Minor",
   "scenes": [
     {"start_sec": 0, "end_sec": 12, "visual_summary": "A lone character walks through a rain-soaked city", "mood": "mysterious and uneasy", "intensity": 2},
     {"start_sec": 12, "end_sec": 27, "visual_summary": "Two characters reunite in a crowded station", "mood": "emotional and hopeful", "intensity": 5},
