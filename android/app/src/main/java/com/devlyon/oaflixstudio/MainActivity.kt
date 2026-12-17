@@ -566,13 +566,7 @@ class MainActivity : Activity() {
             }
         }, true).apply { setPadding(0, dp(17), 0, dp(17)) }, LinearLayout.LayoutParams(-1, dp(54)).apply { topMargin = dp(20) })
         wrap.addView(text("INVITE-ONLY ACCESS", 10f, muted, true).apply { gravity = Gravity.CENTER; setPadding(0, dp(24), 0, 0) })
-        wrap.addView(button("PERMISSIONS & APP GUIDE", { showStudioPermissionTour(0) }, false).apply {
-            setPadding(0, dp(13), 0, dp(13))
-        }, LinearLayout.LayoutParams(-1, dp(48)).apply { topMargin = dp(12) })
         root.addView(wrap, LinearLayout.LayoutParams(-1, -1))
-        wrap.post {
-            if (!getSharedPreferences("oaflix_studio_tour", MODE_PRIVATE).getBoolean("complete", false)) showStudioPermissionTour(0)
-        }
     }
     private fun verifySession() {
         thread {
