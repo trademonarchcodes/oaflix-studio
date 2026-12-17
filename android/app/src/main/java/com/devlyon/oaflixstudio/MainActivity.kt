@@ -1846,9 +1846,9 @@ class MainActivity : Activity() {
                 if (isSuperAdmin) loadAuditLogs() else content.addView(text("Only Super Admins can view audit logs.", 12f, muted))
             }
             "Submit" -> {
-                heading("Create or upload content", "Series titles and episode videos have separate workspaces to keep your uploads organised.")
+                heading("Create or upload content", "Create a Series, then add its episodes from the Series page.")
                 actionTile("▤", "Create a series", "Set up the series title and cover artwork first", "Series")
-                actionTile("↑", "Upload a film or episode", "Upload the main video, artwork and optional separate intro", "Upload Content")
+                actionTile("↑", "Upload a movie", "Upload the main video, artwork and optional separate intro", "Upload Content")
             }
             "Upload Content" -> {
                 addSubpageBackButton()
@@ -1858,7 +1858,7 @@ class MainActivity : Activity() {
             }
             "Series" -> {
                 addSubpageBackButton()
-                heading("My series", "Create and manage series titles separately from episode video uploads.")
+                heading("My Series", "Create a series and manage its episodes in one place.")
                 val coverStatus = text("No series cover selected.", 10f, muted)
                 seriesCoverStatus = coverStatus
                 content.addView(button("CHOOSE SERIES COVER ARTWORK", {
@@ -3474,7 +3474,7 @@ class MainActivity : Activity() {
                         content.addView(text("Could not load your series: " + friendlyBackendMessage(result.second, "Please try again."), 12f, red))
                         return@runOnUiThread
                     }
-                    if (rows.length() == 0) content.addView(text("Your series titles will appear here. Create a series first, then upload each episode from Submit a film.", 12f, muted))
+                    if (rows.length() == 0) content.addView(text("Your series will appear here. Create a series first, then use Add Episode on its card.", 12f, muted))
                     for (i in 0 until rows.length()) {
                         val row = rows.getJSONObject(i)
                         val card = column().apply { setPadding(dp(14), dp(12), dp(14), dp(12)); background = surface(panel) }
