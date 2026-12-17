@@ -389,9 +389,9 @@ class MainActivity : Activity() {
     private fun handlePendingPushNavigation() {
         val target = pendingPushTargetTab
         val allowed = when {
-            isSuperAdmin -> setOf("Overview", "Library", "Reviews", "Approved", "Creators", "Analytics", "Applications", "Feedback", "Genres", "Audit Logs", "Brand Intro", "Submit", "Series", "Upload Content", "Learn", "Notifications", "Profile", "Account Profile", "My Studio", "Settings", "Update", "Shorts Editor", "Trailer AI")
-            isModerator -> setOf("Overview", "Reviews", "Notifications", "Profile", "Account Profile", "My Studio", "Settings", "Update", "Shorts Editor", "Trailer AI")
-            else -> setOf("Overview", "Library", "Submit", "Series", "Upload Content", "My Submissions", "Learn", "Notifications", "Profile", "Account Profile", "My Studio", "Settings", "Update", "Shorts Editor", "Trailer AI")
+            isSuperAdmin -> setOf("Overview", "Library", "Reviews", "Approved", "Creators", "Analytics", "Applications", "Feedback", "Genres", "Audit Logs", "Brand Intro", "Submit", "Series", "Upload Content", "Learn", "Notifications", "Profile", "Account Profile", "My Studio", "Settings", "Analyst", "Update", "Shorts Editor", "Trailer AI")
+            isModerator -> setOf("Overview", "Reviews", "Notifications", "Profile", "Account Profile", "My Studio", "Settings", "Analyst", "Update", "Shorts Editor", "Trailer AI")
+            else -> setOf("Overview", "Library", "Submit", "Series", "Upload Content", "My Submissions", "Learn", "Notifications", "Profile", "Account Profile", "My Studio", "Settings", "Analyst", "Update", "Shorts Editor", "Trailer AI")
         }
         if (target.isNotBlank() || pendingPushNotificationId.isNotBlank()) openTab(if (target.isBlank() || target !in allowed) "Notifications" else target)
         val notificationId = pendingPushNotificationId
@@ -909,6 +909,7 @@ class MainActivity : Activity() {
                 Triple("Trailer AI", "▶", "Trailer AI"),
                 Triple("My Profile", "♙", "Profile"),
                 Triple("Settings", "⚙", "Settings"),
+                Triple("OAFLIX Analyst", "◈", "Analyst"),
                 Triple("App Updates", "↻", "Update")
             )
             isModerator -> listOf(
@@ -917,6 +918,7 @@ class MainActivity : Activity() {
                 Triple("Notifications", "✉", "Notifications"),
                 Triple("My Profile", "♙", "Profile"),
                 Triple("Settings", "⚙", "Settings"),
+                Triple("OAFLIX Analyst", "◈", "Analyst"),
                 Triple("App Updates", "↻", "Update")
             )
             else -> listOf(
@@ -931,6 +933,7 @@ class MainActivity : Activity() {
                 Triple("Notifications", "✉", "Notifications"),
                 Triple("My Profile", "♙", "Profile"),
                 Triple("Settings", "⚙", "Settings"),
+                Triple("OAFLIX Analyst", "◈", "Analyst"),
                 Triple("App Updates", "↻", "Update")
             )
         }
@@ -1779,6 +1782,20 @@ class MainActivity : Activity() {
             }
             "More" -> renderMore()
             "Settings" -> renderSettings()
+            "Analyst" -> {
+                addSubpageBackButton()
+                heading("OAFLIX Analyst", "Your dedicated video intelligence workspace.")
+                val analystApp = column().apply {
+                    setPadding(dp(18), dp(18), dp(18), dp(18))
+                    background = surface(panel, Color.rgb(67, 48, 53))
+                }
+                analystApp.addView(text("OAFLIX ANALYST", 11f, redSoft, true))
+                analystApp.addView(text("VIDEO INTELLIGENCE. BUILT FOR CREATORS.", 19f, white, true).apply { setPadding(0, dp(8), 0, dp(6)) })
+                analystApp.addView(text("Download the companion app for transcription, scene analysis, subtitle editing, content insights and Shorts recommendations.", 12f, muted).apply { setPadding(0, 0, 0, dp(16)) })
+                analystApp.addView(button("DOWNLOAD OAFLIX ANALYST APK", { downloadAnalystApk() }, true), LinearLayout.LayoutParams(-1, dp(50)))
+                analystApp.addView(text("The latest signed Analyst APK will download to your device. Android will ask you to approve installation if needed.", 10f, muted).apply { setPadding(0, dp(10), 0, 0) })
+                content.addView(analystApp, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(14) })
+            }
             "Update" -> {
                 addSubpageBackButton()
                 heading("Studio updates", "Keep OAFLIX Studio current and secure.")
@@ -2067,18 +2084,6 @@ class MainActivity : Activity() {
                 }.show()
         }), LinearLayout.LayoutParams(-1, dp(46)))
         content.addView(storage, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
-
-        sectionLabel("OAFLIX APPS")
-        val analystApp = column().apply {
-            setPadding(dp(16), dp(15), dp(16), dp(15))
-            background = surface(panel, Color.rgb(67, 48, 53))
-        }
-        analystApp.addView(text("OAFLIX ANALYST", 11f, white, true))
-        analystApp.addView(text("Download the companion video-analysis app for transcription, scene analysis, subtitle editing and Shorts recommendations. The Analyst APK is published separately from Studio.", 11f, muted).apply { setPadding(0, dp(7), 0, dp(12)) })
-        analystApp.addView(button("DOWNLOAD OAFLIX ANALYST APK", {
-            downloadAnalystApk()
-        }, true), LinearLayout.LayoutParams(-1, dp(48)))
-        content.addView(analystApp, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
 
         sectionLabel("HELP & ABOUT")
         actionTile("↻", "App updates", "Check for the latest signed Studio release", "Update")
@@ -4590,9 +4595,9 @@ class MainActivity : Activity() {
     }
     private fun openTab(tab: String) {
         val allowed = when {
-            isSuperAdmin -> setOf("Overview", "Library", "Reviews", "Approved", "Creators", "Analytics", "Applications", "Feedback", "Genres", "Audit Logs", "Brand Intro", "Submit", "Series", "Upload Content", "Learn", "Notifications", "Profile", "Account Profile", "My Studio", "Settings", "Update", "Shorts Editor", "Trailer AI")
-            isModerator -> setOf("Overview", "Reviews", "Notifications", "Profile", "Account Profile", "My Studio", "Settings", "Update", "Shorts Editor", "Trailer AI")
-            else -> setOf("Overview", "Library", "Submit", "Series", "Upload Content", "My Submissions", "Learn", "Notifications", "Profile", "Account Profile", "My Studio", "Settings", "Update", "Shorts Editor", "Trailer AI")
+            isSuperAdmin -> setOf("Overview", "Library", "Reviews", "Approved", "Creators", "Analytics", "Applications", "Feedback", "Genres", "Audit Logs", "Brand Intro", "Submit", "Series", "Upload Content", "Learn", "Notifications", "Profile", "Account Profile", "My Studio", "Settings", "Analyst", "Update", "Shorts Editor", "Trailer AI")
+            isModerator -> setOf("Overview", "Reviews", "Notifications", "Profile", "Account Profile", "My Studio", "Settings", "Analyst", "Update", "Shorts Editor", "Trailer AI")
+            else -> setOf("Overview", "Library", "Submit", "Series", "Upload Content", "My Submissions", "Learn", "Notifications", "Profile", "Account Profile", "My Studio", "Settings", "Analyst", "Update", "Shorts Editor", "Trailer AI")
         }
         if (tab !in allowed) {
             Toast.makeText(this, "This section is not available for your Studio role.", Toast.LENGTH_SHORT).show()
