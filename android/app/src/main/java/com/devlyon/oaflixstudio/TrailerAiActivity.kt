@@ -32,7 +32,6 @@ class TrailerAiActivity : Activity(), TextToSpeech.OnInitListener {
     private var ready = false
     private var outputFile: File? = null
     private var player: MediaPlayer? = null
-    private var saveUri: Uri? = null
 
     companion object {
         private const val CREATE_AUDIO_FILE = 7401
@@ -146,22 +145,21 @@ class TrailerAiActivity : Activity(), TextToSpeech.OnInitListener {
         status.text = "Generating narration with the fixed OAFLIX storyteller…"
         val params = Bundle()
         params.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1.0f)
-        val result = tts.synthesizeToFile(words, params, file, UTTERANCE_ID)
-        if (result == TextToSpeech.ERROR) {
-            status.text = "Narration could not be generated. Check that your speech engine has an English voice installed."
-        }
         tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(utteranceId: String?) {}
             override fun onDone(utteranceId: String?) {
                 runOnUiThread {
                     status.text = "Narration generated. Preview it or save the WAV audio file."
-                    saveUri?.let { copyAudioTo(it) }
                 }
             }
             override fun onError(utteranceId: String?) {
                 runOnUiThread { status.text = "Narration generation failed. Please try again." }
             }
         })
+        val result = tts.synthesizeToFile(words, params, file, UTTERANCE_ID)
+        if (result == TextToSpeech.ERROR) {
+            status.text = "Narration could not be generated. Check that your speech engine has an English voice installed."
+        }
     }
 
     private fun previewNarration() {
@@ -213,7 +211,6 @@ class TrailerAiActivity : Activity(), TextToSpeech.OnInitListener {
             contentResolver.openOutputStream(uri)?.use { output ->
                 file.inputStream().use { input -> input.copyTo(output) }
             }
-            saveUri = null
             runOnUiThread { status.text = "Narration saved successfully." }
         } catch (_: Exception) {
             runOnUiThread { status.text = "Could not save the narration file. Try another location." }
