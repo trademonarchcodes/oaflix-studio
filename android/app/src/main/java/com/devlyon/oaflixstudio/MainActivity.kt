@@ -2470,7 +2470,7 @@ class MainActivity : Activity() {
                 saveNativeSubmission(titleInput, producerInput, directorInput, runtimeInput, introStartInput, introEndInput, shortDescriptionInput, synopsisInput, genresInput, ratingInput, status, false, requestedReleaseAt, contentType, parentTitle, parentTitles, introAsset, introAssets, seasonInput, episodeInput, partInput, episodeTitleInput, submissionButtons)
             }),
             button("UPLOAD & SUBMIT FOR REVIEW", {
-                saveNativeSubmission(titleInput, producerInput, directorInput, runtimeInput, introStartInput, introEndInput, synopsisInput, genresInput, ratingInput, status, true, requestedReleaseAt, contentType, parentTitle, parentTitles, introAsset, introAssets, seasonInput, episodeInput, partInput, episodeTitleInput, submissionButtons)
+                saveNativeSubmission(titleInput, producerInput, directorInput, runtimeInput, introStartInput, introEndInput, shortDescriptionInput, synopsisInput, genresInput, ratingInput, status, true, requestedReleaseAt, contentType, parentTitle, parentTitles, introAsset, introAssets, seasonInput, episodeInput, partInput, episodeTitleInput, submissionButtons)
             }, true)
         )
         form.addView(submissionButtons[0])
