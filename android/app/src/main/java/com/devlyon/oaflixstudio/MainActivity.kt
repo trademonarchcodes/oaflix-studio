@@ -52,6 +52,8 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.transformer.Composition
 import androidx.media3.transformer.DefaultEncoderFactory
 import androidx.media3.transformer.EditedMediaItem
+import androidx.media3.transformer.Effects
+import androidx.media3.transformer.Presentation
 import androidx.media3.transformer.ExportException
 import androidx.media3.transformer.ExportResult
 import androidx.media3.transformer.Transformer
@@ -2679,10 +2681,13 @@ class MainActivity : Activity() {
     }
 
     @UnstableApi
-    private fun compressVideoForUpload(source: Uri, status: TextView): Uri {
+    private fun compressVideoForUpload(source: Uri, status: TextView, fitLandscape: Boolean = false): Uri {
         val maxBytes = 45_000_000L
         val sourceBytes = fileSize(source)
-        if (sourceBytes in 1..maxBytes) return source
+        val sourceDimensions = readVideoDimensions(source)
+        val needsLandscapeFit = fitLandscape && sourceDimensions.orientation != "Landscape"
+        if (!needsLandscapeFit && sourceBytes in 1..maxBytes) return source
+
         val retriever = MediaMetadataRetriever()
         val durationMs = try {
             retriever.setDataSource(this, source)
@@ -2696,7 +2701,13 @@ class MainActivity : Activity() {
         val output = File(cacheDir, "oaflix-upload-${System.currentTimeMillis()}.mp4")
         val completed = CountDownLatch(1)
         var exportError: Exception? = null
-        runOnUiThread { status.text = "Compressing video for the 45 MB upload limit… keep OAFLIX Studio open." }
+        runOnUiThread {
+            status.text = if (needsLandscapeFit) {
+                "Preparing portrait video for landscape playback… keep OAFLIX Studio open."
+            } else {
+                "Compressing video for the 45 MB upload limit… keep OAFLIX Studio open."
+            }
+        }
         Handler(Looper.getMainLooper()).post {
             try {
                 val encoderFactory = DefaultEncoderFactory.Builder(this)
@@ -2705,9 +2716,18 @@ class MainActivity : Activity() {
                 val listener = object : Transformer.Listener {
                     override fun onCompleted(composition: Composition, result: ExportResult) { completed.countDown() }
                     override fun onError(composition: Composition, result: ExportResult, exception: ExportException) {
-                        exportError = Exception("Video compression failed: ${friendlyErrorMessage(exception, "unsupported video format")}")
+                        exportError = Exception("Video preparation failed: ${friendlyErrorMessage(exception, "unsupported video format")}")
                         completed.countDown()
                     }
+                }
+                val builder = EditedMediaItem.Builder(MediaItem.fromUri(source))
+                if (needsLandscapeFit) {
+                    val presentation = Presentation.createForWidthAndHeight(
+                        1920,
+                        1080,
+                        Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP
+                    )
+                    builder.setEffects(Effects(emptyList(), listOf(presentation)))
                 }
                 val transformer = Transformer.Builder(this)
                     .setVideoMimeType(MimeTypes.VIDEO_H264)
@@ -2715,15 +2735,15 @@ class MainActivity : Activity() {
                     .setEncoderFactory(encoderFactory)
                     .addListener(listener)
                     .build()
-                transformer.start(EditedMediaItem.Builder(MediaItem.fromUri(source)).build(), output.absolutePath)
+                transformer.start(builder.build(), output.absolutePath)
             } catch (e: Exception) { exportError = e; completed.countDown() }
         }
         if (!completed.await(45, TimeUnit.MINUTES)) {
             output.delete()
-            throw Exception("Video compression took too long. Try a shorter video or a smaller source file.")
+            throw Exception("Video preparation took too long. Try a shorter video or a smaller source file.")
         }
         exportError?.let { output.delete(); throw it }
-        if (!output.exists() || output.length() <= 0L) throw Exception("Compression did not produce a usable MP4 file.")
+        if (!output.exists() || output.length() <= 0L) throw Exception("Video preparation did not produce a usable MP4 file.")
         if (output.length() > maxBytes) {
             output.delete()
             throw Exception("This video is too long to fit within 45 MB at acceptable quality. Please shorten it before uploading.")
@@ -2927,11 +2947,11 @@ class MainActivity : Activity() {
                     var videoName: String? = null
                     var uploadedVideoDimensions: VideoDimensions? = null
                     if (video != null) {
-                        val uploadVideo = compressVideoForUpload(video, status)
+                        val requiredOrientation = if (type == "short_clip") "portrait" else "landscape"
+                        val uploadVideo = compressVideoForUpload(video, status, fitLandscape = requiredOrientation == "landscape")
                         val wasCompressed = uploadVideo != video
                         val videoDimensions = readVideoDimensions(uploadVideo)
                         uploadedVideoDimensions = videoDimensions
-                        val requiredOrientation = if (type == "short_clip") "portrait" else "landscape"
                         if (videoDimensions.orientation.lowercase(Locale.US) != requiredOrientation) {
                             if (wasCompressed) uploadVideo.path?.let { File(it).delete() }
                             throw Exception("The prepared upload no longer matches the required $requiredOrientation orientation. Please choose a different source video.")
