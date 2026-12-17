@@ -333,9 +333,9 @@ class MainActivity : Activity() {
     private fun handlePendingPushNavigation() {
         val target = pendingPushTargetTab
         val allowed = when {
-            isSuperAdmin -> setOf("Overview", "Library", "Reviews", "Approved", "Creators", "Analytics", "Applications", "Feedback", "Genres", "Audit Logs", "Brand Intro", "Submit", "Series", "Upload Content", "Learn", "Notifications", "Profile", "Account Profile", "My Studio", "Settings", "Update", "Shorts Editor")
+            isSuperAdmin -> setOf("Overview", "Library", "Reviews", "Approved", "Creators", "Analytics", "Applications", "Feedback", "Genres", "Audit Logs", "Brand Intro", "Submit", "Series", "Upload Content", "Learn", "Notifications", "Profile", "Account Profile", "My Studio", "Settings", "Update", "Shorts Editor", "Trailer AI")
             isModerator -> setOf("Overview", "Reviews", "Notifications", "Profile", "Account Profile", "My Studio", "Settings", "Update")
-            else -> setOf("Overview", "Library", "Submit", "Series", "Upload Content", "My Submissions", "Learn", "Notifications", "Profile", "Account Profile", "My Studio", "Settings", "Update", "Shorts Editor")
+            else -> setOf("Overview", "Library", "Submit", "Series", "Upload Content", "My Submissions", "Learn", "Notifications", "Profile", "Account Profile", "My Studio", "Settings", "Update", "Shorts Editor", "Trailer AI")
         }
         if (target.isNotBlank() || pendingPushNotificationId.isNotBlank()) openTab(if (target.isBlank() || target !in allowed) "Notifications" else target)
         val notificationId = pendingPushNotificationId
@@ -856,6 +856,7 @@ class MainActivity : Activity() {
                 Triple("Audit Logs", "▤", "Audit Logs"),
                 Triple("Brand Intro", "▶", "Brand Intro"),
                 Triple("Shorts Editor", "✂", "Shorts Editor"),
+                Triple("Trailer AI", "▶", "Trailer AI"),
                 Triple("My Profile", "♙", "Profile"),
                 Triple("Settings", "⚙", "Settings"),
                 Triple("App Updates", "↻", "Update")
@@ -873,6 +874,7 @@ class MainActivity : Activity() {
                 Triple("My Content", "▣", "Library"),
                 Triple("Upload Movie", "＋", "Upload Content"),
                 Triple("Shorts Editor", "✂", "Shorts Editor"),
+                Triple("Trailer AI", "▶", "Trailer AI"),
                 Triple("Upload Series", "▤", "Series"),
                 Triple("My Submissions", "▤", "My Submissions"),
                 Triple("Analytics", "▥", "My Studio"),
@@ -1796,6 +1798,10 @@ class MainActivity : Activity() {
             "Shorts Editor" -> {
                 heading("Shorts editor", "Trim, crop and export vertical MP4 clips.")
                 startActivity(Intent(this, StudioShortsEditorActivity::class.java))
+            }
+            "Trailer AI" -> {
+                heading("OAFLIX Trailer AI", "Create spoiler-conscious promotional narration with the fixed OAFLIX storyteller voice.")
+                startActivity(Intent(this, TrailerAiActivity::class.java))
             }
             "Learn" -> {
                 heading("OAFLIX LEARN", "Courses and creative development")

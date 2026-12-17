@@ -13,6 +13,11 @@
         android:hardwareAccelerated="true"
         android:supportsRtl="true">
         <activity
+            android:name=".TrailerAiActivity"
+            android:exported="false"
+            android:screenOrientation="unspecified"
+            android:windowSoftInputMode="adjustResize" />
+        <activity
             android:name=".StudioShortsEditorActivity"
             android:exported="false"
             android:screenOrientation="unspecified"
