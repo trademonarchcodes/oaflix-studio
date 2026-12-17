@@ -127,6 +127,9 @@ class MainActivity : Activity() {
     }
     private var latestStudioApkUrl: String = ""
     private var latestStudioTag: String = ""
+    private var latestStudioBuild: Int = 0
+    private var latestStudioMandatory: Boolean = false
+    private var mandatoryUpdatePending: Boolean = false
     private var pendingStudioInstallUri: Uri? = null
     private var updateStatusText: TextView? = null
     private var updateActionButton: TextView? = null
@@ -287,6 +290,7 @@ class MainActivity : Activity() {
             runOnUiThread {
                 token = prefs.getString("access", "") ?: ""
                 if (token.isNotBlank()) verifySession() else showLogin()
+                checkForUpdate(silent = true)
             }
         }
     }
@@ -4995,8 +4999,8 @@ class MainActivity : Activity() {
             } catch (_: Exception) { runOnUiThread { Toast.makeText(this, "Could not update notification.", Toast.LENGTH_LONG).show() } }
         }
     }
-    private fun checkForUpdate() {
-        Toast.makeText(this, "Checking for OAFLIX Studio updates…", Toast.LENGTH_SHORT).show()
+    private fun checkForUpdate(silent: Boolean = false) {
+        if (!silent) Toast.makeText(this, "Checking for OAFLIX Studio updates…", Toast.LENGTH_SHORT).show()
         thread {
             try {
                 val connection = (URL(BuildConfig.UPDATE_MANIFEST_URL).openConnection() as HttpURLConnection)
@@ -5012,6 +5016,7 @@ class MainActivity : Activity() {
                 val build = release.optInt("versionCode", -1)
                 val tag = release.optString("version")
                 val url = release.optString("apkUrl")
+                val mandatory = release.optBoolean("mandatory", false)
                 if (build <= 0 || tag.isBlank()) throw Exception("The Studio update manifest is invalid.")
                 val parsed = Uri.parse(url)
                 if (parsed.scheme != "https" || parsed.host != "github.com" ||
@@ -5019,10 +5024,18 @@ class MainActivity : Activity() {
                     !parsed.path.orEmpty().endsWith("/OAFLIX-Studio-Android.apk")) {
                     throw Exception("The Studio APK link did not pass the security check.")
                 }
-                latestStudioApkUrl = url; latestStudioTag = tag
+                latestStudioApkUrl = url
+                latestStudioTag = tag
+                latestStudioBuild = build
+                latestStudioMandatory = mandatory && build > BuildConfig.VERSION_CODE
+                mandatoryUpdatePending = latestStudioMandatory
                 runOnUiThread {
-                    updateStatusText?.text = if (build > BuildConfig.VERSION_CODE) "Update available: $tag" else "You are using the latest published Studio build."
-                    showStudioUpdateDialog(build)
+                    updateStatusText?.text = if (build > BuildConfig.VERSION_CODE) {
+                        if (latestStudioMandatory) "REQUIRED UPDATE: $tag" else "Update available: $tag"
+                    } else "You are using the latest published Studio build."
+                    if (build > BuildConfig.VERSION_CODE && (!silent || latestStudioMandatory)) {
+                        showStudioUpdateDialog(build, latestStudioMandatory)
+                    }
                 }
             } catch (e: Exception) {
                 runOnUiThread { AlertDialog.Builder(this).setTitle("Update check failed")
@@ -5032,17 +5045,21 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun showStudioUpdateDialog(latestBuild: Int) {
+    private fun showStudioUpdateDialog(latestBuild: Int, mandatory: Boolean = false) {
         val installed = BuildConfig.VERSION_CODE
         val available = latestBuild > installed
-        AlertDialog.Builder(this)
-            .setTitle(if (available) "OAFLIX Studio update available" else "OAFLIX Studio is up to date")
+        val builder = AlertDialog.Builder(this)
+            .setTitle(if (mandatory) "OAFLIX Studio update required" else if (available) "OAFLIX Studio update available" else "OAFLIX Studio is up to date")
             .setMessage("Installed build: $installed\\nLatest build: $latestBuild\\n\\n" +
-                if (available) "Download the latest Studio APK. Android will ask you to confirm installation." else "You already have the latest published Studio build.")
-            .setNegativeButton("CLOSE", null)
-            .setPositiveButton(if (available) "DOWNLOAD UPDATE" else "CHECK AGAIN") { _, _ ->
+                if (mandatory) "This release is marked mandatory. Studio remains locked until the required update is installed. Tap below to download it; Android will ask you to confirm installation." else if (available) "Download the latest Studio APK. Android will ask you to confirm installation." else "You already have the latest published Studio build.")
+            .setPositiveButton(if (available) if (mandatory) "DOWNLOAD REQUIRED UPDATE" else "DOWNLOAD UPDATE" else "CHECK AGAIN") { _, _ ->
                 if (available) downloadStudioUpdate() else checkForUpdate()
-            }.show()
+            }
+        if (!mandatory) builder.setNegativeButton("CLOSE", null)
+        val dialog = builder.create()
+        dialog.setCancelable(!mandatory)
+        dialog.setCanceledOnTouchOutside(!mandatory)
+        dialog.show()
     }
 
     private fun downloadStudioUpdate() {
@@ -5089,6 +5106,8 @@ class MainActivity : Activity() {
         }
         if (pendingStudioInstallUri != null && (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || packageManager.canRequestPackageInstalls())) {
             installStudioUpdateIfAllowed()
+        } else if (mandatoryUpdatePending) {
+            checkForUpdate(silent = true)
         }
     }
 
