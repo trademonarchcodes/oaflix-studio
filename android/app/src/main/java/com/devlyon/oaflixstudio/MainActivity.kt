@@ -87,6 +87,35 @@ class MainActivity : Activity() {
     private var seriesCoverStatus: TextView? = null
     private var studioDownloadManager: DownloadManager? = null
     private var studioDownloadId: Long = -1L
+    private var analystDownloadId: Long = -1L
+    private var pendingAnalystInstallUri: Uri? = null
+    private val analystDownloadProgressHandler = Handler(Looper.getMainLooper())
+    private val analystDownloadProgressRunnable = object : Runnable {
+        override fun run() {
+            val id = analystDownloadId
+            val manager = studioDownloadManager
+            if (id < 0L || manager == null) return
+            manager.query(DownloadManager.Query().setFilterById(id))?.use { cursor ->
+                if (!cursor.moveToFirst()) return
+                val state = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
+                val done = cursor.getLong(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR))
+                val total = cursor.getLong(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES))
+                when (state) {
+                    DownloadManager.STATUS_FAILED -> {
+                        analystDownloadProgressHandler.removeCallbacks(this)
+                        postStudioUpdateNotification("Analyst APK download failed", null, false, "OAFLIX Analyst", 5211)
+                        return
+                    }
+                    DownloadManager.STATUS_SUCCESSFUL -> { analystDownloadProgressHandler.removeCallbacks(this); return }
+                    else -> {
+                        val percent = if (total > 0L) ((done * 100L) / total).toInt().coerceIn(0, 99) else 0
+                        postStudioUpdateNotification("Downloading OAFLIX Analyst… $percent%", percent, true, "OAFLIX Analyst", 5211)
+                    }
+                }
+            }
+            analystDownloadProgressHandler.postDelayed(this, 700L)
+        }
+    }
     private val studioUpdateProgressHandler = Handler(Looper.getMainLooper())
     private val studioUpdateProgressRunnable = object : Runnable {
         override fun run() {
@@ -117,13 +146,13 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun postStudioUpdateNotification(message: String, progress: Int?, ongoing: Boolean) {
+    private fun postStudioUpdateNotification(message: String, progress: Int?, ongoing: Boolean, appTitle: String = "OAFLIX Studio", notificationId: Int = 5210) {
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) ensureStudioNotificationChannel()
         val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) android.app.Notification.Builder(this, "oaflix_studio_updates") else android.app.Notification.Builder(this)
-        builder.setSmallIcon(android.R.drawable.stat_sys_download).setContentTitle("OAFLIX Studio").setContentText(message).setOngoing(ongoing).setOnlyAlertOnce(true)
+        builder.setSmallIcon(android.R.drawable.stat_sys_download).setContentTitle(appTitle).setContentText(message).setOngoing(ongoing).setOnlyAlertOnce(true)
         if (progress != null) builder.setProgress(100, progress.coerceIn(0, 100), false)
-        getSystemService(android.app.NotificationManager::class.java).notify(5210, builder.build())
+        getSystemService(android.app.NotificationManager::class.java).notify(notificationId, builder.build())
     }
     private var latestStudioApkUrl: String = ""
     private var latestStudioTag: String = ""
@@ -156,7 +185,20 @@ class MainActivity : Activity() {
     private val tabCountValues = mutableMapOf<String, Int>()
     private val studioDownloadReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
-            if (intent?.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1L) != studioDownloadId) return
+            val completedId = intent?.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1L) ?: -1L
+            if (completedId == analystDownloadId) {
+                analystDownloadProgressHandler.removeCallbacks(analystDownloadProgressRunnable)
+                val analystUri = studioDownloadManager?.getUriForDownloadedFile(analystDownloadId)
+                if (analystUri == null) {
+                    postStudioUpdateNotification("Analyst APK download failed", null, false, "OAFLIX Analyst", 5211)
+                    return
+                }
+                postStudioUpdateNotification("APK downloaded. Ready to install.", 100, false, "OAFLIX Analyst", 5211)
+                pendingAnalystInstallUri = analystUri
+                runOnUiThread { installAnalystApkIfAllowed() }
+                return
+            }
+            if (completedId != studioDownloadId) return
             studioUpdateProgressHandler.removeCallbacks(studioUpdateProgressRunnable)
             val uri = studioDownloadManager?.getUriForDownloadedFile(studioDownloadId)
             if (uri == null) {
@@ -1952,11 +1994,7 @@ class MainActivity : Activity() {
         analystApp.addView(text("OAFLIX ANALYST", 11f, white, true))
         analystApp.addView(text("Download the companion video-analysis app for transcription, scene analysis, subtitle editing and Shorts recommendations. The Analyst APK is published separately from Studio.", 11f, muted).apply { setPadding(0, dp(7), 0, dp(12)) })
         analystApp.addView(button("DOWNLOAD OAFLIX ANALYST APK", {
-            try {
-                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/trademonarchcodes/oaflix-analyst/releases/latest/download/OAFLIX-Analyst-release.apk")))
-            } catch (_: Exception) {
-                Toast.makeText(this, "Unable to open the Analyst download. Visit the OAFLIX Analyst releases page.", Toast.LENGTH_LONG).show()
-            }
+            downloadAnalystApk()
         }, true), LinearLayout.LayoutParams(-1, dp(48)))
         content.addView(analystApp, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
 
@@ -5190,6 +5228,41 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun downloadAnalystApk() {
+        try {
+            val manager = studioDownloadManager ?: (getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager).also { studioDownloadManager = it }
+            if (analystDownloadId >= 0L) manager.remove(analystDownloadId)
+            val request = DownloadManager.Request(Uri.parse("https://github.com/trademonarchcodes/oaflix-analyst/releases/latest/download/OAFLIX-Analyst-release.apk"))
+                .setTitle("OAFLIX Analyst APK")
+                .setDescription("Downloading the latest signed Analyst app")
+                .setMimeType("application/vnd.android.package-archive")
+                .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                .setAllowedOverMetered(true).setAllowedOverRoaming(false)
+                .setDestinationInExternalFilesDir(this, Environment.DIRECTORY_DOWNLOADS, "OAFLIX-Analyst.apk")
+            analystDownloadId = manager.enqueue(request)
+            if (analystDownloadId < 0L) throw Exception("Android could not start the Analyst download.")
+            postStudioUpdateNotification("Downloading OAFLIX Analyst… 0%", 0, true, "OAFLIX Analyst", 5211)
+            analystDownloadProgressHandler.removeCallbacks(analystDownloadProgressRunnable)
+            analystDownloadProgressHandler.post(analystDownloadProgressRunnable)
+            Toast.makeText(this, "OAFLIX Analyst download started.", Toast.LENGTH_LONG).show()
+        } catch (e: Exception) {
+            Toast.makeText(this, friendlyErrorMessage(e, "Could not download OAFLIX Analyst."), Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun installAnalystApkIfAllowed() {
+        val uri = pendingAnalystInstallUri ?: return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !packageManager.canRequestPackageInstalls()) {
+            Toast.makeText(this, "Allow OAFLIX Studio to install apps, then return here.", Toast.LENGTH_LONG).show()
+            startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
+            return
+        }
+        val install = Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        startActivity(install)
+        pendingAnalystInstallUri = null
+    }
+
     private fun installStudioUpdateIfAllowed() {
         val uri = pendingStudioInstallUri ?: return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !packageManager.canRequestPackageInstalls()) {
@@ -5210,7 +5283,9 @@ class MainActivity : Activity() {
             token = refreshedAccess
             verifySession()
         }
-        if (pendingStudioInstallUri != null && (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || packageManager.canRequestPackageInstalls())) {
+        if (pendingAnalystInstallUri != null && (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || packageManager.canRequestPackageInstalls())) {
+            installAnalystApkIfAllowed()
+        } else if (pendingStudioInstallUri != null && (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || packageManager.canRequestPackageInstalls())) {
             installStudioUpdateIfAllowed()
         } else if (mandatoryUpdatePending) {
             checkForUpdate(silent = true)
@@ -5219,6 +5294,7 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         studioUpdateProgressHandler.removeCallbacks(studioUpdateProgressRunnable)
+        analystDownloadProgressHandler.removeCallbacks(analystDownloadProgressRunnable)
         runCatching { unregisterReceiver(studioDownloadReceiver) }
         super.onDestroy()
     }
