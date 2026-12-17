@@ -3492,7 +3492,7 @@ class MainActivity : Activity() {
         }))
         content.addView(text("MP4, WebM or MOV · maximum source size 2 GB · large videos are compressed for upload.",10f,muted))
         val progress=text("",11f,muted);content.addView(progress)
-        content.addView(button("UPLOAD & SET AS OFFICIAL OAFLIX INTRO",{
+        content.addView(button("REPLACE OFFICIAL OAFLIX INTRO",{
             val uri=selectedBrandIntroUri;val label=title.text.toString().trim()
             if(uri==null||label.isBlank()){Toast.makeText(this,"Choose a video and enter its title.",Toast.LENGTH_LONG).show();return@button}
             val mime=contentResolver.getType(uri)?: ""
@@ -3527,14 +3527,70 @@ class MainActivity : Activity() {
                     if (r.first in 200..299) for (i in 0 until rows.length()) {
                         val row = rows.getJSONObject(i)
                         val entry = column().apply { setPadding(dp(13), dp(11), dp(13), dp(11)); background = surface(this@MainActivity.panel, Color.rgb(65,42,46)) }
-                        entry.addView(text((if (row.optBoolean("is_default")) "● CURRENT DEFAULT  " else "○ ARCHIVED  ") + row.optString("title"), 12f, white, true))
-                        entry.addView(text(if (row.optBoolean("is_active")) "ACTIVE" else "INACTIVE", 9f, muted))
+                        val isCurrent = row.optBoolean("is_default") && row.optBoolean("is_active")
+                        entry.addView(text((if (isCurrent) "● CURRENT OFFICIAL OPENING  " else "○ SAVED VERSION  ") + row.optString("title"), 12f, white, true))
+                        entry.addView(text(if (isCurrent) "LIVE IN OAFLIX VIEWER" else if (row.optBoolean("is_active")) "AVAILABLE TO RESTORE" else "INACTIVE ARCHIVE", 9f, if (isCurrent) Color.rgb(111,220,166) else muted, true))
                         val path = row.optString("storage_path")
-                        if (path.isNotBlank() && path != "null") entry.addView(button("▶  PREVIEW THIS INTRO", { previewPrivateVideo(path, row.optString("title", "OAFLIX intro")) }))
+                        if (path.isNotBlank() && path != "null") {
+                            entry.addView(button(if (isCurrent) "▶  PREVIEW CURRENT OPENING" else "▶  PREVIEW SAVED VERSION", { previewPrivateVideo(path, row.optString("title", "OAFLIX intro")) }))
+                            if (!isCurrent) entry.addView(button("RESTORE THIS AS OFFICIAL OPENING", {
+                                AlertDialog.Builder(this@MainActivity)
+                                    .setTitle("Restore this OAFLIX opening?")
+                                    .setMessage("This saved version will become the official opening for viewers. The current version will remain in the library and can be restored later.")
+                                    .setNegativeButton("Cancel", null)
+                                    .setPositiveButton("RESTORE") { _, _ -> activateBrandIntroVersion(row.optString("id")) }
+                                    .show()
+                            }))
+                        }
                         content.addView(entry, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(7) })
                     }
                 }
             }catch(_:Exception){runOnUiThread{history.text="Could not load intro history."}}
+        }
+    }
+
+    private fun activateBrandIntroVersion(introId: String) {
+        if (!isSuperAdmin || introId.isBlank()) return
+        thread {
+            try {
+                val current = request("/rest/v1/video_intros?select=id&intro_kind=eq.brand&is_default=eq.true&is_active=eq.true")
+                if (current.first !in 200..299) throw Exception("Could not verify the current official opening.")
+                val previous = JSONArray(current.second)
+                if ((0 until previous.length()).any { previous.getJSONObject(it).optString("id") == introId }) {
+                    runOnUiThread { Toast.makeText(this, "That version is already the official opening.", Toast.LENGTH_SHORT).show() }
+                    return@thread
+                }
+                val cleared = request(
+                    "/rest/v1/video_intros?intro_kind=eq.brand&is_default=eq.true",
+                    "PATCH",
+                    JSONObject().put("is_default", false)
+                )
+                if (cleared.first !in 200..299) throw Exception("Could not safely switch away from the current opening.")
+                val activated = request(
+                    "/rest/v1/video_intros?id=eq.$introId&intro_kind=eq.brand",
+                    "PATCH",
+                    JSONObject().put("is_active", true).put("is_default", true)
+                )
+                if (activated.first !in 200..299) {
+                    for (index in 0 until previous.length()) {
+                        val oldId = previous.getJSONObject(index).optString("id")
+                        if (oldId.isNotBlank()) request(
+                            "/rest/v1/video_intros?id=eq.$oldId&intro_kind=eq.brand",
+                            "PATCH",
+                            JSONObject().put("is_active", true).put("is_default", true)
+                        )
+                    }
+                    throw Exception("The saved version could not be activated. The previous official opening was restored.")
+                }
+                runOnUiThread {
+                    Toast.makeText(this, "OAFLIX opening restored successfully.", Toast.LENGTH_LONG).show()
+                    openTab("Brand Intro")
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    Toast.makeText(this, friendlyErrorMessage(e, "Could not restore this OAFLIX opening."), Toast.LENGTH_LONG).show()
+                }
+            }
         }
     }
 
