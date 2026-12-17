@@ -90,9 +90,10 @@ class MainActivity : Activity() {
     private val metricValueViews = mutableMapOf<String, TextView>()
     private var selectedPosterUri: Uri? = null
     private var seriesCoverStatus: TextView? = null
+    @Suppress("DEPRECATION")
     private val playStoreInstalled: Boolean get() = runCatching {
         if (Build.VERSION.SDK_INT >= 30) packageManager.getInstallSourceInfo(packageName).installingPackageName == "com.android.vending"
-        else @Suppress("DEPRECATION") packageManager.getInstallerPackageName(packageName) == "com.android.vending"
+        else packageManager.getInstallerPackageName(packageName) == "com.android.vending"
     }.getOrDefault(false)
     private val playUpdateManager: AppUpdateManager by lazy { AppUpdateManagerFactory.create(this) }
     private var playUpdateInfo: AppUpdateInfo? = null
