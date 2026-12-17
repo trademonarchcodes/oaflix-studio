@@ -238,7 +238,7 @@ class StudioShortsEditorActivity : Activity() {
             val job = Transformer.Builder(this).setVideoMimeType(MimeTypes.VIDEO_H264)
                 .setAudioMimeType(MimeTypes.AUDIO_AAC).addListener(listener).build()
             transformer = job
-            job.start(EditedMediaItem.Builder(mediaItem).setEffects(edited.effects).build(), output.absolutePath)
+            job.start(edited, output.absolutePath)
             startProgressPolling(job)
         } catch (failure: Exception) {
             finishFailure(failure.message ?: "Could not start MP4 export.")
