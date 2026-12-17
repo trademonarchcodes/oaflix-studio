@@ -1941,7 +1941,7 @@ class MainActivity : Activity() {
         analystApp.addView(text("Download the companion video-analysis app for transcription, scene analysis, subtitle editing and Shorts recommendations. The Analyst APK is published separately from Studio.", 11f, muted).apply { setPadding(0, dp(7), 0, dp(12)) })
         analystApp.addView(button("DOWNLOAD OAFLIX ANALYST APK", {
             try {
-                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/trademonarchcodes/oaflix-analyst/releases/download/analyst-android-build-60/OAFLIX-Analyst-release.apk")))
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/trademonarchcodes/oaflix-analyst/releases/latest/download/OAFLIX-Analyst-release.apk")))
             } catch (_: Exception) {
                 Toast.makeText(this, "Unable to open the Analyst download. Visit the OAFLIX Analyst releases page.", Toast.LENGTH_LONG).show()
             }
