@@ -1873,7 +1873,9 @@ class MainActivity : Activity() {
             }
             "Shorts Editor" -> {
                 heading("Shorts editor", "Trim, crop and export vertical MP4 clips.")
-                startActivity(Intent(this, StudioShortsEditorActivity::class.java))
+                startActivity(Intent(this, StudioShortsEditorActivity::class.java)
+                    .putExtra("studio_access_token", token)
+                    .putExtra("studio_user_id", userId))
             }
             "Trailer AI" -> {
                 heading("OAFLIX Trailer AI", "Create spoiler-conscious promotional narration with the fixed OAFLIX storyteller voice.")
