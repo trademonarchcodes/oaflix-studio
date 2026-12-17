@@ -172,19 +172,19 @@ class MainActivity : Activity() {
             .setTitle(titles[step])
             .setMessage("STEP ${step + 1} OF ${titles.size}\n\n${messages[step]}")
             .setNegativeButton("SKIP TOUR") { _, _ ->
-                prefs.edit().putBoolean("studio_tour_complete", true).apply()
+                getSharedPreferences("oaflix_studio_tour", MODE_PRIVATE).edit().putBoolean("complete", true).apply()
             }
             .setPositiveButton(if (step == titles.lastIndex) "FINISH" else if (step == 2 && Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) "ALLOW NOTIFICATIONS" else "CONTINUE") { _, _ ->
                 when {
                     step == 2 && Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED -> {
                         requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 731)
                     }
-                    step == titles.lastIndex -> prefs.edit().putBoolean("studio_tour_complete", true).apply()
+                    step == titles.lastIndex -> getSharedPreferences("oaflix_studio_tour", MODE_PRIVATE).edit().putBoolean("complete", true).apply()
                     else -> showStudioPermissionTour(step + 1)
                 }
             }
             .create()
-        dialog.setOnCancelListener { prefs.edit().putBoolean("studio_tour_complete", true).apply() }
+        dialog.setOnCancelListener { getSharedPreferences("oaflix_studio_tour", MODE_PRIVATE).edit().putBoolean("complete", true).apply() }
         dialog.show()
     }
 
@@ -468,7 +468,7 @@ class MainActivity : Activity() {
         }, LinearLayout.LayoutParams(-1, dp(48)).apply { topMargin = dp(12) })
         root.addView(wrap, LinearLayout.LayoutParams(-1, -1))
         wrap.post {
-            if (!prefs.getBoolean("studio_tour_complete", false)) showStudioPermissionTour(0)
+            if (!getSharedPreferences("oaflix_studio_tour", MODE_PRIVATE).getBoolean("complete", false)) showStudioPermissionTour(0)
         }
     }
     private fun verifySession() {
