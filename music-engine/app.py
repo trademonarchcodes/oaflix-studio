@@ -130,7 +130,7 @@ def _render_single_track(files: List[Path], durations: List[float], output: Path
     if len(files) == 1:
         subprocess.run(
             [ffmpeg, "-y", "-i", str(files[0]), "-t", f"{durations[0]:.3f}",
-             "-af", "afade=t=in:st=0:d=0.8,afade=t=out:st=0:d=1.2",
+             "-af", f"afade=t=in:st=0:d=0.8,afade=t=out:st={max(0.0, durations[0] - 1.2):.3f}:d=1.2",
              "-ac", "2", "-ar", "44100", str(output)],
             check=True, capture_output=True, text=True,
         )
@@ -158,7 +158,7 @@ def _render_single_track(files: List[Path], durations: List[float], output: Path
         previous = f"[{mix_label}]"
     total_duration = sum(durations)
     filters.append(
-        f"{previous}afade=t=in:st=0:d=0.8,afade=t=out:st=0:d=1.2,"
+        f"{previous}afade=t=in:st=0:d=0.8,afade=t=out:st={max(0.0, total_duration - 1.2):.3f}:d=1.2,"
         f"atrim=0:{total_duration:.3f},asetpts=PTS-STARTPTS[out]"
     )
     args += [
