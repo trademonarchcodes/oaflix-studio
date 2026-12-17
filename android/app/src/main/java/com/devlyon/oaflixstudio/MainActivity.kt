@@ -1829,8 +1829,9 @@ class MainActivity : Activity() {
                 seriesCoverStatus = coverStatus
                 content.addView(button("CHOOSE SERIES COVER ARTWORK", {
                     chooseSubmissionFile(posterPickerCode, "image/*")
-                    coverStatus.text = "Choose the cover in the file picker."
+                    coverStatus.text = "Choose clean artwork without a baked-in title."
                 }))
+                content.addView(text("Use artwork only — no series name, episode title, captions or promotional text on the image. OAFLIX adds the title and branding in the Viewer.", 11f, muted))
                 content.addView(coverStatus)
                 content.addView(button("＋  CREATE SERIES TITLE", {
                     createSeriesDraft { _, _ -> openTab("Series") }
@@ -2291,6 +2292,7 @@ class MainActivity : Activity() {
         }))
         form.addView(releaseDateStatus)
         form.addView(button("CHOOSE COVER ARTWORK", { chooseSubmissionFile(posterPickerCode, "image/*") }))
+        form.addView(text("COVER ARTWORK RULE: Upload a clean image with NO movie or series title, captions, logos or promotional text baked into it. OAFLIX will place the title over the artwork in the Viewer Featured banner.", 11f, muted).apply { setPadding(0, dp(6), 0, dp(7)) })
         form.addView(posterFileStatus)
         form.addView(button("CHOOSE VIDEO FILE", { chooseSubmissionFile(videoPickerCode, "video/*") }))
         form.addView(videoFileStatus)
