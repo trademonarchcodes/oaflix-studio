@@ -2999,10 +2999,10 @@ class MainActivity : Activity() {
                                 ?: throw Exception("Could not read the selected $language SRT subtitle file.")
                             val normalized = source.replace("\r\n", "\n").replace('\r', '\n')
                             val cuePattern = Regex("(?m)^(\\d{2}:\\d{2}:\\d{2}),([0-9]{3})\\s+-->\\s+(\\d{2}:\\d{2}:\\d{2}),([0-9]{3})$")
-                            val converted = "WEBVTT\\n\\n" + cuePattern.replace(normalized) { m ->
+                            val converted = "WEBVTT\n\n" + cuePattern.replace(normalized) { m ->
                                 "${m.groupValues[1]}.${m.groupValues[2]} --> ${m.groupValues[3]}.${m.groupValues[4]}"
                             }
-                            if (!converted.startsWith("WEBVTT\\n") || !converted.contains("-->")) throw Exception("The selected SRT file has no valid subtitle cues.")
+                            if (!converted.startsWith("WEBVTT\n") || !converted.contains("-->")) throw Exception("The selected SRT file has no valid subtitle cues.")
                             val temp = File(cacheDir, "subtitle-$code-${System.currentTimeMillis()}.vtt")
                             temp.writeText(converted, Charsets.UTF_8)
                             Uri.fromFile(temp)
