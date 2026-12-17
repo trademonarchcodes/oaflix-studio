@@ -3440,7 +3440,7 @@ class MainActivity : Activity() {
                     history.text = if (r.first in 200..299) "OFFICIAL INTRO LIBRARY · " + rows.length() + " video(s)" else "Could not load intro history."
                     if (r.first in 200..299) for (i in 0 until rows.length()) {
                         val row = rows.getJSONObject(i)
-                        val entry = column().apply { setPadding(dp(13), dp(11), dp(13), dp(11)); background = surface(panel, Color.rgb(65,42,46)) }
+                        val entry = column().apply { setPadding(dp(13), dp(11), dp(13), dp(11)); background = surface(this@MainActivity.panel, Color.rgb(65,42,46)) }
                         entry.addView(text((if (row.optBoolean("is_default")) "● CURRENT DEFAULT  " else "○ ARCHIVED  ") + row.optString("title"), 12f, white, true))
                         entry.addView(text(if (row.optBoolean("is_active")) "ACTIVE" else "INACTIVE", 9f, muted))
                         val path = row.optString("storage_path")
