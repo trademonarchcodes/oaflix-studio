@@ -87,6 +87,44 @@ class MainActivity : Activity() {
     private var seriesCoverStatus: TextView? = null
     private var studioDownloadManager: DownloadManager? = null
     private var studioDownloadId: Long = -1L
+    private val studioUpdateProgressHandler = Handler(Looper.getMainLooper())
+    private val studioUpdateProgressRunnable = object : Runnable {
+        override fun run() {
+            val id = studioDownloadId
+            val manager = studioDownloadManager
+            if (id < 0L || manager == null) return
+            manager.query(DownloadManager.Query().setFilterById(id))?.use { cursor ->
+                if (!cursor.moveToFirst()) return
+                val state = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
+                val done = cursor.getLong(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR))
+                val total = cursor.getLong(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES))
+                when (state) {
+                    DownloadManager.STATUS_FAILED -> {
+                        studioUpdateProgressHandler.removeCallbacks(this)
+                        postStudioUpdateNotification("Studio update download failed", null, false)
+                        runOnUiThread { updateStatusText?.text = "Download failed. Check your connection and try again." }
+                        return
+                    }
+                    DownloadManager.STATUS_SUCCESSFUL -> { studioUpdateProgressHandler.removeCallbacks(this); return }
+                    else -> {
+                        val percent = if (total > 0L) ((done * 100L) / total).toInt().coerceIn(0, 99) else 0
+                        postStudioUpdateNotification("Downloading $latestStudioTag", percent, true)
+                        runOnUiThread { updateStatusText?.text = "Downloading $latestStudioTag… $percent%" }
+                    }
+                }
+            }
+            studioUpdateProgressHandler.postDelayed(this, 700L)
+        }
+    }
+
+    private fun postStudioUpdateNotification(message: String, progress: Int?, ongoing: Boolean) {
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) ensureStudioNotificationChannel()
+        val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) android.app.Notification.Builder(this, "oaflix_studio_updates") else android.app.Notification.Builder(this)
+        builder.setSmallIcon(android.R.drawable.stat_sys_download).setContentTitle("OAFLIX Studio").setContentText(message).setOngoing(ongoing).setOnlyAlertOnce(true)
+        if (progress != null) builder.setProgress(100, progress.coerceIn(0, 100), false)
+        getSystemService(android.app.NotificationManager::class.java).notify(5210, builder.build())
+    }
     private var latestStudioApkUrl: String = ""
     private var latestStudioTag: String = ""
     private var pendingStudioInstallUri: Uri? = null
@@ -115,11 +153,14 @@ class MainActivity : Activity() {
     private val studioDownloadReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent?.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1L) != studioDownloadId) return
+            studioUpdateProgressHandler.removeCallbacks(studioUpdateProgressRunnable)
             val uri = studioDownloadManager?.getUriForDownloadedFile(studioDownloadId)
             if (uri == null) {
+                postStudioUpdateNotification("Studio update download failed", null, false)
                 runOnUiThread { updateStatusText?.text = "Download failed. Check your connection and try again." }
                 return
             }
+            postStudioUpdateNotification("Update downloaded. Ready to install.", 100, false)
             pendingStudioInstallUri = uri
             runOnUiThread {
                 updateStatusText?.text = "Update downloaded. Preparing Android installer…"
@@ -5016,7 +5057,10 @@ class MainActivity : Activity() {
                 .setDestinationInExternalFilesDir(this, Environment.DIRECTORY_DOWNLOADS, "OAFLIX-Studio-update.apk")
             studioDownloadId = studioDownloadManager?.enqueue(request) ?: -1L
             if (studioDownloadId < 0) throw Exception("Android could not start the APK download.")
-            updateStatusText?.text = "Downloading $latestStudioTag… Check your notifications for progress."
+            updateStatusText?.text = "Downloading $latestStudioTag… 0%"
+            postStudioUpdateNotification("Downloading $latestStudioTag", 0, true)
+            studioUpdateProgressHandler.removeCallbacks(studioUpdateProgressRunnable)
+            studioUpdateProgressHandler.post(studioUpdateProgressRunnable)
             Toast.makeText(this, "Studio update download started.", Toast.LENGTH_LONG).show()
         } catch (e: Exception) {
             Toast.makeText(this, friendlyErrorMessage(e, "Could not download the update."), Toast.LENGTH_LONG).show()
@@ -5049,6 +5093,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        studioUpdateProgressHandler.removeCallbacks(studioUpdateProgressRunnable)
         runCatching { unregisterReceiver(studioDownloadReceiver) }
         super.onDestroy()
     }
