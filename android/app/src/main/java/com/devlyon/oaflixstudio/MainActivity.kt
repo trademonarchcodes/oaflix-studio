@@ -2364,7 +2364,7 @@ class MainActivity : Activity() {
         posterFileStatus = text("No cover artwork selected", 11f, muted)
         videoFileStatus = text("No video selected", 11f, muted)
         form.addView(text("03  /  RELEASE & MEDIA", 9f, redSoft, true).apply { setPadding(0, dp(16), 0, dp(7)) })
-        form.addView(text("OAFLIX is landscape-first for full-length titles. Portrait video is reserved for Shorts. Upload the correct orientation; videos will never be cropped or stretched to fit.", 11f, muted).apply { setPadding(0, 0, 0, dp(5)) })
+        form.addView(text("OAFLIX is landscape-first for full-length titles. Portrait or square uploads for films and episodes are automatically converted to 16:9 landscape with a centre crop so they fill the TV-style player. Shorts stay portrait. Keep the subject near the centre because the sides may be cropped.", 11f, muted).apply { setPadding(0, 0, 0, dp(5)) })
         form.addView(text("PREFERRED RELEASE DATE", 9f, muted, true).apply { setPadding(0, dp(10), 0, dp(3)) })
         form.addView(button("CHOOSE PREFERRED RELEASE DATE", {
             val today = Calendar.getInstance()
@@ -2603,7 +2603,7 @@ class MainActivity : Activity() {
                 runOnUiThread {
                     if (selectedVideoUri == uri && ::videoFileStatus.isInitialized) {
                         videoFileStatus.text = if (dimensions != null) {
-                            "${displayFile(uri)} · ${dimensions.orientation} (${dimensions.width}×${dimensions.height})"
+                            "${displayFile(uri)} · ${dimensions.orientation} (${dimensions.width}×${dimensions.height})" + if (dimensions.orientation == "Landscape") " · Landscape ready" else " · Auto landscape fit on upload"
                         } else {
                             displayFile(uri) + " · Orientation will be detected during upload"
                         }
