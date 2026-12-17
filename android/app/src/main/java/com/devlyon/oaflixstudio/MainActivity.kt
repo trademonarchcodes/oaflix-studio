@@ -312,10 +312,10 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = android.app.NotificationChannel(
-                "oaflix_studio_updates",
-                "Studio updates",
-                android.app.NotificationManager.IMPORTANCE_DEFAULT
-            ).apply { description = "Creator, moderation and administrator notifications" }
+                "oaflix_studio_updates_v2",
+                "Studio activity alerts",
+                android.app.NotificationManager.IMPORTANCE_HIGH
+            ).apply { description = "Heads-up alerts for Studio activity, creator and admin updates" }
             getSystemService(android.app.NotificationManager::class.java).createNotificationChannel(channel)
         }
         window.statusBarColor = bg

@@ -22,11 +22,11 @@ class OaflixStudioFirebaseMessagingService : FirebaseMessagingService() {
         if (!NotificationManagerCompat.from(this).areNotificationsEnabled()) return
         val title = data["title"] ?: message.notification?.title ?: "OAFLIX Studio update"
         val body = data["body"] ?: message.notification?.body ?: "You have a new Studio update."
-        val channelId = "oaflix_studio_updates"
+        val channelId = "oaflix_studio_updates_v2"
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             getSystemService(NotificationManager::class.java).createNotificationChannel(
-                NotificationChannel(channelId, "Studio updates", NotificationManager.IMPORTANCE_DEFAULT).apply {
-                    description = "Creator, moderation and administrator notifications"
+                NotificationChannel(channelId, "Studio activity alerts", NotificationManager.IMPORTANCE_HIGH).apply {
+                    description = "Heads-up alerts for Studio activity, creator and admin updates"
                 }
             )
         }
@@ -48,7 +48,7 @@ class OaflixStudioFirebaseMessagingService : FirebaseMessagingService() {
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setContentIntent(pending)
             .setAutoCancel(true)
-            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
             .build()
         runCatching { NotificationManagerCompat.from(this).notify((data["notification_id"] ?: title).hashCode(), notification) }
     }
