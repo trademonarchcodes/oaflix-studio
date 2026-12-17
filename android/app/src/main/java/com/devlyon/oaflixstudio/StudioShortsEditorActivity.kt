@@ -332,6 +332,7 @@ class StudioShortsEditorActivity : Activity() {
         if (title.isBlank()) { toast("Enter a title for your Short."); return }
         if (accessToken.isBlank() || userId.isBlank()) { toast("Your Studio session is missing. Sign in again and reopen Shorts Editor."); return }
         if (publishShortButton.isEnabled.not()) return
+        val description = shortDescriptionInput.text.toString().trim()
         publishShortButton.isEnabled = false
         publishShortButton.text = "UPLOADING SHORT…"
         status.text = "Preparing your Short for admin review…"
@@ -359,8 +360,8 @@ class StudioShortsEditorActivity : Activity() {
                     .put("publisher_id", userId)
                     .put("title", title)
                     .put("producer", "OAFLIX Shorts")
-                    .put("synopsis", shortDescriptionInput.text.toString().trim())
-                    .put("description", shortDescriptionInput.text.toString().trim())
+                    .put("synopsis", description)
+                    .put("description", description)
                     .put("content_type", "short_clip")
                     .put("status", "draft")
                     .put("requested_release_at", requestedRelease)
