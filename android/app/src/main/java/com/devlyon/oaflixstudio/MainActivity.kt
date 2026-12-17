@@ -1954,8 +1954,6 @@ class MainActivity : Activity() {
         content.addView(card, 0, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(18) })
     }
 
- addStudioTourCard()
-    }
 
     private fun renderMore() {
         addSubpageBackButton()
