@@ -2279,11 +2279,12 @@ class MainActivity : Activity() {
         form.addView(publisherIntroStatus)
         listOf(seasonInput, episodeInput, partInput, episodeTitleInput).forEach { form.addView(it, LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(7) }) }
         fun syncTypeFields() {
-            val selectedType = contentType.selectedItemPosition
-            val isSeriesEpisode = selectedType == 2
-            val isMoviePart = selectedType == 3
+            val selectedType = contentType.selectedItem?.toString().orEmpty()
+            val isSeriesEpisode = selectedType == "Episode in a Series"
+            val isMoviePart = selectedType == "Movie Part"
             val needsParent = isSeriesEpisode || isMoviePart
             parentTitle.visibility = if (needsParent) View.VISIBLE else View.GONE
+            parentTitle.isEnabled = needsParent
             seasonInput.visibility = if (isSeriesEpisode) View.VISIBLE else View.GONE
             episodeInput.visibility = if (isSeriesEpisode) View.VISIBLE else View.GONE
             partInput.visibility = if (isMoviePart) View.VISIBLE else View.GONE
@@ -2340,7 +2341,11 @@ class MainActivity : Activity() {
                         val labels = listOf("Choose parent title") + parentTitles.map { (key, value) ->
                             (when { key.startsWith("submission:") -> "Draft / pending series · "; key.startsWith("series:") -> "Published series · "; else -> "Published movie · " }) + value
                         }
-                        parentTitle.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, labels)
+                        parentTitle.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, labels).also {
+                            it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+                        }
+                        parentTitle.setSelection(0, false)
+                        parentTitle.minimumHeight = dp(52)
                         parentLoadStatus.text = if (parentTitles.isEmpty()) "No series submissions or published movies found." else "${parentTitles.size} parent title(s) available. Draft and pending series can be selected now."
                         introAssets.clear()
                         introAssets.addAll(introFound)
@@ -2361,6 +2366,7 @@ class MainActivity : Activity() {
             form.addView(input, LinearLayout.LayoutParams(-1, if (input === synopsisInput || input === contentWarningsInput) dp(96) else dp(52)).apply { topMargin = dp(9) })
         }
         syncTypeFields()
+        contentType.post { syncTypeFields() }
         posterFileStatus = text("No cover artwork selected", 11f, muted)
         videoFileStatus = text("No video selected", 11f, muted)
         form.addView(text("03  /  RELEASE & MEDIA", 9f, redSoft, true).apply { setPadding(0, dp(16), 0, dp(7)) })
