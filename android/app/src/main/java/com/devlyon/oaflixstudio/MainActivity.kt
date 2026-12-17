@@ -2252,7 +2252,9 @@ class MainActivity : Activity() {
                 if (forceEpisode) listOf("Episode in a Series") else listOf("Movie", "Series", "Movie Part", "Animation", "Sermon"))
         }
         val parentTitle = Spinner(this)
+        val parentLabel = text("SELECT A SERIES FOR THIS EPISODE", 9f, muted, true).apply { setPadding(0, dp(7), 0, dp(4)) }
         val parentLoadStatus = text("Loading available parent titles…", 10f, muted)
+        var refreshParentsButton: View? = null
         val introAsset = Spinner(this)
         val introAssets = mutableListOf<Pair<String,String>>()
         val introAssetStatus = text("Loading intro library…", 10f, muted)
@@ -2275,10 +2277,9 @@ class MainActivity : Activity() {
             form.addView(text("CONTENT TYPE", 9f, muted, true).apply { setPadding(0, dp(7), 0, dp(4)) })
             form.addView(contentType, LinearLayout.LayoutParams(-1, dp(52)))
         } else form.addView(text("This episode will be attached to the series you selected.", 11f, muted))
-        form.addView(text("SELECT A SERIES FOR THIS EPISODE", 9f, muted, true).apply { setPadding(0, dp(7), 0, dp(4)) })
+        form.addView(parentLabel)
         form.addView(parentTitle, LinearLayout.LayoutParams(-1, dp(52)))
         form.addView(parentLoadStatus)
-        if (!forceEpisode) form.addView(text("Episodes are added from inside Series. Choose the series and enter its season and episode numbers.", 10f, muted).apply { setPadding(0, dp(2), 0, dp(5)) })
         form.addView(text("OPTIONAL PUBLISHER INTRO / RECAP · SKIPPABLE", 9f, redSoft, true).apply { setPadding(0, dp(10), 0, dp(4)) })
         form.addView(introAsset, LinearLayout.LayoutParams(-1, dp(52)))
         form.addView(introAssetStatus)
@@ -2290,10 +2291,14 @@ class MainActivity : Activity() {
         listOf(seasonInput, episodeInput, partInput, episodeTitleInput).forEach { form.addView(it, LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(7) }) }
         fun syncTypeFields() {
             val selectedType = contentType.selectedItem?.toString().orEmpty()
-            val isSeriesEpisode = selectedType == "Episode in a Series"
+            val isSeriesEpisode = forceEpisode || selectedType == "Episode in a Series"
             val isMoviePart = selectedType == "Movie Part"
             val needsParent = isSeriesEpisode || isMoviePart
+            parentLabel.text = if (isSeriesEpisode) "SELECT SERIES FOR THIS EPISODE" else "SELECT PARENT MOVIE FOR THIS PART"
+            parentLabel.visibility = if (needsParent) View.VISIBLE else View.GONE
             parentTitle.visibility = if (needsParent) View.VISIBLE else View.GONE
+            parentLoadStatus.visibility = if (needsParent) View.VISIBLE else View.GONE
+            refreshParentsButton?.visibility = if (needsParent) View.VISIBLE else View.GONE
             parentTitle.isEnabled = needsParent
             seasonInput.visibility = if (isSeriesEpisode) View.VISIBLE else View.GONE
             episodeInput.visibility = if (isSeriesEpisode) View.VISIBLE else View.GONE
@@ -2371,7 +2376,8 @@ class MainActivity : Activity() {
                 }
             }
         }
-        form.addView(button("REFRESH PARENT TITLES & INTROS", { loadParentTitles() }, false))
+        refreshParentsButton = button("REFRESH SERIES / MOVIE PARTS", { loadParentTitles() }, false)
+        form.addView(refreshParentsButton)
         loadParentTitles()
         form.addView(text("02  /  TITLE DETAILS", 9f, redSoft, true).apply { setPadding(0, dp(16), 0, dp(2)) })
         form.addView(text("Add the information viewers will see on OAFLIX.", 11f, muted).apply { setPadding(0, 0, 0, dp(4)) })
