@@ -2505,13 +2505,19 @@ class MainActivity : Activity() {
 
     private fun createSeriesDraft(onCreated: (String, String) -> Unit) {
         val poster = selectedPosterUri
-        if (poster == null) {
-            Toast.makeText(this, "Choose the series cover artwork first, then create its title.", Toast.LENGTH_LONG).show()
+        val backdrop = selectedBackdropUri
+        if (poster == null || backdrop == null) {
+            Toast.makeText(this, "Both images are required: poster WITH title (1000 × 1500 px, 2:3) and featured backdrop WITHOUT title (1920 × 1080 px, 16:9). Select both before creating the series.", Toast.LENGTH_LONG).show()
             return
         }
         val posterMime = contentResolver.getType(poster) ?: ""
+        val backdropMime = contentResolver.getType(backdrop) ?: ""
         if (posterMime !in listOf("image/jpeg", "image/png", "image/webp") || fileSize(poster) > 10L * 1024 * 1024) {
-            Toast.makeText(this, "Series artwork must be JPG, PNG or WebP and no larger than 10 MB.", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Poster artwork must be JPG, PNG or WebP and no larger than 10 MB.", Toast.LENGTH_LONG).show()
+            return
+        }
+        if (backdropMime !in listOf("image/jpeg", "image/png", "image/webp") || fileSize(backdrop) > 10L * 1024 * 1024) {
+            Toast.makeText(this, "Featured backdrop must be JPG, PNG or WebP and no larger than 10 MB.", Toast.LENGTH_LONG).show()
             return
         }
         val wrap = column().apply { setPadding(dp(8), dp(6), dp(8), dp(6)) }
@@ -2524,7 +2530,7 @@ class MainActivity : Activity() {
         val producer = input("Producer / studio")
         val synopsis = input("Series synopsis", true)
         wrap.addView(text("CREATE A SERIES TITLE", 10f, redSoft, true))
-        wrap.addView(text("This creates the parent series with your selected cover artwork. Your episode will be linked to it.", 11f, muted))
+        wrap.addView(text("This creates the parent series with both required images. Poster: WITH title, portrait 2:3, 1000 × 1500 px. Featured backdrop: WITHOUT title/text, landscape 16:9, 1920 × 1080 px. Choose both in the submission form before creating the series.", 11f, muted))
         wrap.addView(seriesTitle); wrap.addView(producer); wrap.addView(synopsis)
         val dialog = AlertDialog.Builder(this).setTitle("New series")
             .setView(wrap).setNegativeButton("Cancel", null)
@@ -2564,15 +2570,21 @@ class MainActivity : Activity() {
                         val basePath = "$userId/studio/$id"
                         val extension = when (posterMime) { "image/png" -> "png"; "image/webp" -> "webp"; else -> "jpg" }
                         val (uploadCode, uploadRaw) = uploadStudioObject(poster, "$basePath/poster.$extension", posterMime)
-                        if (uploadCode !in 200..299) throw Exception("Series artwork upload failed: " + uploadRaw.take(160))
+                        if (uploadCode !in 200..299) throw Exception("Series poster upload failed: " + uploadRaw.take(160))
+                        val backdropExtension = when (backdropMime) { "image/png" -> "png"; "image/webp" -> "webp"; else -> "jpg" }
+                        val backdropPath = "$basePath/backdrop.$backdropExtension"
+                        val (backdropCode, backdropRaw) = uploadStudioObject(backdrop, backdropPath, backdropMime)
+                        if (backdropCode !in 200..299) throw Exception("Series featured backdrop upload failed: " + backdropRaw.take(160))
                         val (savedCode, savedRaw) = request("/rest/v1/movie_submissions?id=eq.$id", "PATCH",
-                            JSONObject().put("poster_path", "$basePath/poster.$extension").put("status", "pending"))
+                            JSONObject().put("poster_path", "$basePath/poster.$extension").put("backdrop_path", backdropPath).put("status", "pending"))
                         if (savedCode !in 200..299) throw Exception("Series was created but its artwork could not be saved: " + savedRaw.take(160))
                         runOnUiThread {
                             seriesCreationInProgress = false
                             submit.text = "SUBMITTED ✓"
                             selectedPosterUri = null
+                            selectedBackdropUri = null
                             seriesCoverStatus?.text = "No series cover selected."
+                            if (::backdropFileStatus.isInitialized) backdropFileStatus.text = "No featured backdrop selected."
                             Toast.makeText(this, "Success! Your series has been submitted for review and is ready for episodes.", Toast.LENGTH_LONG).show()
                             dialog.dismiss()
                             onCreated(id, name)
