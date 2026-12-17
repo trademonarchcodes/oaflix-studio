@@ -117,7 +117,7 @@ jobs:
           STUDIO_KEY_PASSWORD: ${{ secrets.STUDIO_ANDROID_KEY_PASSWORD }}
           OAFLIX_STUDIO_VERSION_NAME: ${{ github.event.inputs.version_name || format('1.0.{0}', github.run_number) }}
           OAFLIX_STUDIO_VERSION_CODE: ${{ github.run_number }}
-        run: gradle --no-daemon assembleRelease
+        run: gradle --no-daemon assembleRelease bundleRelease
       - name: Verify APK signature and package
         run: |
           export PATH="$ANDROID_HOME/build-tools/35.0.0:$PATH"
@@ -126,11 +126,17 @@ jobs:
           apksigner verify --verbose "$APK"
           aapt dump badging "$APK" | grep -F "package: name='com.devlyon.oaflixstudio'"
           cp "$APK" OAFLIX-Studio-Android.apk
+          AAB=android/app/build/outputs/bundle/release/app-release.aab
+          test -s "$AAB"
+          unzip -t "$AAB" >/dev/null
+          cp "$AAB" OAFLIX-Studio-Play-Store.aab
       - name: Upload release APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: OAFLIX-Studio-Android-APK
-          path: OAFLIX-Studio-Android.apk
+          path: |
+            OAFLIX-Studio-Android.apk
+            OAFLIX-Studio-Play-Store.aab
           if-no-files-found: error
           retention-days: 30
       - name: Publish official Studio release
