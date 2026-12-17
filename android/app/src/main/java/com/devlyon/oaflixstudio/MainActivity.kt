@@ -159,6 +159,53 @@ class MainActivity : Activity() {
     private val isCreator: Boolean get() = role == "creator"
     // Kept for legacy data-loading paths; role-specific screens use explicit checks.
 
+    private fun showStudioPermissionTour(step: Int = 0) {
+        val titles = listOf("WELCOME TO OAFLIX STUDIO", "FILES & MEDIA", "NOTIFICATIONS", "DOWNLOADS & UPDATES", "YOU'RE READY")
+        val messages = listOf(
+            "This optional guide explains the permissions Android may ask for while you use Studio. You can skip it and return from Settings at any time.",
+            "When you attach a poster, video, subtitle or audio file, Android's secure picker lets you choose the exact file. Studio does not need broad access to all photos or storage.",
+            "Allow notifications to receive moderation, creator and important Studio alerts. Android 13 and newer asks for this permission separately.",
+            "Studio downloads are stored in its app-specific download area, so broad storage access is not needed. Android may ask for separate approval only when you choose to install a Studio update.",
+            "You're in control. File access is granted only for the items you choose, and notification or install permissions can be changed in Android Settings."
+        )
+        val dialog = AlertDialog.Builder(this)
+            .setTitle(titles[step])
+            .setMessage("STEP ${step + 1} OF ${titles.size}\n\n${messages[step]}")
+            .setNegativeButton("SKIP TOUR") { _, _ ->
+                prefs.edit().putBoolean("studio_tour_complete", true).apply()
+            }
+            .setPositiveButton(if (step == titles.lastIndex) "FINISH" else if (step == 2 && Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) "ALLOW NOTIFICATIONS" else "CONTINUE") { _, _ ->
+                when {
+                    step == 2 && Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED -> {
+                        requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 731)
+                    }
+                    step == titles.lastIndex -> prefs.edit().putBoolean("studio_tour_complete", true).apply()
+                    else -> showStudioPermissionTour(step + 1)
+                }
+            }
+            .create()
+        dialog.setOnCancelListener { prefs.edit().putBoolean("studio_tour_complete", true).apply() }
+        dialog.show()
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 731) {
+            if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
+                showStudioPermissionTour(3)
+            } else {
+                AlertDialog.Builder(this)
+                    .setTitle("Notifications are still off")
+                    .setMessage("You can continue without push alerts or enable notifications later in Android Settings.")
+                    .setPositiveButton("CONTINUE") { _, _ -> showStudioPermissionTour(3) }
+                    .setNegativeButton("OPEN SETTINGS") { _, _ ->
+                        startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
+                        showStudioPermissionTour(3)
+                    }.show()
+            }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -416,7 +463,13 @@ class MainActivity : Activity() {
             }
         }, true).apply { setPadding(0, dp(17), 0, dp(17)) }, LinearLayout.LayoutParams(-1, dp(54)).apply { topMargin = dp(20) })
         wrap.addView(text("INVITE-ONLY ACCESS", 10f, muted, true).apply { gravity = Gravity.CENTER; setPadding(0, dp(24), 0, 0) })
+        wrap.addView(button("PERMISSIONS & APP GUIDE", { showStudioPermissionTour(0) }, false).apply {
+            setPadding(0, dp(13), 0, dp(13))
+        }, LinearLayout.LayoutParams(-1, dp(48)).apply { topMargin = dp(12) })
         root.addView(wrap, LinearLayout.LayoutParams(-1, -1))
+        wrap.post {
+            if (!prefs.getBoolean("studio_tour_complete", false)) showStudioPermissionTour(0)
+        }
     }
     private fun verifySession() {
         thread {
@@ -1759,6 +1812,7 @@ class MainActivity : Activity() {
             setPadding(0, dp(6), 0, dp(12))
         })
         security.addView(button("CHANGE PASSWORD", { showPasswordChangeDialog() }, true), LinearLayout.LayoutParams(-1, dp(46)))
+        security.addView(button("PERMISSIONS & APP GUIDE", { showStudioPermissionTour(0) }), LinearLayout.LayoutParams(-1, dp(46)).apply { topMargin = dp(9) })
         content.addView(security, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
 
         sectionLabel("NOTIFICATIONS")
