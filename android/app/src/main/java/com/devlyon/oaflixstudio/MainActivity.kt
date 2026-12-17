@@ -231,6 +231,7 @@ class MainActivity : Activity() {
     }
     private var studioPracticalTourStep = -1
     private var selectedVideoUri: Uri? = null
+    private var selectedBackdropUri: Uri? = null
     private var selectedPublisherIntroUri: Uri? = null
     private var publisherIntroFileStatus: TextView? = null
     private var selectedBrandIntroUri: Uri? = null
@@ -242,8 +243,10 @@ class MainActivity : Activity() {
     private val submissionSubtitleStatusViews = mutableMapOf<String, TextView>()
     private val audioUris = linkedMapOf<String, Uri>()
     private lateinit var posterFileStatus: TextView
+    private lateinit var backdropFileStatus: TextView
     private lateinit var videoFileStatus: TextView
     private val posterPickerCode = 4101
+    private val backdropPickerCode = 4107
     private val videoPickerCode = 4102
     private val renditionPickerCodes = mapOf("1080p" to 4103, "720p" to 4104, "480p" to 4105, "360p" to 4106)
     private val subtitlePickerCodes = mapOf("English" to 4110, "French" to 4111, "Yoruba" to 4112, "Spanish" to 4113)
@@ -2367,7 +2370,8 @@ class MainActivity : Activity() {
         }
         syncTypeFields()
         contentType.post { syncTypeFields() }
-        posterFileStatus = text("No cover artwork selected", 11f, muted)
+        posterFileStatus = text("No cover artwork selected · 2:3 portrait · 1000×1500 recommended", 11f, muted)
+        backdropFileStatus = text("No featured backdrop selected · 16:9 landscape · 1920×1080 recommended", 11f, muted)
         videoFileStatus = text("No video selected", 11f, muted)
         form.addView(text("03  /  RELEASE & MEDIA", 9f, redSoft, true).apply { setPadding(0, dp(16), 0, dp(7)) })
         form.addView(text("OAFLIX is landscape-first for full-length titles. Portrait or square uploads for films and episodes are automatically converted to 16:9 landscape with a centre crop so they fill the TV-style player. Shorts stay portrait. Keep the subject near the centre because the sides may be cropped.", 11f, muted).apply { setPadding(0, 0, 0, dp(5)) })
@@ -2389,8 +2393,10 @@ class MainActivity : Activity() {
             }.show()
         }))
         form.addView(releaseDateStatus)
-        form.addView(button("CHOOSE COVER ARTWORK", { chooseSubmissionFile(posterPickerCode, "image/*") }))
+        form.addView(button("CHOOSE POSTER ARTWORK · WITH TITLE", { chooseSubmissionFile(posterPickerCode, "image/*") }))
         form.addView(posterFileStatus)
+        form.addView(button("CHOOSE FEATURED BACKDROP · NO TITLE", { chooseSubmissionFile(backdropPickerCode, "image/*") }))
+        form.addView(backdropFileStatus)
         form.addView(button("CHOOSE VIDEO FILE", { chooseSubmissionFile(videoPickerCode, "video/*") }))
         form.addView(videoFileStatus)
         form.addView(text("OPTIONAL VIDEO QUALITIES", 9f, redSoft, true).apply { setPadding(0, dp(14), 0, dp(3)) })
@@ -2441,9 +2447,11 @@ class MainActivity : Activity() {
             if (value.isBlank()) null else Uri.parse(value).also { contentResolver.openFileDescriptor(it, "r")?.close() }
         }.getOrNull()
         selectedPosterUri = restoreUri(savedDraft.optString("posterUri"))
+        selectedBackdropUri = restoreUri(savedDraft.optString("backdropUri"))
         selectedVideoUri = restoreUri(savedDraft.optString("videoUri"))
         selectedPublisherIntroUri = restoreUri(savedDraft.optString("publisherIntroUri"))
         if (selectedPosterUri != null) posterFileStatus.text = displayFile(selectedPosterUri!!)
+        if (selectedBackdropUri != null) backdropFileStatus.text = displayFile(selectedBackdropUri!!)
         if (selectedVideoUri != null) videoFileStatus.text = displayFile(selectedVideoUri!!)
         if (selectedPublisherIntroUri != null) publisherIntroStatus.text = displayFile(selectedPublisherIntroUri!!)
         fun persistDraftNow() {
@@ -2457,6 +2465,7 @@ class MainActivity : Activity() {
                 .put("episodeTitle", episodeTitleInput.text.toString()).put("contentType", contentType.selectedItemPosition)
                 .put("releaseAt", requestedReleaseAt.orEmpty())
                 .put("posterUri", selectedPosterUri?.toString().orEmpty())
+                .put("backdropUri", selectedBackdropUri?.toString().orEmpty())
                 .put("videoUri", selectedVideoUri?.toString().orEmpty())
                 .put("publisherIntroUri", selectedPublisherIntroUri?.toString().orEmpty())
             workDraftPrefs.edit().putString(draftKey, snapshot.toString()).apply()
@@ -2597,6 +2606,9 @@ class MainActivity : Activity() {
         if (requestCode == publisherIntroPickerCode) {
             selectedPublisherIntroUri = uri
             runOnUiThread { publisherIntroFileStatus?.text = displayFile(uri) }
+        } else if (requestCode == backdropPickerCode) {
+            selectedBackdropUri = uri
+            if (::backdropFileStatus.isInitialized) backdropFileStatus.text = displayFile(uri)
         } else if (requestCode == posterPickerCode) {
             selectedPosterUri = uri
             if (::posterFileStatus.isInitialized) posterFileStatus.text = displayFile(uri)
@@ -2844,6 +2856,7 @@ class MainActivity : Activity() {
             status.text = "Film title and producer are required."; return
         }
         val poster = selectedPosterUri
+        val backdrop = selectedBackdropUri
         val video = selectedVideoUri
         if (upload && (poster == null || (video == null && type != "series"))) {
             status.text = if (type == "series") "Choose cover artwork for the series." else "Choose both cover artwork and a video before submitting."; return
@@ -2950,6 +2963,17 @@ class MainActivity : Activity() {
                     val posterName = "poster." + (contentResolver.getType(poster!!) ?: "image/jpeg").substringAfter("/").replace("jpeg", "jpg")
                     val (posterCode, posterRaw) = uploadStudioObject(poster, "$basePath/$posterName")
                     if (posterCode !in 200..299) throw Exception("Cover upload failed: " + posterRaw.take(180))
+                    if (backdrop != null) {
+                        val backdropMime = contentResolver.getType(backdrop) ?: "image/jpeg"
+                        if (backdropMime !in listOf("image/jpeg", "image/png", "image/webp") || fileSize(backdrop) > 10L * 1024 * 1024) throw Exception("Featured backdrop must be JPG, PNG or WebP and no larger than 10 MB.")
+                        val backdropExtension = when (backdropMime) { "image/png" -> "png"; "image/webp" -> "webp"; else -> "jpg" }
+                        runOnUiThread { status.text = "Uploading featured backdrop…" }
+                        val backdropPath = "$basePath/backdrop.$backdropExtension"
+                        val (backdropCode, backdropRaw) = uploadStudioObject(backdrop, backdropPath, backdropMime)
+                        if (backdropCode !in 200..299) throw Exception("Featured backdrop upload failed: " + backdropRaw.take(180))
+                        val (backdropSaveCode, backdropSaveRaw) = request("/rest/v1/movie_submissions?id=eq.$submissionId", "PATCH", JSONObject().put("backdrop_path", backdropPath))
+                        if (backdropSaveCode !in 200..299) throw Exception("Backdrop uploaded but could not be linked to the submission: " + backdropSaveRaw.take(180))
+                    }
                     var videoName: String? = null
                     var uploadedVideoDimensions: VideoDimensions? = null
                     if (video != null) {
