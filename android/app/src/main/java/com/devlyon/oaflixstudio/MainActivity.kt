@@ -1872,7 +1872,7 @@ class MainActivity : Activity() {
                 loadCreatorSeries()
             }
             "Shorts Editor" -> {
-                heading("Shorts editor", "Trim, crop and export vertical MP4 clips.")
+                heading("Shorts editor", "Create a vertical Short, export it and submit it to the admin approval queue.")
                 startActivity(Intent(this, StudioShortsEditorActivity::class.java)
                     .putExtra("studio_access_token", token)
                     .putExtra("studio_user_id", userId))
