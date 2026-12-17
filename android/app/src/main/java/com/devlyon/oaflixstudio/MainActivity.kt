@@ -333,9 +333,9 @@ class MainActivity : Activity() {
     private fun handlePendingPushNavigation() {
         val target = pendingPushTargetTab
         val allowed = when {
-            isSuperAdmin -> setOf("Overview", "Library", "Reviews", "Approved", "Creators", "Analytics", "Applications", "Feedback", "Genres", "Audit Logs", "Brand Intro", "Submit", "Series", "Upload Content", "Learn", "Notifications", "Profile", "Account Profile", "My Studio", "Settings", "Update")
+            isSuperAdmin -> setOf("Overview", "Library", "Reviews", "Approved", "Creators", "Analytics", "Applications", "Feedback", "Genres", "Audit Logs", "Brand Intro", "Submit", "Series", "Upload Content", "Learn", "Notifications", "Profile", "Account Profile", "My Studio", "Settings", "Update", "Shorts Editor")
             isModerator -> setOf("Overview", "Reviews", "Notifications", "Profile", "Account Profile", "My Studio", "Settings", "Update")
-            else -> setOf("Overview", "Library", "Submit", "Series", "Upload Content", "My Submissions", "Learn", "Notifications", "Profile", "Account Profile", "My Studio", "Settings", "Update")
+            else -> setOf("Overview", "Library", "Submit", "Series", "Upload Content", "My Submissions", "Learn", "Notifications", "Profile", "Account Profile", "My Studio", "Settings", "Update", "Shorts Editor")
         }
         if (target.isNotBlank() || pendingPushNotificationId.isNotBlank()) openTab(if (target.isBlank() || target !in allowed) "Notifications" else target)
         val notificationId = pendingPushNotificationId
@@ -855,6 +855,7 @@ class MainActivity : Activity() {
                 Triple("Genres", "≡", "Genres"),
                 Triple("Audit Logs", "▤", "Audit Logs"),
                 Triple("Brand Intro", "▶", "Brand Intro"),
+                Triple("Shorts Editor", "✂", "Shorts Editor"),
                 Triple("My Profile", "♙", "Profile"),
                 Triple("Settings", "⚙", "Settings"),
                 Triple("App Updates", "↻", "Update")
@@ -871,6 +872,7 @@ class MainActivity : Activity() {
                 Triple("Overview", "⌂", "Overview"),
                 Triple("My Content", "▣", "Library"),
                 Triple("Upload Movie", "＋", "Upload Content"),
+                Triple("Shorts Editor", "✂", "Shorts Editor"),
                 Triple("Upload Series", "▤", "Series"),
                 Triple("My Submissions", "▤", "My Submissions"),
                 Triple("Analytics", "▥", "My Studio"),
@@ -1790,6 +1792,10 @@ class MainActivity : Activity() {
                     createSeriesDraft { _, _ -> openTab("Series") }
                 }, true), LinearLayout.LayoutParams(-1, dp(48)).apply { topMargin = dp(8); bottomMargin = dp(14) })
                 loadCreatorSeries()
+            }
+            "Shorts Editor" -> {
+                heading("Shorts editor", "Trim, crop and export vertical MP4 clips.")
+                startActivity(Intent(this, StudioShortsEditorActivity::class.java))
             }
             "Learn" -> {
                 heading("OAFLIX LEARN", "Courses and creative development")
