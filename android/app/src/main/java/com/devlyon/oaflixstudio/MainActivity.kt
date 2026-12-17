@@ -5038,9 +5038,12 @@ class MainActivity : Activity() {
                     }
                 }
             } catch (e: Exception) {
-                runOnUiThread { AlertDialog.Builder(this).setTitle("Update check failed")
-                    .setMessage(friendlyErrorMessage(e, "Could not check for Studio updates."))
-                    .setPositiveButton("OK", null).show() }
+                runOnUiThread {
+                    if (!silent) AlertDialog.Builder(this).setTitle("Update check failed")
+                        .setMessage(friendlyErrorMessage(e, "Could not check for Studio updates."))
+                        .setPositiveButton("OK", null).show()
+                    else updateStatusText?.text = "Could not check for updates. Open this screen to retry."
+                }
             }
         }
     }
