@@ -130,6 +130,7 @@ class MainActivity : Activity() {
     private var latestStudioBuild: Int = 0
     private var latestStudioMandatory: Boolean = false
     private var mandatoryUpdatePending: Boolean = false
+    private var latestStudioForcedByDeferrals: Boolean = false
     private var pendingStudioInstallUri: Uri? = null
     private var updateStatusText: TextView? = null
     private var updateActionButton: TextView? = null
@@ -5027,13 +5028,21 @@ class MainActivity : Activity() {
                 latestStudioApkUrl = url
                 latestStudioTag = tag
                 latestStudioBuild = build
-                latestStudioMandatory = mandatory && build > BuildConfig.VERSION_CODE
+                val updatePrefs = getSharedPreferences("oaflix_studio_update_alerts", MODE_PRIVATE)
+                val deferCount = updatePrefs.getInt("defer_count", 0)
+                val lastDeferredVersion = updatePrefs.getString("last_deferred_version", "").orEmpty()
+                latestStudioForcedByDeferrals = build > BuildConfig.VERSION_CODE &&
+                    deferCount >= 3 && lastDeferredVersion.isNotBlank() && lastDeferredVersion != tag
+                latestStudioMandatory = build > BuildConfig.VERSION_CODE && (mandatory || latestStudioForcedByDeferrals)
                 mandatoryUpdatePending = latestStudioMandatory
+                if (build <= BuildConfig.VERSION_CODE) {
+                    updatePrefs.edit().putInt("defer_count", 0).putString("last_deferred_version", "").apply()
+                }
                 runOnUiThread {
                     updateStatusText?.text = if (build > BuildConfig.VERSION_CODE) {
                         if (latestStudioMandatory) "REQUIRED UPDATE: $tag" else "Update available: $tag"
                     } else "You are using the latest published Studio build."
-                    if (build > BuildConfig.VERSION_CODE && (!silent || latestStudioMandatory)) {
+                    if (build > BuildConfig.VERSION_CODE && (latestStudioMandatory || lastDeferredVersion != tag)) {
                         showStudioUpdateDialog(build, latestStudioMandatory)
                     }
                 }
@@ -5048,6 +5057,15 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun recordStudioUpdateDeferral() {
+        if (latestStudioTag.isBlank()) return
+        val prefs = getSharedPreferences("oaflix_studio_update_alerts", MODE_PRIVATE)
+        prefs.edit()
+            .putInt("defer_count", prefs.getInt("defer_count", 0) + 1)
+            .putString("last_deferred_version", latestStudioTag)
+            .apply()
+    }
+
     private fun showStudioUpdateDialog(latestBuild: Int, mandatory: Boolean = false) {
         val installed = BuildConfig.VERSION_CODE
         val available = latestBuild > installed
@@ -5058,10 +5076,11 @@ class MainActivity : Activity() {
             .setPositiveButton(if (available) if (mandatory) "DOWNLOAD REQUIRED UPDATE" else "DOWNLOAD UPDATE" else "CHECK AGAIN") { _, _ ->
                 if (available) downloadStudioUpdate() else checkForUpdate()
             }
-        if (!mandatory) builder.setNegativeButton("CLOSE", null)
+        if (!mandatory) builder.setNegativeButton("NOT NOW") { _, _ -> recordStudioUpdateDeferral() }
         val dialog = builder.create()
         dialog.setCancelable(!mandatory)
         dialog.setCanceledOnTouchOutside(!mandatory)
+        dialog.setOnCancelListener { if (!mandatory) recordStudioUpdateDeferral() }
         dialog.show()
     }
 
