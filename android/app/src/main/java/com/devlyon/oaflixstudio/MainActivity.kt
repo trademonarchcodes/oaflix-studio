@@ -2262,8 +2262,10 @@ class MainActivity : Activity() {
         form.addView(text("01  /  CONTENT STRUCTURE", 9f, redSoft, true).apply { setPadding(0, dp(8), 0, dp(5)) })
         form.addView(text("CONTENT TYPE", 9f, muted, true).apply { setPadding(0, dp(7), 0, dp(4)) })
         form.addView(contentType, LinearLayout.LayoutParams(-1, dp(52)))
+        form.addView(text("SELECT A SERIES FOR THIS EPISODE", 9f, muted, true).apply { setPadding(0, dp(7), 0, dp(4)) })
         form.addView(parentTitle, LinearLayout.LayoutParams(-1, dp(52)))
         form.addView(parentLoadStatus)
+        form.addView(text("Choose “Episode in a Series” above to attach this submission to an existing draft, pending or published series. Then select the series here and enter its season and episode numbers.", 10f, muted).apply { setPadding(0, dp(2), 0, dp(5)) })
         form.addView(text("OPTIONAL PUBLISHER INTRO / RECAP · SKIPPABLE", 9f, redSoft, true).apply { setPadding(0, dp(10), 0, dp(4)) })
         form.addView(introAsset, LinearLayout.LayoutParams(-1, dp(52)))
         form.addView(introAssetStatus)
@@ -2390,12 +2392,13 @@ class MainActivity : Activity() {
             form.addView(button("ADD $quality VERSION", { chooseSubmissionFile(code, "video/*") }))
             form.addView(label)
         }
-        form.addView(text("OPTIONAL SUBTITLES (WEBVTT .VTT FILES)", 9f, redSoft, true).apply { setPadding(0, dp(14), 0, dp(3)) })
+        form.addView(text("SUBTITLE TRACKS · SRT OR WEBVTT", 9f, redSoft, true).apply { setPadding(0, dp(14), 0, dp(3)) })
+        form.addView(text("Upload subtitles for this movie or episode. Analyst exports both .srt and .vtt; SRT files are converted to WebVTT automatically so the Viewer can play them.", 10f, muted).apply { setPadding(0, 0, 0, dp(5)) })
         val subtitleStatus = mutableMapOf<String, TextView>()
         subtitlePickerCodes.forEach { (language, code) ->
             val label = text("$language subtitles: not added", 10f, muted)
             subtitleStatus[language] = label
-            form.addView(button("ADD $language SUBTITLES", { chooseSubmissionFile(code, "*/*") }))
+            form.addView(button("UPLOAD $language SUBTITLES (.SRT / .VTT)", { chooseSubmissionFile(code, "*/*") }))
             form.addView(label)
         }
         form.addView(text("OPTIONAL ALTERNATE AUDIO (FULL VIDEO FILES)", 9f, redSoft, true).apply { setPadding(0, dp(14), 0, dp(3)) })
@@ -2985,13 +2988,27 @@ class MainActivity : Activity() {
                     }
                     val subtitleJson = JSONArray()
                     subtitleUris.forEach { (language, uri) ->
-                        val filename = displayFile(uri).substringBefore(" •").lowercase()
-                        if (!filename.endsWith(".vtt")) throw Exception("$language subtitle must be a WebVTT .vtt file.")
-                        if (fileSize(uri) > 2L * 1024 * 1024) throw Exception("$language subtitle must be 2 MB or smaller.")
-                        val code = language.lowercase()
+                        val filename = displayFile(uri).substringBefore(" •").lowercase(Locale.ROOT)
+                        if (!filename.endsWith(".vtt") && !filename.endsWith(".srt")) throw Exception("$language subtitles must be an .srt or .vtt file.")
+                        if (fileSize(uri) > 2L * 1024 * 1024) throw Exception("$language subtitle file must be 2 MB or smaller.")
+                        val code = language.lowercase(Locale.ROOT)
                         val name = "subtitles-$code.vtt"
-                        runOnUiThread { status.text = "Uploading $language subtitles…" }
-                        val (uploadCode, raw) = uploadStudioObject(uri, "$basePath/$name", "text/vtt")
+                        runOnUiThread { status.text = "Preparing and uploading $language subtitles…" }
+                        val subtitleUploadUri = if (filename.endsWith(".srt")) {
+                            val source = contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                                ?: throw Exception("Could not read the selected $language SRT subtitle file.")
+                            val normalized = source.replace("\r\n", "\n").replace('\r', '\n')
+                            val cuePattern = Regex("(?m)^(\\d{2}:\\d{2}:\\d{2}),([0-9]{3})\\s+-->\\s+(\\d{2}:\\d{2}:\\d{2}),([0-9]{3})$")
+                            val converted = "WEBVTT\\n\\n" + cuePattern.replace(normalized) { m ->
+                                "${m.groupValues[1]}.${m.groupValues[2]} --> ${m.groupValues[3]}.${m.groupValues[4]}"
+                            }
+                            if (!converted.startsWith("WEBVTT\\n") || !converted.contains("-->")) throw Exception("The selected SRT file has no valid subtitle cues.")
+                            val temp = File(cacheDir, "subtitle-$code-${System.currentTimeMillis()}.vtt")
+                            temp.writeText(converted, Charsets.UTF_8)
+                            Uri.fromFile(temp)
+                        } else uri
+                        val (uploadCode, raw) = uploadStudioObject(subtitleUploadUri, "$basePath/$name", "text/vtt")
+                        if (subtitleUploadUri != uri) subtitleUploadUri.path?.let { File(it).delete() }
                         if (uploadCode !in 200..299) throw Exception("$language subtitles upload failed: " + raw.take(140))
                         subtitleJson.put(JSONObject().put("label", language).put("language", code).put("path", "$basePath/$name").put("kind", "subtitles"))
                     }
