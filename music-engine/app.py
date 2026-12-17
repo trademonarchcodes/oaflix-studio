@@ -37,6 +37,8 @@ class ComposeRequest(BaseModel):
     video_duration_sec: float = Field(gt=0, le=600)
     scenes: List[Scene] = Field(min_length=1, max_length=24)
     style: str = Field(default="cinematic orchestral score", max_length=180)
+    bpm: int = Field(default=96, ge=30, le=300)
+    key_scale: str = Field(default="D Minor", max_length=40)
 
 
 def _auth(authorization: str | None) -> None:
@@ -59,11 +61,14 @@ def _scene_prompt(scene: Scene, style: str, index: int, count: int) -> str:
     )
 
 
-async def _ace_generate(client: httpx.AsyncClient, prompt: str, duration: float, folder: Path, index: int) -> Path:
+async def _ace_generate(client: httpx.AsyncClient, prompt: str, duration: float, folder: Path, index: int, bpm: int, key_scale: str) -> Path:
     payload = {
         "prompt": prompt,
         "task_type": "text2music",
         "audio_duration": max(10.0, min(600.0, duration)),
+        "bpm": bpm,
+        "key_scale": key_scale,
+        "time_signature": "4",
         "audio_format": "wav",
         "thinking": False,
         "inference_steps": 8,
@@ -201,12 +206,12 @@ async def adaptive_soundtrack(body: ComposeRequest, authorization: str | None = 
     folder = Path(tempfile.mkdtemp(prefix="oaflix-music-"))
     try:
         generated = []
-        async with httpx.AsyncClient(timeout=60.0) as client:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(float(TASK_TIMEOUT), connect=20.0)) as client:
             for index, scene in enumerate(scenes):
                 requested = durations[index] + (CROSSFADE_SECONDS if index > 0 else 0.0)
                 generated.append(await _ace_generate(
                     client, _scene_prompt(scene, body.style, index, len(scenes)),
-                    requested, folder, index,
+                    requested, folder, index, body.bpm, body.key_scale,
                 ))
         output = folder / "oaflix-adaptive-soundtrack.wav"
         try:
