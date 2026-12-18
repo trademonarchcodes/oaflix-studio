@@ -237,6 +237,10 @@ class MainActivity : Activity() {
     }
     private var studioPracticalTourStep = -1
     private var selectedVideoUri: Uri? = null
+    private var selectedTrailerUri: Uri? = null
+    private var trailerFileStatus: TextView? = null
+    private val trailerPickerCode = 4214
+    private val generatedTrailerCode = 4215
     private var selectedBackdropUri: Uri? = null
     private var selectedPublisherIntroUri: Uri? = null
     private var publisherIntroFileStatus: TextView? = null
@@ -1901,8 +1905,8 @@ class MainActivity : Activity() {
                     .putExtra("studio_user_id", userId))
             }
             "Trailer AI" -> {
-                heading("OAFLIX Trailer AI", "Create spoiler-conscious promotional narration with the fixed OAFLIX storyteller voice.")
-                startActivity(Intent(this, TrailerAiActivity::class.java))
+                heading("OAFLIX Trailer AI", "Import an Analyst plan, generate and review your trailer, then submit it for approval.")
+                startActivityForResult(Intent(this, TrailerAiActivity::class.java), generatedTrailerCode)
             }
             "Learn" -> {
                 heading("OAFLIX LEARN", "Courses and creative development")
@@ -2518,7 +2522,7 @@ class MainActivity : Activity() {
         backdropFileStatus = text("No featured backdrop selected · 16:9 landscape · 1920×1080 recommended", 11f, muted)
         videoFileStatus = text("No video selected", 11f, muted)
         form.addView(text("03  /  RELEASE & MEDIA", 9f, redSoft, true).apply { setPadding(0, dp(16), 0, dp(7)) })
-        form.addView(text("OAFLIX is landscape-first for full-length titles. Portrait or square uploads for films and episodes are automatically converted to 16:9 landscape with a centre crop so they fill the TV-style player. Shorts stay portrait. Keep the subject near the centre because the sides may be cropped.", 11f, muted).apply { setPadding(0, 0, 0, dp(5)) })
+        form.addView(text("OAFLIX is landscape-first for full-length titles. Portrait or square uploads for films and episodes are automatically converted to 16:9 landscape with padding as needed to keep the complete original picture visible. Shorts stay portrait.", 11f, muted).apply { setPadding(0, 0, 0, dp(5)) })
         form.addView(text("PREFERRED RELEASE DATE", 9f, muted, true).apply { setPadding(0, dp(10), 0, dp(3)) })
         form.addView(button("CHOOSE PREFERRED RELEASE DATE", {
             val today = Calendar.getInstance()
@@ -2547,6 +2551,15 @@ class MainActivity : Activity() {
         form.addView(backdropFileStatus)
         form.addView(button("CHOOSE VIDEO FILE", { chooseSubmissionFile(videoPickerCode, "video/*") }))
         form.addView(videoFileStatus)
+        form.addView(text("OPTIONAL TRAILER", 11f, redSoft, true).apply { setPadding(0, dp(12), 0, dp(3)) })
+        form.addView(text("Upload your finished promotional trailer. It will be reviewed with this title before viewers can watch it.", 11f, muted))
+        val trailerStatus = text("No trailer selected", 11f, muted)
+        trailerFileStatus = trailerStatus
+        form.addView(button("CHOOSE TRAILER VIDEO", { chooseSubmissionFile(trailerPickerCode, "video/*") }))
+        form.addView(trailerStatus)
+        form.addView(button("REMOVE TRAILER SELECTION", {
+            selectedTrailerUri = null; trailerStatus.text = "No trailer selected"; persistSubmissionDraft?.invoke()
+        }, true))
         form.addView(text("OPTIONAL VIDEO QUALITIES", 9f, redSoft, true).apply { setPadding(0, dp(14), 0, dp(3)) })
         val renditionStatus = mutableMapOf<String, TextView>()
         renditionPickerCodes.forEach { (quality, code) ->
@@ -2598,6 +2611,8 @@ class MainActivity : Activity() {
         selectedPosterUri = restoreUri(savedDraft.optString("posterUri"))
         selectedBackdropUri = restoreUri(savedDraft.optString("backdropUri"))
         selectedVideoUri = restoreUri(savedDraft.optString("videoUri"))
+        selectedTrailerUri = restoreUri(savedDraft.optString("trailerUri"))
+        selectedTrailerUri?.let { trailerFileStatus?.text = displayFile(it) }
         selectedPublisherIntroUri = restoreUri(savedDraft.optString("publisherIntroUri"))
         if (selectedPosterUri != null) posterFileStatus.text = displayFile(selectedPosterUri!!)
         if (selectedBackdropUri != null) backdropFileStatus.text = displayFile(selectedBackdropUri!!)
@@ -2617,6 +2632,7 @@ class MainActivity : Activity() {
                 .put("posterUri", selectedPosterUri?.toString().orEmpty())
                 .put("backdropUri", selectedBackdropUri?.toString().orEmpty())
                 .put("videoUri", selectedVideoUri?.toString().orEmpty())
+                .put("trailerUri", selectedTrailerUri?.toString().orEmpty())
                 .put("publisherIntroUri", selectedPublisherIntroUri?.toString().orEmpty())
             workDraftPrefs.edit().putString(draftKey, snapshot.toString()).apply()
         }
@@ -2787,6 +2803,18 @@ class MainActivity : Activity() {
     @Deprecated("Deprecated by Android, retained for compatibility with the current minimal Activity project")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == generatedTrailerCode) {
+            if (resultCode == RESULT_OK) {
+                val path = data?.getStringExtra("trailer_cache_path")
+                if (!path.isNullOrBlank()) {
+                    val file = runCatching { File(path).canonicalFile }.getOrNull()
+                    if (file != null && file.isFile && file.parentFile == cacheDir.canonicalFile && file.name.startsWith("oa-trailer-") && file.name.endsWith(".mp4")) {
+                        chooseTrailerDestination(Uri.fromFile(file))
+                    } else Toast.makeText(this, "Generated trailer file was not found.", Toast.LENGTH_LONG).show()
+                }
+            }
+            return
+        }
         if (resultCode != RESULT_OK) {
             if (requestCode == replaceFeaturedBackdropPickerCode) featuredBackdropTarget = null
             return
@@ -2819,6 +2847,9 @@ class MainActivity : Activity() {
         } else if (requestCode == posterPickerCode) {
             selectedPosterUri = uri
             if (::posterFileStatus.isInitialized) posterFileStatus.text = displayFile(uri)
+        } else if (requestCode == trailerPickerCode) {
+            selectedTrailerUri = uri
+            trailerFileStatus?.text = displayFile(uri)
         } else if (requestCode == videoPickerCode) {
             selectedVideoUri = uri
             if (::videoFileStatus.isInitialized) videoFileStatus.text = displayFile(uri) + " · Detecting orientation…"
@@ -2852,6 +2883,60 @@ class MainActivity : Activity() {
             }
         }
         persistSubmissionDraft?.invoke()
+    }
+
+    private fun chooseTrailerDestination(uri: Uri) {
+        if (!isCreator && !isSuperAdmin) { Toast.makeText(this, "Creator or admin access required.", Toast.LENGTH_LONG).show(); return }
+        thread {
+            try {
+                val owner = if (isSuperAdmin) "" else "&publisher_id=eq.$userId"
+                val result = request("/rest/v1/movie_submissions?select=id,title,status,content_type&archived_at=is.null&order=created_at.desc&limit=200$owner")
+                if (result.first !in 200..299) throw Exception(friendlyBackendMessage(result.second, "Could not load your titles."))
+                val rows = JSONArray(result.second)
+                val titles = (0 until rows.length()).map { rows.getJSONObject(it) }
+                runOnUiThread {
+                    if (titles.isEmpty()) {
+                        Toast.makeText(this, "Create or submit your film or series first. You can save the trailer from Trailer AI.", Toast.LENGTH_LONG).show()
+                        return@runOnUiThread
+                    }
+                    AlertDialog.Builder(this).setTitle("Choose trailer destination")
+                        .setItems(titles.map { it.optString("title") + " · " + it.optString("content_type") + " · " + it.optString("status") }.toTypedArray()) { _, index ->
+                            val target = titles[index]
+                            AlertDialog.Builder(this).setTitle(if (isSuperAdmin) "Approve and attach trailer?" else "Submit trailer for review?")
+                                .setMessage("Attach this reviewed trailer to " + target.optString("title") + ". The main content release schedule remains unchanged.")
+                                .setNegativeButton("Cancel", null).setPositiveButton(if (isSuperAdmin) "Approve and attach" else "Submit for approval") { _, _ ->
+                                    val progress = text("Preparing trailer upload…", 12f, muted).apply { setPadding(dp(20), dp(18), dp(20), dp(18)) }
+                                    val dialog = AlertDialog.Builder(this).setTitle("Trailer upload").setView(progress).setCancelable(false).create()
+                                    dialog.show()
+                                    thread {
+                                        try {
+                                            val prepared = compressVideoForUpload(uri, progress, fitLandscape = true)
+                                            val path = "$userId/studio/${target.optString("id")}/trailer-ai-${java.util.UUID.randomUUID()}.mp4"
+                                            val uploaded = try { uploadStudioObject(prepared, path, "video/mp4") }
+                                                finally { if (prepared != uri) prepared.path?.let { File(it).delete() } }
+                                            if (uploaded.first !in 200..299) throw Exception(friendlyBackendMessage(uploaded.second, "Trailer upload failed."))
+                                            runOnUiThread { progress.text = "Confirming trailer submission…" }
+                                            val payload = JSONObject().put("p_submission_id", target.optString("id")).put("p_movie_id", JSONObject.NULL)
+                                                .put("p_changes", JSONObject().put("trailer_path", path))
+                                            val confirmed = request("/rest/v1/rpc/studio_edit_existing_content", "POST", payload)
+                                            if (confirmed.first !in 200..299 || !runCatching { JSONObject(confirmed.second).optBoolean("saved") }.getOrDefault(false))
+                                                throw Exception(friendlyBackendMessage(confirmed.second, "Trailer could not be confirmed."))
+                                            runOnUiThread {
+                                                dialog.dismiss()
+                                                Toast.makeText(this, if (isSuperAdmin) "Trailer approved and attached." else "Trailer submitted for administrator approval.", Toast.LENGTH_LONG).show()
+                                                openTab(if (isSuperAdmin) "Library" else "My Submissions")
+                                            }
+                                        } catch (e: Exception) { runOnUiThread {
+                                            dialog.dismiss()
+                                            AlertDialog.Builder(this).setTitle("Trailer not confirmed").setMessage(friendlyErrorMessage(e, "Upload or submission failed. Your generated trailer is retained."))
+                                                .setNegativeButton("Close", null).setPositiveButton("Retry") { _, _ -> chooseTrailerDestination(uri) }.show()
+                                        } }
+                                    }
+                                }.show()
+                        }.setNegativeButton("Cancel", null).show()
+                }
+            } catch (e: Exception) { runOnUiThread { Toast.makeText(this, friendlyErrorMessage(e, "Could not choose a trailer title."), Toast.LENGTH_LONG).show() } }
+        }
     }
 
     private fun displayFile(uri: Uri): String {
@@ -2949,7 +3034,7 @@ class MainActivity : Activity() {
                     val presentation = Presentation.createForWidthAndHeight(
                         1920,
                         1080,
-                        Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP
+                        Presentation.LAYOUT_SCALE_TO_FIT
                     )
                     builder.setEffects(Effects(emptyList(), listOf(presentation)))
                 }
@@ -3091,6 +3176,10 @@ class MainActivity : Activity() {
         val poster = selectedPosterUri
         val backdrop = selectedBackdropUri
         val video = selectedVideoUri
+        val trailer = selectedTrailerUri
+        if (upload && trailer != null && (contentResolver.getType(trailer) !in listOf("video/mp4", "video/webm", "video/quicktime") || fileSize(trailer) > 2L * 1024 * 1024 * 1024)) {
+            status.text = "Trailer must be MP4, WebM or MOV and no larger than 2 GB."; return
+        }
         if (upload && (poster == null || backdrop == null || (video == null && type != "series"))) {
             status.text = "Both images are compulsory: add poster artwork WITH title (2:3 portrait, 1000 × 1500 px) AND featured backdrop WITHOUT title/text (16:9 landscape, 1920 × 1080 px). Also add the video for non-series submissions."; return
         }
@@ -3122,12 +3211,8 @@ class MainActivity : Activity() {
                     status.text = "OAFLIX could not read this video's dimensions. Please choose a standard MP4, WebM or MOV file."
                     return
                 }
-                if (mainDimensions.orientation != expectedOrientation) {
-                    status.text = if (type == "short_clip") {
-                        "Short Clips must be portrait (vertical). Please upload a vertical 9:16 video."
-                    } else {
-                        "OAFLIX requires landscape video for full-length content. This file is ${mainDimensions.orientation.lowercase(Locale.US)}. Please upload a landscape video (16:9 recommended)."
-                    }
+                if (type == "short_clip" && mainDimensions.orientation != expectedOrientation) {
+                    status.text = "Short Clips must be portrait (vertical). Please upload a vertical 9:16 video."
                     return
                 }
                 for ((quality, renditionUri) in renditionUris) {
@@ -3310,7 +3395,22 @@ class MainActivity : Activity() {
                         if (audioCode !in 200..299) throw Exception("$language audio upload failed: " + raw.take(140))
                         audioJson.put(JSONObject().put("label", language).put("language", language.lowercase()).put("path", "$basePath/$name"))
                     }
+                    var trailerPath: String? = null
+                    if (trailer != null) {
+                        runOnUiThread { status.text = "Preparing trailer for review…" }
+                        val prepared = compressVideoForUpload(trailer, status, fitLandscape = true)
+                        val temporary = prepared != trailer
+                        try {
+                            val mime = if (temporary) "video/mp4" else contentResolver.getType(prepared) ?: "video/mp4"
+                            val path = "$basePath/trailer.${mime.substringAfter("/").replace("quicktime", "mov")}"
+                            runOnUiThread { status.text = "Uploading trailer…" }
+                            val uploaded = uploadStudioObject(prepared, path, mime)
+                            if (uploaded.first !in 200..299) throw Exception("Trailer upload failed: " + uploaded.second.take(140))
+                            trailerPath = path
+                        } finally { if (temporary) prepared.path?.let { File(it).delete() } }
+                    }
                     val update = JSONObject().put("poster_path", "$basePath/$posterName")
+                        .put("trailer_path", trailerPath ?: JSONObject.NULL)
                         .put("video_path", videoName?.let { "$basePath/$it" } ?: JSONObject.NULL)
                         .put("intro_id", uploadedPublisherIntroId ?: introId ?: JSONObject.NULL)
                         .put("playback_sources", renditionJson)
@@ -3341,6 +3441,7 @@ class MainActivity : Activity() {
                     persistSubmissionDraft = null
                     if (upload) {
                         selectedPosterUri = null; selectedVideoUri = null; selectedPublisherIntroUri = null; selectedBackdropUri = null
+                        selectedTrailerUri = null; trailerFileStatus?.text = "No trailer selected"
                         if (::backdropFileStatus.isInitialized) backdropFileStatus.text = "No featured backdrop selected"
                         renditionUris.clear(); subtitleUris.clear(); audioUris.clear()
                         submissionSubtitleStatusViews.values.forEach { it.text = "Subtitle file: not added" }
@@ -3759,6 +3860,7 @@ class MainActivity : Activity() {
     }
 
     private fun loadCreatorSubmissions(adminAll: Boolean = false) {
+        if (!adminAll && !isSuperAdmin) loadTrailerReviews(false)
         val loading = text(if (adminAll) "Loading unapproved submissions…" else "Loading your submissions…", 13f, muted)
         content.addView(loading)
         thread {
@@ -3894,7 +3996,8 @@ class MainActivity : Activity() {
         picker("poster_path", "REPLACE TITLED POSTER", "image/*")
         picker("backdrop_path", "REPLACE FEATURED IMAGE (NO TITLE)", "image/*")
         if (value("content_type") != "series") picker("video_path", "REPLACE MAIN VIDEO", "video/*")
-        picker("trailer_path", "REPLACE TRAILER", "video/*")
+        picker("trailer_path", if (isSuperAdmin) "REPLACE TRAILER" else "UPLOAD TRAILER FOR APPROVAL", "video/*")
+        if (!isSuperAdmin) wrap.addView(text("New trailers are reviewed by an administrator. Any existing approved trailer remains visible until a new one is approved.", 11f, muted))
         wrap.addView(text("Replacing the main video also resets old quality versions and alternate audio so viewers cannot accidentally play the old cut. Existing subtitles are kept.", 11f, muted))
         val progress = text("", 12f, muted)
         wrap.addView(progress)
@@ -3941,7 +4044,7 @@ class MainActivity : Activity() {
                         for ((key, uri) in replacements) {
                             val image = key in listOf("poster_path", "backdrop_path")
                             runOnUiThread { progress.text = "Uploading " + key.replace("_path", "").replace('_', ' ') + "…" }
-                            val prepared = if (image) uri else compressVideoForUpload(uri, progress, fitLandscape = false)
+                            val prepared = if (image) uri else compressVideoForUpload(uri, progress, fitLandscape = key == "trailer_path" || value("content_type") != "short_clip")
                             val temporary = prepared != uri
                             try {
                                 val mime = if (temporary) "video/mp4" else contentResolver.getType(prepared) ?: (if (image) "image/jpeg" else "video/mp4")
@@ -3961,7 +4064,8 @@ class MainActivity : Activity() {
                         }
                         runOnUiThread {
                             rememberGenres(typedGenres); dialog.dismiss()
-                            Toast.makeText(this, "Changes saved.", Toast.LENGTH_LONG).show()
+                            val queued = runCatching { !JSONObject(saved.second).isNull("trailer_review_id") }.getOrDefault(false)
+                            Toast.makeText(this, if (queued) "Changes saved. Trailer submitted for approval." else "Changes saved.", Toast.LENGTH_LONG).show()
                             openTab(returnTab)
                         }
                     } catch (e: Exception) {
@@ -4306,7 +4410,58 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun loadTrailerReviews(admin: Boolean) {
+        val section = column()
+        content.addView(section, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
+        section.addView(text(if (admin) "TRAILERS AWAITING APPROVAL" else "MY TRAILER REVIEWS", 11f, redSoft, true))
+        val loading = text("Checking trailer reviews…", 11f, muted)
+        section.addView(loading)
+        thread {
+            try {
+                val filter = if (admin) "&status=eq.pending" else "&creator_id=eq.$userId"
+                val result = request("/rest/v1/studio_trailer_reviews?select=id,title,trailer_path,status,created_at&order=created_at.desc&limit=100$filter")
+                if (result.first !in 200..299) throw Exception(friendlyBackendMessage(result.second, "Could not load trailer reviews."))
+                val rows = JSONArray(result.second)
+                runOnUiThread {
+                    section.removeView(loading)
+                    if (rows.length() == 0) {
+                        section.addView(text(if (admin) "No trailers waiting for review." else "Upload a trailer from Edit details / Replace media to request approval.", 11f, muted))
+                    }
+                    for (i in 0 until rows.length()) {
+                        val row = rows.getJSONObject(i)
+                        val reviewId = row.optString("id")
+                        val title = row.optString("title", "Trailer")
+                        val card = column().apply { setPadding(dp(12), dp(10), dp(12), dp(10)); background = surface(panelRaised) }
+                        card.addView(text(title, 14f, white, true))
+                        card.addView(text(row.optString("status").uppercase(Locale.US), 10f, muted, true))
+                        if (admin) {
+                            card.addView(button("▶  PREVIEW TRAILER", { previewPrivateVideo(row.optString("trailer_path"), "$title trailer") }, true))
+                            card.addView(button("APPROVE TRAILER", { reviewTrailer(reviewId, "approved", title) }, true))
+                            card.addView(button("REJECT TRAILER", { reviewTrailer(reviewId, "rejected", title) }))
+                        }
+                        section.addView(card, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+                    }
+                }
+            } catch (e: Exception) { runOnUiThread { loading.text = friendlyErrorMessage(e, "Trailer reviews unavailable.") } }
+        }
+    }
+
+    private fun reviewTrailer(reviewId: String, decision: String, title: String) {
+        AlertDialog.Builder(this).setTitle(if (decision == "approved") "Approve trailer?" else "Reject trailer?")
+            .setMessage(if (decision == "approved") "Approve $title's trailer for its existing OAFLIX title. This does not release the main film or series early." else "Reject this trailer. The current approved trailer, if any, remains unchanged.")
+            .setNegativeButton("Cancel", null).setPositiveButton("Confirm") { _, _ ->
+                thread {
+                    try {
+                        val result = request("/rest/v1/rpc/studio_review_trailer", "POST", JSONObject().put("p_review_id", reviewId).put("p_decision", decision))
+                        if (result.first !in 200..299) throw Exception(friendlyBackendMessage(result.second, "Could not save trailer decision."))
+                        runOnUiThread { Toast.makeText(this, "Trailer " + decision + ".", Toast.LENGTH_LONG).show(); openTab("Reviews") }
+                    } catch (e: Exception) { runOnUiThread { Toast.makeText(this, friendlyErrorMessage(e, "Could not review trailer."), Toast.LENGTH_LONG).show() } }
+                }
+            }.show()
+    }
+
     private fun loadReviewQueue() {
+        if (isSuperAdmin) loadTrailerReviews(true)
         val loading = text("Loading secure review queue…", 13f, muted)
         content.addView(loading)
         thread {
@@ -4334,7 +4489,7 @@ class MainActivity : Activity() {
                     }
                     filter = "&id=in.(" + ids.joinToString(",") + ")"
                 }
-                val (code, raw) = request("/rest/v1/movie_submissions?select=id,title,producer,synopsis,genres,content_warnings,publisher_id,status,content_type,created_at,poster_path,video_path,parent_content_id,parent_submission_id,requested_release_at&archived_at=is.null&status=in.(pending,rejected)&order=created_at.desc&limit=50$filter")
+                val (code, raw) = request("/rest/v1/movie_submissions?select=id,title,producer,synopsis,genres,content_warnings,publisher_id,status,content_type,created_at,poster_path,video_path,parent_content_id,parent_submission_id,requested_release_at,trailer_path&archived_at=is.null&status=in.(pending,rejected)&order=created_at.desc&limit=50$filter")
                 if (code !in 200..299) throw Exception("Review queue request failed (HTTP $code): " + raw.take(220))
                 val rows = JSONArray(raw)
                 if (isSuperAdmin) {
@@ -4404,6 +4559,10 @@ class MainActivity : Activity() {
                         } else if (!hasVideo && contentType != "series") {
                             tile.addView(text("VIDEO PREVIEW UNAVAILABLE — the publisher has not uploaded the main video yet.", 10f, muted))
                         }
+                        val submittedTrailer = item.optString("trailer_path").takeIf { it.isNotBlank() && it != "null" }
+                        if (submittedTrailer != null && (isSuperAdmin || isModerator)) tile.addView(button("▶  PREVIEW SUBMITTED TRAILER", {
+                            previewPrivateVideo(submittedTrailer, item.optString("title") + " trailer")
+                        }, true))
                         val requestedDate = item.optString("requested_release_at", "")
                         if (requestedDate.isNotBlank() && requestedDate != "null") {
                             tile.addView(text("PUBLISHER'S PREFERRED DATE: " + requestedDate.replace("T", " ").take(16), 11f, Color.rgb(255, 190, 130), true))
