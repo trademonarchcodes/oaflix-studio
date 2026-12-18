@@ -1845,7 +1845,7 @@ class MainActivity : Activity() {
                 else content.addView(text("Audience analytics are reserved for Super Admins.", 12f, muted))
             }
             "Genres" -> {
-                heading("Genre management", "Manage the categories publishers can assign to titles")
+                heading("Genre management", "Manage the optional reference list; publishers can type their own genres")
                 if (isSuperAdmin) loadGenres() else content.addView(text("Only Super Admins can manage genres.", 12f, muted))
             }
             "Audit Logs" -> {
@@ -2221,6 +2221,58 @@ class MainActivity : Activity() {
     }
 
 
+    // Genres are free text. Remember values per publisher and reuse saved submissions
+    // as suggestions; selection from a global admin list is no longer required.
+    private fun rememberGenres(values: List<String>, owner: String = userId) {
+        if (owner.isBlank() || values.isEmpty()) return
+        val key = "genre_history_$owner"
+        val stored = runCatching { JSONArray(workDraftPrefs.getString(key, "[]") ?: "[]") }.getOrDefault(JSONArray())
+        val previous = (0 until stored.length()).map { stored.optString(it) }
+        val merged = StudioGenreText.unique(values + previous).take(250)
+        workDraftPrefs.edit().putString(key, JSONArray(merged).toString()).apply()
+    }
+
+    private fun genreTextField(initial: String = ""): MultiAutoCompleteTextView {
+        val owner = userId
+        val field = MultiAutoCompleteTextView(this).apply {
+            hint = "Type genres, separated by commas"
+            setTextColor(white); setHintTextColor(muted)
+            setPadding(dp(13), dp(12), dp(13), dp(12))
+            setBackground(surface(panelRaised, Color.rgb(78, 43, 46)))
+            setSingleLine(true)
+            setTokenizer(MultiAutoCompleteTextView.CommaTokenizer())
+            threshold = 1
+            setText(initial)
+        }
+        fun refreshSuggestions() {
+            val stored = runCatching { JSONArray(workDraftPrefs.getString("genre_history_$owner", "[]") ?: "[]") }.getOrDefault(JSONArray())
+            val names = StudioGenreText.unique((0 until stored.length()).map { stored.optString(it) })
+            field.setAdapter(ArrayAdapter(this, android.R.layout.simple_dropdown_item_1line, names))
+        }
+        refreshSuggestions()
+        // Bring back genres from previous submissions on a new device, without
+        // touching another publisher's submissions or modifying the shared genre list.
+        if (owner.isNotBlank()) thread {
+            runCatching {
+                val (code, raw) = request("/rest/v1/movie_submissions?select=genres&publisher_id=eq.$owner&order=created_at.desc&limit=250")
+                if (code in 200..299) {
+                    val rows = JSONArray(raw)
+                    val names = (0 until rows.length()).flatMap { index ->
+                        val array = rows.optJSONObject(index)?.optJSONArray("genres") ?: JSONArray()
+                        (0 until array.length()).map { array.optString(it) }
+                    }
+                    runOnUiThread {
+                        if (userId == owner) {
+                            rememberGenres(names, owner)
+                            refreshSuggestions()
+                        }
+                    }
+                }
+            }
+        }
+        return field
+    }
+
     private fun showNativeSubmissionForm(forceEpisode: Boolean = false) {
         val draftKey = if (forceEpisode) "episode_submission_$userId" else "submission_$userId"
         val savedDraft = runCatching { JSONObject(workDraftPrefs.getString(draftKey, "{}") ?: "{}") }.getOrDefault(JSONObject())
@@ -2248,25 +2300,7 @@ class MainActivity : Activity() {
         val introEndInput = field("Intro end time in seconds (optional)").apply { inputType = 2 }
         val contentWarningsInput = field("Content advisories (e.g. violence, smoking, faith-based themes)", true)
         val synopsisInput = field("Full synopsis", true)
-        val genresInput = field("Choose genres from the admin-managed list").apply { isFocusable = false; isClickable = true }
-        genresInput.setOnClickListener {
-            thread {
-                try {
-                    val result = request("/rest/v1/content_genres?select=name&is_active=eq.true&order=sort_order.asc")
-                    if (result.first !in 200..299) throw Exception("Genre list unavailable")
-                    val names = JSONArray(result.second)
-                    val options = (0 until names.length()).map { names.getJSONObject(it).optString("name") }
-                    runOnUiThread {
-                        val chosen = genresInput.text.toString().split(",").map { it.trim() }.filter { it.isNotBlank() }.toMutableSet()
-                        val checked = options.map { it in chosen }.toBooleanArray()
-                        android.app.AlertDialog.Builder(this).setTitle("Select genres")
-                            .setMultiChoiceItems(options.toTypedArray(), checked) { _, which, value -> if (value) chosen.add(options[which]) else chosen.remove(options[which]) }
-                            .setNegativeButton("Cancel", null)
-                            .setPositiveButton("Apply") { _, _ -> genresInput.setText(chosen.joinToString(", ")) }.show()
-                    }
-                } catch (e: Exception) { runOnUiThread { Toast.makeText(this, friendlyErrorMessage(e, "Genres unavailable."), Toast.LENGTH_LONG).show() } }
-            }
-        }
+        val genresInput = genreTextField()
         val ratingInput = field("Content rating (e.g. 13+)")
         val contentType = Spinner(this).apply {
             adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item,
@@ -2650,9 +2684,11 @@ class MainActivity : Activity() {
         val seriesTitle = input("Series title")
         val producer = input("Producer / studio")
         val synopsis = input("Series synopsis", true)
+        val genresInput = genreTextField()
         wrap.addView(text("CREATE A SERIES TITLE", 10f, redSoft, true))
         wrap.addView(text("Set up the series before uploading individual episodes.", 11f, muted))
         wrap.addView(seriesTitle); wrap.addView(producer); wrap.addView(synopsis)
+        wrap.addView(genresInput, LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(8) })
         wrap.addView(text("NUMBER OF SEASONS", 10f, muted, true))
         val seasonCountPicker = Spinner(this).apply {
             adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item,
@@ -2673,6 +2709,8 @@ class MainActivity : Activity() {
                     return@setOnClickListener
                 }
                 val selectedSeasonCount = seasonCountPicker.selectedItemPosition + 1
+                val typedGenres = StudioGenreText.parse(genresInput.text.toString())
+                rememberGenres(typedGenres)
                 seriesCreationInProgress = true
                 submit.isEnabled = false
                 submit.text = "SUBMITTING…"
@@ -2684,7 +2722,7 @@ class MainActivity : Activity() {
                             .put("producer", producerName)
                             .put("synopsis", synopsis.text.toString().trim())
                             .put("description", synopsis.text.toString().trim())
-                            .put("genres", JSONArray())
+                            .put("genres", JSONArray(typedGenres))
                             .put("cast_names", JSONArray())
                             .put("content_warnings", JSONArray())
                             .put("content_type", "series")
@@ -2983,6 +3021,8 @@ class MainActivity : Activity() {
         if (submissionInProgress) return
         val titleValue = titleInput.text.toString().trim()
         val producerValue = producerInput.text.toString().trim()
+        val typedGenres = StudioGenreText.parse(genresInput.text.toString())
+        rememberGenres(typedGenres)
         val type = when {
             forceEpisode -> "episode"
             else -> when (contentType.selectedItem?.toString()) {
@@ -3098,7 +3138,7 @@ class MainActivity : Activity() {
                     .put("runtime_minutes", runtimeInput.text.toString().trim().toIntOrNull() ?: JSONObject.NULL)
                     .put("intro_start_seconds", introStartInput.text.toString().trim().toIntOrNull() ?: JSONObject.NULL)
                     .put("intro_end_seconds", introEndInput.text.toString().trim().toIntOrNull() ?: JSONObject.NULL)
-                    .put("genres", JSONArray(genresInput.text.toString().split(",").map { it.trim() }.filter { it.isNotBlank() }))
+                    .put("genres", JSONArray(typedGenres))
                     .put("content_rating", ratingInput.text.toString().trim().ifBlank { JSONObject.NULL })
                     .put("content_type", type)
                     .put("parent_content_id", if (type == "episode" || type == "movie_part") parentContentId ?: JSONObject.NULL else JSONObject.NULL)
@@ -3644,7 +3684,7 @@ class MainActivity : Activity() {
         content.addView(loading)
         thread {
             try {
-                val (code, raw) = request("/rest/v1/movie_submissions?select=id,title,producer,synopsis,status,content_type,created_at,requested_release_at,poster_path,video_path,trailer_path,playback_sources,subtitle_tracks,audio_tracks&publisher_id=eq.$userId&order=created_at.desc&limit=50")
+                val (code, raw) = request("/rest/v1/movie_submissions?select=id,title,producer,synopsis,genres,content_warnings,status,content_type,created_at,requested_release_at,poster_path,video_path,trailer_path,playback_sources,subtitle_tracks,audio_tracks&publisher_id=eq.$userId&order=created_at.desc&limit=50")
                 if (code !in 200..299) throw Exception("Unable to load your submissions.")
                 val rows = JSONArray(raw)
                 val posterUrls = mutableMapOf<String, String>()
@@ -3722,11 +3762,12 @@ class MainActivity : Activity() {
         val producer=field(item.optString("producer"),"Producer / studio")
         val contentWarnings=field(item.optJSONArray("content_warnings")?.let { a -> (0 until a.length()).joinToString("\n") { a.optString(it) } } ?: "", "Content advisories / viewer guidance",true)
         val synopsis=field(item.optString("synopsis"),"Full synopsis",true)
+        val genresInput=genreTextField(item.optJSONArray("genres")?.let { a -> (0 until a.length()).joinToString(", ") { a.optString(it) } } ?: "")
         val posterLabel=text("No replacement artwork selected",10f,muted)
         val videoLabel=text("No replacement video selected",10f,muted)
         val progress=text("Saving your changes…",11f,muted)
         wrap.addView(text("Edit your own unapproved submission. Saving does not approve or publish it.",11f,muted))
-        listOf(title,producer,contentWarnings,synopsis).forEach { wrap.addView(it,LinearLayout.LayoutParams(-1,if(it===synopsis || it===contentWarnings)dp(90) else dp(50)).apply{bottomMargin=dp(8)}) }
+        listOf(title,producer,contentWarnings,synopsis,genresInput).forEach { wrap.addView(it,LinearLayout.LayoutParams(-1,if(it===synopsis || it===contentWarnings)dp(90) else dp(50)).apply{bottomMargin=dp(8)}) }
         wrap.addView(button("CHOOSE REPLACEMENT COVER",{chooseSubmissionFile(posterPickerCode,"image/*");posterLabel.text="Choose artwork in the file picker."}))
         wrap.addView(posterLabel)
         if(item.optString("content_type")!="series"){
@@ -3737,6 +3778,8 @@ class MainActivity : Activity() {
         AlertDialog.Builder(this).setTitle("Edit submission").setView(ScrollView(this).apply{addView(wrap)})
             .setNegativeButton("Cancel",null).setPositiveButton("SAVE CHANGES"){_,_->
                 if(title.text.isBlank()||producer.text.isBlank()){Toast.makeText(this,"Title and producer are required.",Toast.LENGTH_LONG).show();return@setPositiveButton}
+                val typedGenres = StudioGenreText.parse(genresInput.text.toString())
+                rememberGenres(typedGenres)
                 val poster=selectedPosterUri; val video=selectedVideoUri
                 val hasExistingPoster = item.optString("poster_path").isNotBlank() && item.optString("poster_path") != "null"
                 val hasExistingVideo = item.optString("video_path").isNotBlank() && item.optString("video_path") != "null"
@@ -3749,6 +3792,7 @@ class MainActivity : Activity() {
                         val folder="$userId/studio/$id"; val patch=JSONObject()
                             .put("title",title.text.toString().trim()).put("producer",producer.text.toString().trim())
                             .put("content_warnings",JSONArray(contentWarnings.text.toString().split(Regex("[\\n,]")).map { it.trim() }.filter { it.isNotBlank() })).put("synopsis",synopsis.text.toString().trim())
+                            .put("genres",JSONArray(typedGenres))
                             .put("updated_at",java.time.Instant.now().toString())
                         if(poster!=null){
                             val mime=contentResolver.getType(poster)?: "image/jpeg"
@@ -3998,7 +4042,7 @@ class MainActivity : Activity() {
                                 }.show()
                         }), LinearLayout.LayoutParams(0, dp(44), 1f))
                         actions.addView(button("DELETE", {
-                            android.app.AlertDialog.Builder(this).setTitle("Delete $oldName?").setMessage("This removes the genre from the selectable list.")
+                            android.app.AlertDialog.Builder(this).setTitle("Delete $oldName?").setMessage("This removes the genre from the reference list, not from existing titles.")
                                 .setNegativeButton("Cancel", null).setPositiveButton("Delete") { _, _ -> thread {
                                     val deleted = request("/rest/v1/content_genres?id=eq.$id", "DELETE")
                                     runOnUiThread { if (deleted.first in 200..299) openTab("Genres") else Toast.makeText(this, "Delete failed: " + deleted.second.take(140), Toast.LENGTH_LONG).show() }
@@ -4089,7 +4133,7 @@ class MainActivity : Activity() {
                     }
                     filter = "&id=in.(" + ids.joinToString(",") + ")"
                 }
-                val (code, raw) = request("/rest/v1/movie_submissions?select=id,title,producer,synopsis,publisher_id,status,content_type,created_at,poster_path,video_path,parent_content_id,parent_submission_id,requested_release_at&status=in.(pending,rejected)&order=created_at.desc&limit=50$filter")
+                val (code, raw) = request("/rest/v1/movie_submissions?select=id,title,producer,synopsis,genres,content_warnings,publisher_id,status,content_type,created_at,poster_path,video_path,parent_content_id,parent_submission_id,requested_release_at&status=in.(pending,rejected)&order=created_at.desc&limit=50$filter")
                 if (code !in 200..299) throw Exception("Review queue request failed (HTTP $code): " + raw.take(220))
                 val rows = JSONArray(raw)
                 if (isSuperAdmin) {
@@ -4142,6 +4186,10 @@ class MainActivity : Activity() {
                             setPadding(0, dp(6), 0, dp(3))
                         })
                         tile.addView(text("BY  " + item.optString("producer", "Unknown creator"), 10f, muted))
+                        item.optJSONArray("genres")?.let { a ->
+                            val labels = StudioGenreText.unique((0 until a.length()).map { a.optString(it) })
+                            if (labels.isNotEmpty()) tile.addView(text("Genres: " + labels.joinToString(", "), 10f, muted))
+                        }
                         val statusLabel = text(item.optString("status", "pending").uppercase(), 9f, redSoft, true).apply {
                             setPadding(dp(9), dp(6), dp(9), dp(6))
                             background = surface(Color.rgb(47, 25, 30), Color.rgb(101, 43, 51))
