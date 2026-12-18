@@ -1,6 +1,7 @@
 package com.devlyon.oaflixstudio
 
 import android.app.Activity
+import kotlin.concurrent.thread
 import android.app.AlertDialog
 import android.content.ClipboardManager
 import android.content.Intent
@@ -159,9 +160,7 @@ class TrailerAiActivity : Activity(), TextToSpeech.OnInitListener {
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
         }, request)
     }
-    private fun name(uri: Uri): String = contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
-        if (it.moveToFirst()) it.getString(0) else null
-    } ?: "Selected media"
+    private fun name(uri: Uri): String = StudioDocumentInfo.displayName(contentResolver, uri)
     private fun duration(uri: Uri): Long {
         val retriever = MediaMetadataRetriever()
         return try {
@@ -315,8 +314,17 @@ class TrailerAiActivity : Activity(), TextToSpeech.OnInitListener {
         val uri = data?.data ?: return
         if (requestCode == CHOOSE_SOURCE || requestCode == CHOOSE_MUSIC) {
             runCatching { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
-            if (requestCode == CHOOSE_SOURCE) { source = uri; sourceStatus.text = name(uri) }
-            else { music = uri; musicStatus.text = name(uri) }
+            if (requestCode == CHOOSE_SOURCE) { source = uri; sourceStatus.text = "Video selected" }
+            else { music = uri; musicStatus.text = "Music selected" }
+            thread {
+                val label = name(uri)
+                runOnUiThread {
+                    if (!isDestroyed && !isFinishing) {
+                        if (requestCode == CHOOSE_SOURCE && source == uri) sourceStatus.text = label
+                        else if (requestCode == CHOOSE_MUSIC && music == uri) musicStatus.text = label
+                    }
+                }
+            }
         } else if (requestCode == CREATE_AUDIO_FILE || requestCode == CREATE_TRAILER_FILE) {
             val file = if (requestCode == CREATE_AUDIO_FILE) narration else finishedTrailer
             if (file == null) return
