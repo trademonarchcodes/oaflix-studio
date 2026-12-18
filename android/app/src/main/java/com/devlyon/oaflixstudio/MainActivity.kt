@@ -43,25 +43,9 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import kotlin.concurrent.thread
-import android.media.MediaMetadataRetriever
 import android.os.Handler
 import android.os.Looper
-import androidx.media3.common.MediaItem
-import androidx.media3.common.MimeTypes
-import androidx.media3.common.util.UnstableApi
-import androidx.media3.transformer.Composition
-import androidx.media3.transformer.DefaultEncoderFactory
-import androidx.media3.transformer.EditedMediaItem
-import androidx.media3.transformer.Effects
-import androidx.media3.effect.Presentation
-import androidx.media3.transformer.ExportException
-import androidx.media3.transformer.ExportResult
-import androidx.media3.transformer.ProgressHolder
-import androidx.media3.transformer.Transformer
-import androidx.media3.transformer.VideoEncoderSettings
 import java.io.File
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 
 private data class VideoDimensions(val width: Int, val height: Int, val orientation: String, val aspectRatio: Double)
 
@@ -3004,146 +2988,19 @@ class MainActivity : Activity() {
     }
 
     private fun readVideoDimensions(uri: Uri): VideoDimensions {
-        val retriever = MediaMetadataRetriever()
-        try {
-            retriever.setDataSource(this, uri)
-            var width = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull()
-                ?: throw Exception("Video width could not be read.")
-            var height = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull()
-                ?: throw Exception("Video height could not be read.")
-            val rotation = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
-            if (rotation == 90 || rotation == 270) {
-                val swap = width
-                width = height
-                height = swap
-            }
-            if (width <= 0 || height <= 0) throw Exception("Video dimensions are invalid.")
-            val ratio = width.toDouble() / height.toDouble()
-            val orientation = when {
-                ratio < 0.95 -> "Portrait"
-                ratio > 1.05 -> "Landscape"
-                else -> "Square"
-            }
-            return VideoDimensions(width, height, orientation, ratio)
-        } finally {
-            runCatching { retriever.release() }
-        }
+        val info = StudioVideoCompressionClient(applicationContext).inspect(uri)
+        return VideoDimensions(info.width, info.height, info.orientation, info.aspectRatio)
     }
 
     private fun fileSize(uri: Uri): Long = StudioDocumentInfo.fileSize(contentResolver, uri)
 
     private fun fileMime(uri: Uri): String? = runCatching { contentResolver.getType(uri) }.getOrNull()
 
-    @UnstableApi
     private fun compressVideoForUpload(source: Uri, status: TextView, fitLandscape: Boolean = false): Uri {
-        val maxBytes = 45_000_000L
-        val sourceBytes = fileSize(source)
-        val sourceDimensions = readVideoDimensions(source)
-        val needsLandscapeFit = fitLandscape && sourceDimensions.orientation != "Landscape"
-        if (!needsLandscapeFit && sourceBytes in 1..maxBytes) return source
-
-        val retriever = MediaMetadataRetriever()
-        val durationMs = try {
-            retriever.setDataSource(this, source)
-            retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
-        } finally { runCatching { retriever.release() } }
-        if (durationMs <= 0L) throw Exception("Could not read the video duration. Please choose a standard video file.")
-
-        val durationSeconds = durationMs / 1000.0
-        val totalBitrate = (42_000_000L * 8.0 / durationSeconds * 0.94).toInt()
-        val activityManager = getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager
-        val constrainedDevice = activityManager?.let { it.isLowRamDevice || it.memoryClass <= 256 } ?: false
-        val videoBitrate = (totalBitrate - 128_000).coerceIn(250_000, if (constrainedDevice) 4_000_000 else 8_000_000)
-        val output = File(cacheDir, "oaflix-upload-${java.util.UUID.randomUUID()}.mp4")
-        val completed = CountDownLatch(1)
-        val ended = java.util.concurrent.atomic.AtomicBoolean(false)
-        val activeTransformer = java.util.concurrent.atomic.AtomicReference<Transformer?>()
-        val mainHandler = Handler(Looper.getMainLooper())
-        val progressLabel = if (needsLandscapeFit) "Preparing video for landscape playback" else "Compressing video for the 45 MB upload limit"
-        val startedAt = android.os.SystemClock.elapsedRealtime()
-        var exportError: Exception? = null
-        var poll: Runnable? = null
-        fun finish(error: Exception?) {
-            if (ended.compareAndSet(false, true)) {
-                exportError = error
-                poll?.let { mainHandler.removeCallbacks(it) }
-                completed.countDown()
-            }
+        runOnUiThread { status.text = "Preparing video in the separate video worker…" }
+        return StudioVideoCompressionClient(applicationContext).prepare(source, fitLandscape) { progress ->
+            runOnUiThread { if (!isDestroyed && !isFinishing) status.text = progress }
         }
-        runOnUiThread { status.text = "$progressLabel… keep OAFLIX Studio open." }
-        mainHandler.post {
-            if (ended.get()) return@post
-            try {
-                val encoderFactory = DefaultEncoderFactory.Builder(this)
-                    .setRequestedVideoEncoderSettings(VideoEncoderSettings.Builder().setBitrate(videoBitrate).build())
-                    .build()
-                val listener = object : Transformer.Listener {
-                    override fun onCompleted(composition: Composition, result: ExportResult) { finish(null) }
-                    override fun onError(composition: Composition, result: ExportResult, exception: ExportException) {
-                        finish(Exception("Video preparation failed: ${friendlyErrorMessage(exception, "unsupported video format")}"))
-                    }
-                }
-                val builder = EditedMediaItem.Builder(MediaItem.fromUri(source))
-                if (needsLandscapeFit) {
-                    val presentation = Presentation.createForWidthAndHeight(
-                        if (constrainedDevice) 1280 else 1920,
-                        if (constrainedDevice) 720 else 1080,
-                        Presentation.LAYOUT_SCALE_TO_FIT
-                    )
-                    builder.setEffects(Effects(emptyList(), listOf(presentation)))
-                } else if (constrainedDevice) {
-                    // A full-resolution encode can exhaust codecs/memory on entry-level
-                    // phones. Only downscale when compression is already necessary.
-                    val maxWidth = if (sourceDimensions.orientation == "Portrait") 720 else 1280
-                    val maxHeight = if (sourceDimensions.orientation == "Portrait") 1280 else 720
-                    val scale = minOf(1.0, maxWidth.toDouble() / sourceDimensions.width, maxHeight.toDouble() / sourceDimensions.height)
-                    if (scale < 1.0) {
-                        val width = ((sourceDimensions.width * scale).toInt() / 2 * 2).coerceAtLeast(2)
-                        val height = ((sourceDimensions.height * scale).toInt() / 2 * 2).coerceAtLeast(2)
-                        builder.setEffects(Effects(emptyList(), listOf(Presentation.createForWidthAndHeight(width, height, Presentation.LAYOUT_SCALE_TO_FIT))))
-                    }
-                }
-                val transformer = Transformer.Builder(this)
-                    .setVideoMimeType(MimeTypes.VIDEO_H264)
-                    .setAudioMimeType(MimeTypes.AUDIO_AAC)
-                    .setEncoderFactory(encoderFactory)
-                    .addListener(listener)
-                    .build()
-                activeTransformer.set(transformer)
-                transformer.start(builder.build(), output.absolutePath)
-                val holder = ProgressHolder()
-                poll = object : Runnable {
-                    override fun run() {
-                        if (ended.get()) return
-                        val state = runCatching { transformer.getProgress(holder) }.getOrDefault(0)
-                        val elapsed = (android.os.SystemClock.elapsedRealtime() - startedAt) / 1000
-                        val percent = if (state == Transformer.PROGRESS_STATE_AVAILABLE) " ${holder.progress}%" else ""
-                        status.text = "$progressLabel$percent · ${elapsed}s · keep Studio open."
-                        mainHandler.postDelayed(this, 1000)
-                    }
-                }
-                poll?.let { mainHandler.post(it) }
-            } catch (failure: Exception) {
-                runCatching { activeTransformer.get()?.cancel() }
-                finish(failure)
-            }
-        }
-        if (!completed.await(45, TimeUnit.MINUTES)) {
-            ended.set(true)
-            mainHandler.post {
-                poll?.let { mainHandler.removeCallbacks(it) }
-                runCatching { activeTransformer.get()?.cancel() }
-                output.delete()
-            }
-            throw Exception("Video preparation timed out. Open the saved draft and retry with a smaller MP4.")
-        }
-        exportError?.let { output.delete(); throw it }
-        if (!output.exists() || output.length() <= 0L) throw Exception("Video preparation did not produce a usable MP4 file.")
-        if (output.length() > maxBytes) {
-            output.delete()
-            throw Exception("This video is too long to fit within 45 MB at acceptable quality. Please shorten it before uploading.")
-        }
-        return Uri.fromFile(output)
     }
 
     private fun uploadStudioObject(uri: Uri, objectPath: String, mimeOverride: String? = null): Pair<Int, String> {
