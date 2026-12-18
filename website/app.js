@@ -74,18 +74,24 @@
   const releaseStatus = byId("release-status");
   const downloadButton = byId("download-button");
   if (releaseStatus && downloadButton) {
-    fetch("https://api.github.com/repos/trademonarchcodes/oaflix-studio/releases?per_page=30", {headers:{"Accept":"application/vnd.github+json"}})
-      .then(r => { if (!r.ok) throw new Error("Release service unavailable"); return r.json(); })
-      .then(releases => {
-        const release = releases.filter(r => !r.draft && !r.prerelease && /^studio-android-build-\d+$/.test(r.tag_name))
-          .sort((a,b) => Number(b.tag_name.split("-").pop()) - Number(a.tag_name.split("-").pop()))[0];
-        const apk = release?.assets?.find(a => a.name === "OAFLIX-Studio-Android.apk");
-        if (!apk) throw new Error("No official Android release has been published yet.");
-        downloadButton.href = apk.browser_download_url;
-        downloadButton.classList.remove("disabled"); downloadButton.removeAttribute("aria-disabled");
-        downloadButton.textContent = "Download APK ↓";
-        releaseStatus.textContent = release.name + " · " + (apk.size / 1048576).toFixed(1) + " MB";
+    // The link is always a working latest-release redirect, even if metadata is unavailable.
+    const latest = "https://github.com/trademonarchcodes/oaflix-studio/releases/latest/download/OAFLIX-Studio-Android.apk";
+    downloadButton.href = latest;
+    downloadButton.classList.remove("disabled");
+    downloadButton.removeAttribute("aria-disabled");
+    downloadButton.textContent = "Download APK ↓";
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 6000);
+    fetch("https://api.github.com/repos/trademonarchcodes/oaflix-studio/releases/latest", {
+      headers: { Accept: "application/vnd.github+json" }, cache: "no-store", signal: controller.signal
+    })
+      .then(r => { if (!r.ok) throw new Error("Release metadata unavailable"); return r.json(); })
+      .then(release => {
+        const apk = release.assets?.find(a => a.name === "OAFLIX-Studio-Android.apk");
+        if (!apk || release.draft || release.prerelease || !/^studio-android-build-\d+$/.test(release.tag_name)) return;
+        releaseStatus.textContent = (release.name || "Studio build " + release.tag_name.split("-").pop()) + " · " + (apk.size / 1000000).toFixed(1) + " MB";
       })
-      .catch(error => { releaseStatus.textContent = error.message; downloadButton.textContent = "Not available yet"; });
+      .catch(() => { releaseStatus.textContent = "Latest official signed Android APK"; })
+      .finally(() => clearTimeout(timeout));
   }
 })();

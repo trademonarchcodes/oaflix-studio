@@ -3094,32 +3094,85 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun signedReviewVideoUrl(objectPath: String, expiresIn: Int): String {
+        val path = objectPath.trim().removePrefix("/")
+        require(path.isNotBlank() && path != "null") { "No uploaded video is available." }
+        val encodedPath = path.split("/").joinToString("/") { java.net.URLEncoder.encode(it, "UTF-8").replace("+", "%20") }
+        val (status, raw) = request("/storage/v1/object/sign/oaflix-media/$encodedPath", "POST", JSONObject().put("expiresIn", expiresIn))
+        if (status !in 200..299) throw Exception("Secure video link could not be created (HTTP $status).")
+        val json = JSONObject(raw)
+        val signed = json.optString("signedURL").ifBlank { json.optString("signedUrl") }
+        if (signed.isBlank()) throw Exception("The secure video link was missing.")
+        val relative = "/" + signed.trimStart('/')
+        val url = when {
+            signed.startsWith("https://") -> signed
+            relative.startsWith("/storage/v1/") -> base.trimEnd('/') + relative
+            else -> base.trimEnd('/') + "/storage/v1" + relative
+        }
+        val parsed = Uri.parse(url)
+        if (parsed.scheme != "https" || parsed.host != Uri.parse(base).host) throw Exception("Invalid secure review URL.")
+        return url
+    }
+
     private fun previewPrivateVideo(objectPath: String, title: String) {
         if (!isSuperAdmin && !isModerator) return
-        val path = objectPath.trim().removePrefix("/")
-        if (path.isBlank() || path == "null") { Toast.makeText(this, "No uploaded video is available to preview.", Toast.LENGTH_LONG).show(); return }
         thread {
             try {
-                val encodedPath = path.split("/").joinToString("/") { java.net.URLEncoder.encode(it, "UTF-8").replace("+", "%20") }
-                val connection = (URL("$base/storage/v1/object/sign/oaflix-media/$encodedPath").openConnection() as HttpURLConnection)
-                connection.requestMethod = "POST"; connection.connectTimeout = 15000; connection.readTimeout = 20000
-                connection.setRequestProperty("apikey", key); connection.setRequestProperty("Authorization", "Bearer $token")
-                connection.setRequestProperty("Content-Type", "application/json"); connection.doOutput = true
-                connection.outputStream.use { it.write(JSONObject().put("expiresIn", 900).toString().toByteArray(Charsets.UTF_8)) }
-                val status = connection.responseCode
-                val raw = (if (status in 200..299) connection.inputStream else connection.errorStream)?.bufferedReader()?.use { it.readText() }.orEmpty()
-                connection.disconnect()
-                if (status !in 200..299) throw Exception("Secure preview link could not be created (HTTP $status).")
-                val json = JSONObject(raw)
-                val signedPath = json.optString("signedURL").ifBlank { json.optString("signedUrl") }
-                if (signedPath.isBlank()) throw Exception("The secure preview link was missing.")
-                val previewUrl = if (signedPath.startsWith("http")) signedPath else base + (if (signedPath.startsWith("/")) "" else "/") + signedPath
+                val previewUrl = signedReviewVideoUrl(objectPath, 900)
                 runOnUiThread {
+                    if (!isSuperAdmin && !isModerator) return@runOnUiThread
                     try { startActivity(Intent.createChooser(Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(previewUrl), "video/*").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), "Preview $title")) }
                     catch (_: Exception) { Toast.makeText(this, "No compatible video player is installed.", Toast.LENGTH_LONG).show() }
                 }
             } catch (e: Exception) { runOnUiThread { Toast.makeText(this, friendlyErrorMessage(e, "Could not open the secure video preview."), Toast.LENGTH_LONG).show() } }
         }
+    }
+
+    private fun downloadReviewVideo(objectPath: String, title: String) {
+        if (!isSuperAdmin) return
+        val owner = userId
+        AlertDialog.Builder(this).setTitle("Download private review copy?")
+            .setMessage("Save a creator's uploaded video to this device for authorized offline review. Keep the file private and delete it when the review is complete.")
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Download") { _, _ ->
+                if (!isSuperAdmin || userId != owner) return@setPositiveButton
+                thread {
+                    try {
+                        val url = signedReviewVideoUrl(objectPath, 3600)
+                        runOnUiThread {
+                            if (!isSuperAdmin || userId != owner) return@runOnUiThread
+                            try {
+                                val ext = objectPath.substringAfterLast('.', "").lowercase(Locale.US).takeIf { it in listOf("mp4", "mov", "webm", "mkv", "avi", "m4v") } ?: "mp4"
+                                val mime = when (ext) {
+                                    "mov" -> "video/quicktime"
+                                    "webm" -> "video/webm"
+                                    "mkv" -> "video/x-matroska"
+                                    "avi" -> "video/x-msvideo"
+                                    else -> "video/mp4"
+                                }
+                                val safeTitle = title.replace(Regex("[^A-Za-z0-9._-]"), "_").take(64).trim('_', '.').ifBlank { "submission" }
+                                val fileName = "OAFLIX-review-$safeTitle-${System.currentTimeMillis()}.$ext"
+                                val request = DownloadManager.Request(Uri.parse(url))
+                                    .setTitle("OAFLIX private review")
+                                    .setDescription("Downloading authorized review copy")
+                                    .setMimeType(mime)
+                                    .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                                    .setAllowedOverMetered(true).setAllowedOverRoaming(false)
+                                if (Build.VERSION.SDK_INT >= 29) {
+                                    request.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, fileName)
+                                } else {
+                                    request.setDestinationInExternalFilesDir(this, Environment.DIRECTORY_DOWNLOADS, fileName)
+                                }
+                                val manager = getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+                                manager.enqueue(request)
+                                Toast.makeText(this, "Review download started. Open the completed download from Android notifications.", Toast.LENGTH_LONG).show()
+                            } catch (e: Exception) { Toast.makeText(this, friendlyErrorMessage(e, "Could not start the review download."), Toast.LENGTH_LONG).show() }
+                        }
+                    } catch (e: Exception) {
+                        runOnUiThread { Toast.makeText(this, friendlyErrorMessage(e, "Could not authorize the review download."), Toast.LENGTH_LONG).show() }
+                    }
+                }
+            }.show()
     }
     // A successful PATCH response or a matching server row is the only signal that review submission finished.
     private fun finishSubmissionForReview(id: String, update: JSONObject, draftOnly: Boolean = false) {
@@ -4683,6 +4736,7 @@ class MainActivity : Activity() {
                         }
                         if (hasVideo && (isSuperAdmin || isModerator)) {
                             tile.addView(button("▶  PREVIEW UPLOADED VIDEO", { previewPrivateVideo(item.optString("video_path"), item.optString("title", "submission")) }, true), LinearLayout.LayoutParams(-1, dp(46)).apply { topMargin = dp(10); bottomMargin = dp(4) })
+                            if (isSuperAdmin) tile.addView(button("↓  DOWNLOAD VIDEO FOR REVIEW", { downloadReviewVideo(item.optString("video_path"), item.optString("title", "submission")) }), LinearLayout.LayoutParams(-1, dp(46)).apply { bottomMargin = dp(4) })
                         } else if (!hasVideo && contentType != "series") {
                             tile.addView(text("VIDEO PREVIEW UNAVAILABLE — the publisher has not uploaded the main video yet.", 10f, muted))
                         }
