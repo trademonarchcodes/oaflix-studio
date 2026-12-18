@@ -497,7 +497,7 @@ class MainActivity : Activity() {
         box.addView(studio)
         root.addView(box, android.widget.FrameLayout.LayoutParams(-1, -1))
     }
-    private fun request(path: String, method: String = "GET", body: JSONObject? = null, auth: Boolean = true): Pair<Int,String> {
+    private fun request(path: String, method: String = "GET", body: JSONObject? = null, auth: Boolean = true, onServerTime: ((Long) -> Unit)? = null): Pair<Int,String> {
         val c = (URL(base + path).openConnection() as HttpURLConnection)
         c.requestMethod = method; c.connectTimeout = 15000; c.readTimeout = 20000
         c.setRequestProperty("apikey", key); c.setRequestProperty("Accept", "application/json")
@@ -510,6 +510,10 @@ class MainActivity : Activity() {
             c.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
         }
         val status = c.responseCode
+        if (onServerTime != null) {
+            val serverTime = c.getHeaderFieldDate("Date", -1L)
+            if (serverTime >= 0L) onServerTime(serverTime)
+        }
         val stream = if (status in 200..299) c.inputStream else c.errorStream
         val response = stream?.bufferedReader()?.use { it.readText() } ?: ""
         c.disconnect()
@@ -3448,7 +3452,8 @@ class MainActivity : Activity() {
                     if (ids.isEmpty()) "&id=eq.00000000-0000-0000-0000-000000000000" else "&submission_id=in.(" + ids.joinToString(",") + ")"
                 } else ""
                 val path = "/rest/v1/movies?select=*&order=archived_at.desc.nullsfirst,created_at.desc&limit=100$ownerFilter"
-                val result = request(path)
+                var catalogueServerTime: Long? = null
+                val result = request(path, onServerTime = { catalogueServerTime = it })
                 if (result.first !in 200..299) throw Exception(result.second)
                 val rows = JSONArray(result.second)
                 runOnUiThread {
@@ -3478,7 +3483,11 @@ class MainActivity : Activity() {
                                 setPadding(dp(15), dp(14), dp(15), dp(14))
                                 background = surface(panel, Color.rgb(57, 48, 53))
                             }
-                            tile.addView(text(if (archived) "IN TRASH" else if (row.optBoolean("is_published")) "PUBLISHED TITLE" else "UNPUBLISHED TITLE", 9f, redSoft, true).apply { letterSpacing = .14f })
+                            val release = row.optString("release_date", "").takeUnless { it.isBlank() || it == "null" }
+                            val publication = StudioPublicationPolicy.state(
+                                row.optBoolean("is_published"), row.optString("status"), release, catalogueServerTime
+                            )
+                            tile.addView(text(if (archived) "IN TRASH" else publication.statusLabel, 9f, redSoft, true).apply { letterSpacing = .14f })
                             val posterUrl = row.optString("poster_url", "")
                             if (posterUrl.isNotBlank() && posterUrl != "null") {
                                 val poster = ImageView(this).apply {
@@ -3500,38 +3509,50 @@ class MainActivity : Activity() {
                             if (synopsis.isNotBlank()) tile.addView(text(synopsis, 11f, Color.rgb(193, 198, 207)).apply {
                                 maxLines = 3; setPadding(0, dp(7), 0, dp(8))
                             })
-                            val release = row.optString("release_date", "")
-                            if (release.isNotBlank() && release != "null") tile.addView(text("RELEASE DATE  •  " + release.take(10), 9f, muted, true))
-                            val scheduledForFuture = release.isNotBlank() && release != "null" &&
-                                runCatching { java.time.OffsetDateTime.parse(release).isAfter(java.time.OffsetDateTime.now()) }.getOrDefault(false)
-                            if (!archived && isSuperAdmin && scheduledForFuture) {
-                                tile.addView(button("PUBLISH NOW", {
+                            if (release != null) tile.addView(text("RELEASE DATE  •  " + release.take(10), 9f, muted, true))
+                            if (!archived && isSuperAdmin && row.optString("moderation_status") == "approved") {
+                                val publish = publication != StudioPublicationPolicy.PUBLISHED
+                                lateinit var publicationButton: TextView
+                                publicationButton = button(publication.actionLabel, {
+                                    val actionLabel = publication.actionLabel
+                                    val title = row.optString("title", "this title")
+                                    val explanation = when {
+                                        publish -> "Make this approved title available now. Episodes and parts require their parent title to be released first."
+                                        row.optString("content_type") == "series" -> "Hide this series from OAFLIX and prevent playback of its episodes until the series is published again. Your videos, artwork and approvals will be kept."
+                                        else -> "Hide this title from OAFLIX without deleting any videos, artwork or approval details. You can publish it again anytime."
+                                    }
                                     AlertDialog.Builder(this)
-                                        .setTitle("Release this title now?")
-                                        .setMessage("This will make the already-approved scheduled title available immediately. An episode still cannot go live before its parent series.")
+                                        .setTitle(if (publish) "Publish $title now?" else "Unpublish $title?")
+                                        .setMessage(explanation)
                                         .setNegativeButton("Cancel", null)
-                                        .setPositiveButton("PUBLISH NOW") { _, _ ->
+                                        .setPositiveButton(actionLabel) { _, _ ->
+                                            publicationButton.isEnabled = false
+                                            publicationButton.text = if (publish) "PUBLISHING…" else "UNPUBLISHING…"
                                             thread {
                                                 try {
                                                     val (publishCode, publishRaw) = request(
-                                                        "/rest/v1/rpc/admin_publish_movie_now",
-                                                        "POST",
-                                                        JSONObject().put("p_movie_id", id)
+                                                        "/rest/v1/rpc/admin_set_movie_publication", "POST",
+                                                        JSONObject().put("p_movie_id", id).put("p_publish", publish)
                                                     )
                                                     if (publishCode !in 200..299) throw Exception(
                                                         runCatching { JSONObject(publishRaw).optString("message") }.getOrNull()
-                                                            ?.takeIf { it.isNotBlank() } ?: friendlyBackendMessage(publishRaw, "We couldn't publish this title. Please try again.")
+                                                            ?.takeIf { it.isNotBlank() } ?: friendlyBackendMessage(publishRaw, "Could not change publication status.")
                                                     )
                                                     runOnUiThread {
-                                                        Toast.makeText(this, "Title released. Viewer notifications have been brought forward where pending.", Toast.LENGTH_LONG).show()
-                                                        openTab("Library")
+                                                        Toast.makeText(this, if (publish) "Title published." else "Title unpublished. Media is kept.", Toast.LENGTH_LONG).show()
+                                                        if (currentTab == "Library" && results.isAttachedToWindow) openTab("Library")
                                                     }
                                                 } catch (e: Exception) {
-                                                    runOnUiThread { Toast.makeText(this, friendlyErrorMessage(e, "Could not release title now."), Toast.LENGTH_LONG).show() }
+                                                    runOnUiThread {
+                                                        publicationButton.isEnabled = true
+                                                        publicationButton.text = actionLabel
+                                                        Toast.makeText(this, friendlyErrorMessage(e, "Could not change publication status."), Toast.LENGTH_LONG).show()
+                                                    }
                                                 }
                                             }
                                         }.show()
-                                }, true))
+                                }, true)
+                                tile.addView(publicationButton)
                             }
                             if (!archived) {
                                 tile.addView(button("EDIT DETAILS / REPLACE MEDIA", { openExistingContentEditor(id, true, "Library") }, true))
