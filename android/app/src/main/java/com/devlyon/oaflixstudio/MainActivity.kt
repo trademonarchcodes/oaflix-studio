@@ -92,6 +92,11 @@ class MainActivity : Activity() {
     private val metricValueViews = mutableMapOf<String, TextView>()
     private var selectedPosterUri: Uri? = null
     private var seriesCoverStatus: TextView? = null
+    private var seriesBackdropStatus: TextView? = null
+    private var selectedSeriesPosterUri: Uri? = null
+    private var selectedSeriesBackdropUri: Uri? = null
+    private val seriesPosterPickerCode = 4202
+    private val seriesBackdropPickerCode = 4203
     @Suppress("DEPRECATION")
     private val playStoreInstalled: Boolean get() = runCatching {
         if (Build.VERSION.SDK_INT >= 30) packageManager.getInstallSourceInfo(packageName).installingPackageName == "com.android.vending"
@@ -183,7 +188,6 @@ class MainActivity : Activity() {
     private var submissionInProgress = false
     private var seriesCreationInProgress = false
     private var preferredEpisodeParentKey: String? = null
-    private var openingEpisodeSubmission = false
     private var refreshActionButton: TextView? = null
     private val notificationRefreshHandler = Handler(Looper.getMainLooper())
     private val notificationRefreshRunnable = object : Runnable {
@@ -397,9 +401,9 @@ class MainActivity : Activity() {
     private fun handlePendingPushNavigation() {
         val target = pendingPushTargetTab
         val allowed = when {
-            isSuperAdmin -> setOf("Overview", "Library", "Reviews", "Approved", "Creators", "Analytics", "Applications", "Feedback", "Genres", "Audit Logs", "Brand Intro", "Submit", "Series", "Upload Content", "Learn", "Notifications", "Profile", "Account Profile", "My Studio", "Settings", "Analyst", "Update", "Shorts Editor", "Trailer AI")
+            isSuperAdmin -> setOf("Overview", "Library", "Reviews", "Approved", "Creators", "Analytics", "Applications", "Feedback", "Genres", "Audit Logs", "Brand Intro", "Submit", "Series", "Upload Content", "Add Episode", "Learn", "Notifications", "Profile", "Account Profile", "My Studio", "Settings", "Analyst", "Update", "Shorts Editor", "Trailer AI")
             isModerator -> setOf("Overview", "Reviews", "Notifications", "Profile", "Account Profile", "My Studio", "Settings", "Analyst", "Update", "Shorts Editor", "Trailer AI")
-            else -> setOf("Overview", "Library", "Submit", "Series", "Upload Content", "My Submissions", "Learn", "Notifications", "Profile", "Account Profile", "My Studio", "Settings", "Analyst", "Update", "Shorts Editor", "Trailer AI")
+            else -> setOf("Overview", "Library", "Submit", "Series", "Upload Content", "Add Episode", "My Submissions", "Learn", "Notifications", "Profile", "Account Profile", "My Studio", "Settings", "Analyst", "Update", "Shorts Editor", "Trailer AI")
         }
         if (target.isNotBlank() || pendingPushNotificationId.isNotBlank()) openTab(if (target.isBlank() || target !in allowed) "Notifications" else target)
         val notificationId = pendingPushNotificationId
@@ -935,7 +939,8 @@ class MainActivity : Activity() {
                 Triple("Upload Movie", "＋", "Upload Content"),
                 Triple("Shorts Editor", "✂", "Shorts Editor"),
                 Triple("Trailer AI", "▶", "Trailer AI"),
-                Triple("Upload Series", "▤", "Series"),
+                Triple("My Series", "▤", "Series"),
+                Triple("Add Episode to This Series", "＋", "Add Episode"),
                 Triple("My Submissions", "▤", "My Submissions"),
                 Triple("Analytics", "▥", "My Studio"),
                 Triple("Notifications", "✉", "Notifications"),
@@ -1726,6 +1731,8 @@ class MainActivity : Activity() {
     }
 
     private fun renderTab(tab: String) {
+        persistSubmissionDraft?.invoke()
+        persistSubmissionDraft = null
         metricValueViews.clear()
         content.removeAllViews()
         when (tab) {
@@ -1846,29 +1853,39 @@ class MainActivity : Activity() {
                 if (isSuperAdmin) loadAuditLogs() else content.addView(text("Only Super Admins can view audit logs.", 12f, muted))
             }
             "Submit" -> {
-                heading("Create or upload content", "Create a Series, then add its episodes from the Series page.")
-                actionTile("▤", "Create a series", "Set up the series title and cover artwork first", "Series")
+                heading("Create or upload content", "Create your series first, then upload its individual episodes.")
+                actionTile("▤", "Create a series", "Set up the series, artwork and seasons", "Series")
+                actionTile("＋", "Add Episode to This Series", "Choose an existing series and season", "Add Episode")
                 actionTile("↑", "Upload a movie", "Upload the main video, artwork and optional separate intro", "Upload Content")
             }
             "Upload Content" -> {
                 addSubpageBackButton()
-                heading(if (openingEpisodeSubmission) "Add an episode" else "Upload a movie", if (openingEpisodeSubmission) "Add an episode directly to the selected series." else "Upload a movie with its artwork and video.")
-                showNativeSubmissionForm(forceEpisode = openingEpisodeSubmission)
-                openingEpisodeSubmission = false
+                heading("Upload a movie", "Upload a movie with its artwork and video.")
+                showNativeSubmissionForm()
+            }
+            "Add Episode" -> {
+                addSubpageBackButton()
+                heading("Add Episode to This Series", "Choose an existing series and one of its seasons.")
+                showNativeSubmissionForm(forceEpisode = true)
             }
             "Series" -> {
                 addSubpageBackButton()
-                heading("My Series", "Create a series and manage its episodes in one place.")
-                val coverStatus = text("No series cover selected.", 10f, muted)
+                heading("My Series", "Create a series with its own seasons and artwork.")
+                sectionLabel("CREATE SERIES")
+                content.addView(text("POSTER WITH TITLE · Portrait 2:3 · 1000 × 1500 px · Required", 11f, redSoft, true))
+                val coverStatus = text(selectedSeriesPosterUri?.let { displayFile(it) } ?: "No poster selected.", 10f, muted)
                 seriesCoverStatus = coverStatus
-                content.addView(button("CHOOSE SERIES COVER ARTWORK", {
-                    chooseSubmissionFile(posterPickerCode, "image/*")
-                    coverStatus.text = "Choose the cover in the file picker."
-                }))
+                content.addView(button("CHOOSE SERIES POSTER", { chooseSubmissionFile(seriesPosterPickerCode, "image/*") }))
                 content.addView(coverStatus)
-                content.addView(button("＋  CREATE SERIES TITLE", {
+                content.addView(text("BACKDROP WITHOUT TITLE · Landscape 16:9 · 1920 × 1080 px · Required", 11f, redSoft, true))
+                val backdropStatus = text(selectedSeriesBackdropUri?.let { displayFile(it) } ?: "No backdrop selected.", 10f, muted)
+                seriesBackdropStatus = backdropStatus
+                content.addView(button("CHOOSE SERIES BACKDROP", { chooseSubmissionFile(seriesBackdropPickerCode, "image/*") }))
+                content.addView(backdropStatus)
+                content.addView(button("＋  CREATE SERIES", {
                     createSeriesDraft { _, _ -> openTab("Series") }
                 }, true), LinearLayout.LayoutParams(-1, dp(48)).apply { topMargin = dp(8); bottomMargin = dp(14) })
+                sectionLabel("YOUR SERIES")
                 loadCreatorSeries()
             }
             "Shorts Editor" -> {
@@ -2205,8 +2222,12 @@ class MainActivity : Activity() {
 
 
     private fun showNativeSubmissionForm(forceEpisode: Boolean = false) {
-        val draftKey = "submission_$userId"
+        val draftKey = if (forceEpisode) "episode_submission_$userId" else "submission_$userId"
         val savedDraft = runCatching { JSONObject(workDraftPrefs.getString(draftKey, "{}") ?: "{}") }.getOrDefault(JSONObject())
+        val savedParentKey = savedDraft.optString("parentKey").takeIf { it.isNotBlank() }
+        var preferredParent = if (forceEpisode) preferredEpisodeParentKey ?: savedParentKey else savedParentKey
+        var preferredSeason = if (preferredParent == savedParentKey) savedDraft.optInt("season", 0) else 0
+        if (forceEpisode) preferredEpisodeParentKey = null
         val form = column().apply {
             setPadding(dp(16), dp(16), dp(16), dp(18))
             background = surface(panel, Color.rgb(75, 37, 40))
@@ -2249,7 +2270,7 @@ class MainActivity : Activity() {
         val ratingInput = field("Content rating (e.g. 13+)")
         val contentType = Spinner(this).apply {
             adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item,
-                if (forceEpisode) listOf("Episode in a Series") else listOf("Movie", "Series", "Movie Part", "Animation", "Sermon"))
+                if (forceEpisode) listOf("Add Episode to This Series") else listOf("Movie", "Add Episode to This Series", "Movie Part", "Animation", "Sermon"))
         }
         val parentTitle = Spinner(this)
         val parentLabel = text("SELECT A SERIES FOR THIS EPISODE", 9f, muted, true).apply { setPadding(0, dp(7), 0, dp(4)) }
@@ -2260,7 +2281,15 @@ class MainActivity : Activity() {
         val introAssetStatus = text("Loading intro library…", 10f, muted)
         val publisherIntroStatus = text("No creator intro video selected.", 10f, muted)
         publisherIntroFileStatus = publisherIntroStatus
-        val seasonInput = field("Season number").apply { inputType = 2 }
+        val seasonLabel = text("SELECT SEASON", 9f, muted, true).apply { setPadding(0, dp(7), 0, dp(4)) }
+        val seasonPicker = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, listOf("Choose season"))
+            isEnabled = false
+        }
+        val seasonCounts = mutableMapOf<String, Int>()
+        val allParentTitles = linkedMapOf<String, String>()
+        var parentsLoaded = false
+        var seasonParentKey: String? = null
         val episodeInput = field("Episode number").apply { inputType = 2 }
         val partInput = field("Part number").apply { inputType = 2 }
         val episodeTitleInput = field("Episode / part title (optional)")
@@ -2280,6 +2309,9 @@ class MainActivity : Activity() {
         form.addView(parentLabel)
         form.addView(parentTitle, LinearLayout.LayoutParams(-1, dp(52)))
         form.addView(parentLoadStatus)
+        form.addView(seasonLabel)
+        form.addView(seasonPicker, LinearLayout.LayoutParams(-1, dp(52)))
+        listOf(episodeInput, partInput, episodeTitleInput).forEach { form.addView(it, LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(7) }) }
         form.addView(text("OPTIONAL PUBLISHER INTRO / RECAP · SKIPPABLE", 9f, redSoft, true).apply { setPadding(0, dp(10), 0, dp(4)) })
         form.addView(introAsset, LinearLayout.LayoutParams(-1, dp(52)))
         form.addView(introAssetStatus)
@@ -2288,10 +2320,9 @@ class MainActivity : Activity() {
             publisherIntroStatus.text = "Choose a separate intro or recap video. It will upload independently from the main episode."
         }))
         form.addView(publisherIntroStatus)
-        listOf(seasonInput, episodeInput, partInput, episodeTitleInput).forEach { form.addView(it, LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(7) }) }
         fun syncTypeFields() {
             val selectedType = contentType.selectedItem?.toString().orEmpty()
-            val isSeriesEpisode = forceEpisode || selectedType == "Episode in a Series"
+            val isSeriesEpisode = forceEpisode || selectedType == "Add Episode to This Series"
             val isMoviePart = selectedType == "Movie Part"
             val needsParent = isSeriesEpisode || isMoviePart
             parentLabel.text = if (isSeriesEpisode) "SELECT SERIES FOR THIS EPISODE" else "SELECT PARENT MOVIE FOR THIS PART"
@@ -2300,21 +2331,56 @@ class MainActivity : Activity() {
             parentLoadStatus.visibility = if (needsParent) View.VISIBLE else View.GONE
             refreshParentsButton?.visibility = if (needsParent) View.VISIBLE else View.GONE
             parentTitle.isEnabled = needsParent
-            seasonInput.visibility = if (isSeriesEpisode) View.VISIBLE else View.GONE
+            seasonLabel.visibility = if (isSeriesEpisode) View.VISIBLE else View.GONE
+            seasonPicker.visibility = if (isSeriesEpisode) View.VISIBLE else View.GONE
             episodeInput.visibility = if (isSeriesEpisode) View.VISIBLE else View.GONE
             partInput.visibility = if (isMoviePart) View.VISIBLE else View.GONE
             episodeTitleInput.visibility = if (needsParent) View.VISIBLE else View.GONE
+            titleInput.hint = if (isSeriesEpisode) "Episode title" else "Film / programme title"
         }
-        contentType.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
-            override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
-            override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) = syncTypeFields()
+        fun syncSeasonChoices() {
+            val key = parentTitles.getOrNull(parentTitle.selectedItemPosition - 1)?.first
+            val count = key?.let { seasonCounts[it] } ?: 0
+            val oldSelection = if (key != null && key == seasonParentKey) seasonPicker.selectedItemPosition else 0
+            val restored = if (key != null && key == preferredParent) preferredSeason else 0
+            seasonParentKey = key
+            seasonPicker.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item,
+                listOf("Choose season") + (1..count).map { "Season $it" })
+            seasonPicker.isEnabled = count > 0
+            seasonPicker.setSelection((if (restored > 0) restored else oldSelection).coerceIn(0, count), false)
+            if (key != null && key == preferredParent) { preferredParent = null; preferredSeason = 0 }
+        }
+        fun refreshParentOptions() {
+            if (!parentsLoaded) return
+            val episode = forceEpisode || contentType.selectedItem?.toString() == "Add Episode to This Series"
+            val moviePart = contentType.selectedItem?.toString() == "Movie Part"
+            val previous = parentTitles.getOrNull(parentTitle.selectedItemPosition - 1)?.first ?: preferredParent
+            parentTitles.clear()
+            parentTitles.addAll(allParentTitles.entries.filter {
+                (episode && (it.key.startsWith("submission:") || it.key.startsWith("series:"))) ||
+                (moviePart && it.key.startsWith("movie:"))
+            }.sortedBy { it.value.lowercase(Locale.ROOT) }.map { it.key to it.value })
+            val labels = listOf(if (episode) "Choose series" else "Choose parent movie") + parentTitles.map { (key, value) ->
+                value + (if (key.startsWith("submission:")) " · Draft / pending" else "")
+            }
+            parentTitle.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, labels).also {
+                it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+            }
+            parentTitle.setSelection((parentTitles.indexOfFirst { it.first == previous } + 1).coerceAtLeast(0), false)
+            parentTitle.minimumHeight = dp(52)
+            parentLoadStatus.text = if (parentTitles.isEmpty()) {
+                if (episode) "No series available. Create one in My Series first." else "No published movies available."
+            } else if (episode) "Select your series, then choose its season." else "Select the parent movie."
+            syncSeasonChoices()
         }
         fun loadParentTitles() {
             parentLoadStatus.text = "Refreshing parent titles…"
             thread {
                 try {
                     val found = linkedMapOf<String, String>()
-                    val (seriesCode, seriesRaw) = request("/rest/v1/movie_submissions?select=id,title,movie_id,status&content_type=eq.series&status=in.(draft,pending,approved)&order=title.asc&limit=500")
+                    val counts = mutableMapOf<String, Int>()
+                    val ownerFilter = if (isSuperAdmin) "" else "&publisher_id=eq.$userId"
+                    val (seriesCode, seriesRaw) = request("/rest/v1/movie_submissions?select=id,title,movie_id,status,season_count&content_type=eq.series&status=in.(draft,pending,approved)&order=title.asc&limit=500$ownerFilter")
                     if (seriesCode !in 200..299) throw Exception("Series submissions lookup failed ($seriesCode): " + seriesRaw.take(140))
                     val seriesRows = JSONArray(seriesRaw)
                     for (i in 0 until seriesRows.length()) {
@@ -2324,25 +2390,61 @@ class MainActivity : Activity() {
                         val publishedMovieId = row.optString("movie_id")
                         val key = if (publishedMovieId.isNotBlank() && publishedMovieId != "null") "series:" + publishedMovieId else "submission:" + submissionId
                         found[key] = row.optString("title", "Untitled series")
+                        counts[key] = row.optInt("season_count", 1).coerceAtLeast(1)
                     }
-                    val (publishedSeriesCode, publishedSeriesRaw) = request("/rest/v1/movies?select=id,title&content_type=eq.series&is_published=eq.true&order=title.asc&limit=500")
-                    if (publishedSeriesCode !in 200..299) throw Exception("Published series lookup failed ($publishedSeriesCode): " + publishedSeriesRaw.take(140))
-                    val publishedSeriesRows = JSONArray(publishedSeriesRaw)
-                    for (i in 0 until publishedSeriesRows.length()) {
-                        val row = publishedSeriesRows.getJSONObject(i)
-                        val id = row.optString("id")
-                        if (id.isNotBlank()) found["series:" + id] = row.optString("title", "Untitled series")
+                    // Administrators can also add episodes to older catalogue-only series.
+                    if (isSuperAdmin) {
+                        val (publishedSeriesCode, publishedSeriesRaw) = request("/rest/v1/movies?select=id,title&content_type=eq.series&order=title.asc&limit=500")
+                        if (publishedSeriesCode !in 200..299) throw Exception("Published series lookup failed ($publishedSeriesCode)")
+                        val publishedSeriesRows = JSONArray(publishedSeriesRaw)
+                        val legacyKeys = mutableSetOf<String>()
+                        for (i in 0 until publishedSeriesRows.length()) {
+                            val row = publishedSeriesRows.getJSONObject(i)
+                            val id = row.optString("id")
+                            val key = "series:" + id
+                            if (id.isNotBlank() && !found.containsKey(key)) {
+                                found[key] = row.optString("title", "Untitled series")
+                                counts[key] = 1
+                                legacyKeys.add(key)
+                            }
+                        }
+                        if (legacyKeys.isNotEmpty()) {
+                            val (episodeCode, episodeRaw) = request("/rest/v1/movies?select=parent_content_id,season_number&content_type=eq.episode&order=season_number.desc.nullslast&limit=1000")
+                            if (episodeCode in 200..299) {
+                                val episodes = JSONArray(episodeRaw)
+                                for (i in 0 until episodes.length()) {
+                                    val row = episodes.getJSONObject(i)
+                                    val key = "series:" + row.optString("parent_content_id")
+                                    if (key in legacyKeys) counts[key] = maxOf(counts[key] ?: 1, row.optInt("season_number", 1))
+                                }
+                            }
+                        }
                     }
-                    val (movieCode, movieRaw) = request("/rest/v1/movies?select=id,title&content_type=eq.movie&is_published=eq.true&order=title.asc&limit=500")
-                    if (movieCode !in 200..299) throw Exception("Movie lookup failed ($movieCode): " + movieRaw.take(140))
-                    val movieRows = JSONArray(movieRaw)
-                    for (i in 0 until movieRows.length()) {
-                        val row = movieRows.getJSONObject(i)
-                        val id = row.optString("id")
-                        if (id.isNotBlank()) found["movie:" + id] = row.optString("title", "Untitled movie")
+                    if (!forceEpisode) {
+                        val (movieCode, movieRaw) = request("/rest/v1/movies?select=id,title&content_type=eq.movie&is_published=eq.true&order=title.asc&limit=500")
+                        if (movieCode !in 200..299) throw Exception("Movie lookup failed ($movieCode): " + movieRaw.take(140))
+                        val movieRows = JSONArray(movieRaw)
+                        for (i in 0 until movieRows.length()) {
+                            val row = movieRows.getJSONObject(i)
+                            val id = row.optString("id")
+                            if (id.isNotBlank()) found["movie:" + id] = row.optString("title", "Untitled movie")
+                        }
                     }
+                    runOnUiThread {
+                        allParentTitles.clear()
+                        allParentTitles.putAll(found)
+                        seasonCounts.clear()
+                        seasonCounts.putAll(counts)
+                        parentsLoaded = true
+                        refreshParentOptions()
+                        syncTypeFields()
+                    }
+                } catch (e: Exception) {
+                    runOnUiThread { parentLoadStatus.text = "Could not load parent titles: " + friendlyErrorMessage(e, "Please refresh and try again.") }
+                }
+                try {
                     val (introCode, introRaw) = request("/rest/v1/video_intros?select=id,title,intro_kind&is_active=eq.true&intro_kind=neq.brand&order=title.asc&limit=200")
-                    if (introCode !in 200..299) throw Exception("Intro library lookup failed ($introCode): " + introRaw.take(140))
+                    if (introCode !in 200..299) throw Exception("Intro library unavailable")
                     val introRows = JSONArray(introRaw)
                     val introFound = mutableListOf<Pair<String,String>>()
                     for (i in 0 until introRows.length()) {
@@ -2351,28 +2453,14 @@ class MainActivity : Activity() {
                         if (id.isNotBlank()) introFound.add(id to (row.optString("title") + " · " + row.optString("intro_kind")))
                     }
                     runOnUiThread {
-                        parentTitles.clear()
-                        parentTitles.addAll(found.entries.sortedBy { it.value.lowercase(Locale.ROOT) }.map { it.key to it.value })
-                        val labels = listOf("Choose parent title") + parentTitles.map { (key, value) ->
-                            (when { key.startsWith("submission:") -> "Draft / pending series · "; key.startsWith("series:") -> "Published series · "; else -> "Published movie · " }) + value
-                        }
-                        parentTitle.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, labels).also {
-                            it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
-                        }
-                        val preferred = preferredEpisodeParentKey
-                        val preferredIndex = preferred?.let { key -> parentTitles.indexOfFirst { it.first == key } } ?: -1
-                        parentTitle.setSelection(if (forceEpisode && preferredIndex >= 0) preferredIndex + 1 else 0, false)
-                        parentTitle.minimumHeight = dp(52)
-                        if (forceEpisode && preferredIndex >= 0) preferredEpisodeParentKey = null
-                        parentLoadStatus.text = if (parentTitles.isEmpty()) "No series submissions or published movies found." else "${parentTitles.size} parent title(s) available. Draft and pending series can be selected now."
                         introAssets.clear()
                         introAssets.addAll(introFound)
                         introAsset.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item,
                             listOf("Use platform default / no custom intro") + introAssets.map { it.second })
                         introAssetStatus.text = if (introAssets.isEmpty()) "No publisher intros uploaded yet. The official OAFLIX opening plays automatically and cannot be replaced here." else "${introAssets.size} skippable publisher intro(s) available. The OAFLIX opening always plays first."
                     }
-                } catch (e: Exception) {
-                    runOnUiThread { parentLoadStatus.text = "Could not load parent titles: " + (friendlyErrorMessage(e, "Please refresh and try again.")) }
+                } catch (_: Exception) {
+                    runOnUiThread { introAssetStatus.text = "Optional intro library unavailable. You can still submit your title." }
                 }
             }
         }
@@ -2456,11 +2544,12 @@ class MainActivity : Activity() {
         synopsisInput.setText(savedDraft.optString("synopsis"))
         genresInput.setText(savedDraft.optString("genres"))
         ratingInput.setText(savedDraft.optString("rating"))
-        seasonInput.setText(savedDraft.optString("season"))
         episodeInput.setText(savedDraft.optString("episode"))
         partInput.setText(savedDraft.optString("part"))
         episodeTitleInput.setText(savedDraft.optString("episodeTitle"))
-        contentType.setSelection(if (forceEpisode) 0 else savedDraft.optInt("contentType", 0).coerceIn(0, 4))
+        val restoredType = savedDraft.optInt("contentType", 0).coerceIn(0, 4)
+        contentType.setSelection(if (forceEpisode) 0 else if (restoredType == 1 && !savedDraft.has("parentKey")) 0 else restoredType)
+        syncTypeFields()
         requestedReleaseAt = savedDraft.optString("releaseAt").takeIf { it.isNotBlank() }
         if (!requestedReleaseAt.isNullOrBlank()) releaseDateStatus.text = "Preferred release date restored."
         fun restoreUri(value: String): Uri? = runCatching {
@@ -2480,7 +2569,8 @@ class MainActivity : Activity() {
                 .put("director", directorInput.text.toString()).put("runtime", runtimeInput.text.toString())
                 .put("introStart", introStartInput.text.toString()).put("introEnd", introEndInput.text.toString())
                 .put("contentWarnings", contentWarningsInput.text.toString()).put("synopsis", synopsisInput.text.toString()).put("genres", genresInput.text.toString())
-                .put("rating", ratingInput.text.toString()).put("season", seasonInput.text.toString())
+                .put("rating", ratingInput.text.toString()).put("season", if (parentsLoaded) seasonPicker.selectedItemPosition.coerceAtLeast(0) else preferredSeason)
+                .put("parentKey", (if (parentsLoaded) parentTitles.getOrNull(parentTitle.selectedItemPosition - 1)?.first else preferredParent).orEmpty())
                 .put("episode", episodeInput.text.toString()).put("part", partInput.text.toString())
                 .put("episodeTitle", episodeTitleInput.text.toString()).put("contentType", contentType.selectedItemPosition)
                 .put("releaseAt", requestedReleaseAt.orEmpty())
@@ -2492,7 +2582,7 @@ class MainActivity : Activity() {
         }
         persistSubmissionDraft = { persistDraftNow() }
         listOf(titleInput, producerInput, directorInput, runtimeInput, introStartInput, introEndInput,
-            contentWarningsInput, synopsisInput, genresInput, ratingInput, seasonInput, episodeInput, partInput, episodeTitleInput).forEach { input ->
+            contentWarningsInput, synopsisInput, genresInput, ratingInput, episodeInput, partInput, episodeTitleInput).forEach { input ->
             input.addTextChangedListener(object : android.text.TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
                 override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { persistDraftNow() }
@@ -2501,17 +2591,32 @@ class MainActivity : Activity() {
         }
         contentType.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
             override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
-            override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) { persistDraftNow() }
+            override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
+                syncTypeFields()
+                refreshParentOptions()
+                persistDraftNow()
+            }
+        }
+        parentTitle.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+            override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
+            override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
+                if (seasonParentKey != parentTitles.getOrNull(parentTitle.selectedItemPosition - 1)?.first) syncSeasonChoices()
+                if (parentsLoaded) persistDraftNow()
+            }
+        }
+        seasonPicker.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+            override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
+            override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) { if (parentsLoaded) persistDraftNow() }
         }
         val status = text("", 12f, red)
         form.addView(status)
         lateinit var submissionButtons: List<TextView>
         submissionButtons = listOf(
             button("SAVE METADATA DRAFT", {
-                saveNativeSubmission(titleInput, producerInput, directorInput, runtimeInput, introStartInput, introEndInput, contentWarningsInput, synopsisInput, genresInput, ratingInput, status, false, requestedReleaseAt, contentType, parentTitle, parentTitles, introAsset, introAssets, seasonInput, episodeInput, partInput, episodeTitleInput, submissionButtons)
+                saveNativeSubmission(titleInput, producerInput, directorInput, runtimeInput, introStartInput, introEndInput, contentWarningsInput, synopsisInput, genresInput, ratingInput, status, false, requestedReleaseAt, contentType, parentTitle, parentTitles, introAsset, introAssets, seasonPicker, episodeInput, partInput, episodeTitleInput, submissionButtons, draftKey, forceEpisode)
             }),
             button("UPLOAD & SUBMIT FOR REVIEW", {
-                saveNativeSubmission(titleInput, producerInput, directorInput, runtimeInput, introStartInput, introEndInput, contentWarningsInput, synopsisInput, genresInput, ratingInput, status, true, requestedReleaseAt, contentType, parentTitle, parentTitles, introAsset, introAssets, seasonInput, episodeInput, partInput, episodeTitleInput, submissionButtons)
+                saveNativeSubmission(titleInput, producerInput, directorInput, runtimeInput, introStartInput, introEndInput, contentWarningsInput, synopsisInput, genresInput, ratingInput, status, true, requestedReleaseAt, contentType, parentTitle, parentTitles, introAsset, introAssets, seasonPicker, episodeInput, partInput, episodeTitleInput, submissionButtons, draftKey, forceEpisode)
             }, true)
         )
         form.addView(submissionButtons[0])
@@ -2520,8 +2625,8 @@ class MainActivity : Activity() {
     }
 
     private fun createSeriesDraft(onCreated: (String, String) -> Unit) {
-        val poster = selectedPosterUri
-        val backdrop = selectedBackdropUri
+        val poster = selectedSeriesPosterUri
+        val backdrop = selectedSeriesBackdropUri
         if (poster == null || backdrop == null) {
             Toast.makeText(this, "Both images are required: poster WITH title (1000 × 1500 px, 2:3) and featured backdrop WITHOUT title (1920 × 1080 px, 16:9). Select both before creating the series.", Toast.LENGTH_LONG).show()
             return
@@ -2546,10 +2651,16 @@ class MainActivity : Activity() {
         val producer = input("Producer / studio")
         val synopsis = input("Series synopsis", true)
         wrap.addView(text("CREATE A SERIES TITLE", 10f, redSoft, true))
-        wrap.addView(text("This creates the parent series with both required images. Poster: WITH title, portrait 2:3, 1000 × 1500 px. Featured backdrop: WITHOUT title/text, landscape 16:9, 1920 × 1080 px. Choose both in the submission form before creating the series.", 11f, muted))
+        wrap.addView(text("Set up the series before uploading individual episodes.", 11f, muted))
         wrap.addView(seriesTitle); wrap.addView(producer); wrap.addView(synopsis)
+        wrap.addView(text("NUMBER OF SEASONS", 10f, muted, true))
+        val seasonCountPicker = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item,
+                (1..100).map { "$it season" + if (it == 1) "" else "s" })
+        }
+        wrap.addView(seasonCountPicker, LinearLayout.LayoutParams(-1, dp(52)))
         val dialog = AlertDialog.Builder(this).setTitle("New series")
-            .setView(wrap).setNegativeButton("Cancel", null)
+            .setView(ScrollView(this).apply { addView(wrap) }).setNegativeButton("Cancel", null)
             .setPositiveButton("CREATE SERIES", null).create()
         dialog.setOnShowListener {
             val submit = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
@@ -2561,6 +2672,7 @@ class MainActivity : Activity() {
                     Toast.makeText(this, "Series title and producer are required.", Toast.LENGTH_LONG).show()
                     return@setOnClickListener
                 }
+                val selectedSeasonCount = seasonCountPicker.selectedItemPosition + 1
                 seriesCreationInProgress = true
                 submit.isEnabled = false
                 submit.text = "SUBMITTING…"
@@ -2576,6 +2688,7 @@ class MainActivity : Activity() {
                             .put("cast_names", JSONArray())
                             .put("content_warnings", JSONArray())
                             .put("content_type", "series")
+                            .put("season_count", selectedSeasonCount)
                             .put("status", "draft")
                             .put("playback_sources", JSONArray())
                             .put("subtitle_tracks", JSONArray())
@@ -2597,10 +2710,10 @@ class MainActivity : Activity() {
                         runOnUiThread {
                             seriesCreationInProgress = false
                             submit.text = "SUBMITTED ✓"
-                            selectedPosterUri = null
-                            selectedBackdropUri = null
-                            seriesCoverStatus?.text = "No series cover selected."
-                            if (::backdropFileStatus.isInitialized) backdropFileStatus.text = "No featured backdrop selected."
+                            selectedSeriesPosterUri = null
+                            selectedSeriesBackdropUri = null
+                            seriesCoverStatus?.text = "No series poster selected."
+                            seriesBackdropStatus?.text = "No series backdrop selected."
                             Toast.makeText(this, "Success! Your series has been submitted for review and is ready for episodes.", Toast.LENGTH_LONG).show()
                             dialog.dismiss()
                             onCreated(id, name)
@@ -2635,7 +2748,15 @@ class MainActivity : Activity() {
         if (resultCode != RESULT_OK) return
         val uri = data?.data ?: return
         try { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) {}
-        if (requestCode == publisherIntroPickerCode) {
+        if (requestCode == seriesPosterPickerCode) {
+            selectedSeriesPosterUri = uri
+            seriesCoverStatus?.text = displayFile(uri)
+            return
+        } else if (requestCode == seriesBackdropPickerCode) {
+            selectedSeriesBackdropUri = uri
+            seriesBackdropStatus?.text = displayFile(uri)
+            return
+        } else if (requestCode == publisherIntroPickerCode) {
             selectedPublisherIntroUri = uri
             runOnUiThread { publisherIntroFileStatus?.text = displayFile(uri) }
         } else if (requestCode == backdropPickerCode) {
@@ -2644,7 +2765,6 @@ class MainActivity : Activity() {
         } else if (requestCode == posterPickerCode) {
             selectedPosterUri = uri
             if (::posterFileStatus.isInitialized) posterFileStatus.text = displayFile(uri)
-            seriesCoverStatus?.text = displayFile(uri)
         } else if (requestCode == videoPickerCode) {
             selectedVideoUri = uri
             if (::videoFileStatus.isInitialized) videoFileStatus.text = displayFile(uri) + " · Detecting orientation…"
@@ -2858,28 +2978,30 @@ class MainActivity : Activity() {
     private fun saveNativeSubmission(
         titleInput: EditText, producerInput: EditText, directorInput: EditText,
         runtimeInput: EditText, introStartInput: EditText, introEndInput: EditText, contentWarningsInput: EditText, synopsisInput: EditText, genresInput: EditText,
-        ratingInput: EditText, status: TextView, upload: Boolean, requestedReleaseAt: String?, contentType: Spinner, parentTitle: Spinner, parentTitles: List<Pair<String,String>>, introAsset: Spinner, introAssets: List<Pair<String,String>>, seasonInput: EditText, episodeInput: EditText, partInput: EditText, episodeTitleInput: EditText, actionButtons: List<TextView>
+        ratingInput: EditText, status: TextView, upload: Boolean, requestedReleaseAt: String?, contentType: Spinner, parentTitle: Spinner, parentTitles: List<Pair<String,String>>, introAsset: Spinner, introAssets: List<Pair<String,String>>, seasonPicker: Spinner, episodeInput: EditText, partInput: EditText, episodeTitleInput: EditText, actionButtons: List<TextView>, draftKey: String, forceEpisode: Boolean
     ) {
         if (submissionInProgress) return
         val titleValue = titleInput.text.toString().trim()
         val producerValue = producerInput.text.toString().trim()
-        val type = when (contentType.selectedItem?.toString()) {
-            "Series" -> "series"
-            "Episode in a Series" -> "episode"
+        val type = when {
+            forceEpisode -> "episode"
+            else -> when (contentType.selectedItem?.toString()) {
+            "Add Episode to This Series" -> "episode"
             "Movie Part" -> "movie_part"
             "Animation" -> "animation"
             "Sermon" -> "sermon"
             else -> "movie"
+            }
         }
         val parentKey = parentTitles.getOrNull(parentTitle.selectedItemPosition - 1)?.first
         val parentContentId = parentKey?.takeIf { it.startsWith("movie:") || it.startsWith("series:") }?.substringAfter(":")
         val parentSubmissionId = parentKey?.takeIf { it.startsWith("submission:") }?.removePrefix("submission:")
         val introId = introAssets.getOrNull(introAsset.selectedItemPosition - 1)?.first
         val publisherIntro = selectedPublisherIntroUri
-        val seasonNo = seasonInput.text.toString().toIntOrNull()
+        val seasonNo = seasonPicker.selectedItemPosition.takeIf { it > 0 }
         val episodeNo = episodeInput.text.toString().toIntOrNull()
         val partNo = partInput.text.toString().toIntOrNull()
-        if (type == "episode" && (parentKey == null || !(parentKey.startsWith("submission:") || parentKey.startsWith("series:")) || seasonNo == null || episodeNo == null)) { status.text = "Choose a series (draft or published) and enter season and episode numbers."; return }
+        if (type == "episode" && (parentKey == null || !(parentKey.startsWith("submission:") || parentKey.startsWith("series:")) || seasonNo == null || episodeNo == null || episodeNo < 1)) { status.text = "Choose an existing series, select its season and enter a positive episode number."; return }
         if (type == "movie_part" && (parentKey == null || !parentKey.startsWith("movie:") || parentContentId == null || partNo == null)) { status.text = "Choose a published single movie and enter the part number."; return }
         // A series is a publishable parent title: submit it with artwork and metadata only.
         // Episodes are submitted separately and may link to this series while it is still a draft.
@@ -2982,7 +3104,7 @@ class MainActivity : Activity() {
                     .put("parent_content_id", if (type == "episode" || type == "movie_part") parentContentId ?: JSONObject.NULL else JSONObject.NULL)
                     .put("parent_submission_id", if (type == "episode") parentSubmissionId ?: JSONObject.NULL else JSONObject.NULL)
                     .put("intro_id", introId ?: JSONObject.NULL)
-                    .put("season_number", seasonNo ?: JSONObject.NULL).put("episode_number", episodeNo ?: JSONObject.NULL)
+                    .put("season_number", if (type == "episode") seasonNo ?: JSONObject.NULL else JSONObject.NULL).put("episode_number", if (type == "episode") episodeNo ?: JSONObject.NULL else JSONObject.NULL)
                     .put("part_number", partNo ?: JSONObject.NULL).put("episode_title", episodeTitleInput.text.toString().trim().ifBlank { JSONObject.NULL })
                     .put("requested_release_at", requestedReleaseAt ?: JSONObject.NULL)
                     .put("playback_sources", JSONArray())
@@ -3126,7 +3248,7 @@ class MainActivity : Activity() {
                     }
                     status.setTextColor(Color.rgb(110, 220, 150))
                     status.text = if (upload) "Success! Your submission has been received and is now awaiting review." else "Success! Your draft has been saved. You can find it in your Library."
-                    workDraftPrefs.edit().remove("submission_$userId").apply()
+                    workDraftPrefs.edit().remove(draftKey).apply()
                     persistSubmissionDraft = null
                     if (upload) {
                         selectedPosterUri = null; selectedVideoUri = null; selectedPublisherIntroUri = null
@@ -3472,7 +3594,7 @@ class MainActivity : Activity() {
         content.addView(loading)
         thread {
             try {
-                val result = request("/rest/v1/movie_submissions?select=id,title,status,movie_id,created_at&publisher_id=eq.$userId&content_type=eq.series&order=created_at.desc&limit=100")
+                val result = request("/rest/v1/movie_submissions?select=id,title,status,movie_id,created_at,season_count&publisher_id=eq.$userId&content_type=eq.series&order=created_at.desc&limit=100")
                 val rows = JSONArray(result.second)
                 runOnUiThread {
                     content.removeView(loading)
@@ -3486,13 +3608,14 @@ class MainActivity : Activity() {
                         val card = column().apply { setPadding(dp(14), dp(12), dp(14), dp(12)); background = surface(panel) }
                         card.addView(text(row.optString("title", "Untitled series"), 15f, white, true))
                         card.addView(text(row.optString("status", "draft").uppercase() + "  •  SERIES", 9f, redSoft, true))
+                        val seasonCount = row.optInt("season_count", 1).coerceAtLeast(1)
+                        card.addView(text("$seasonCount season" + if (seasonCount == 1) "" else "s", 11f, muted))
                         val seriesId = row.optString("movie_id").takeIf { it.isNotBlank() && it != "null" }
                         val submissionId = row.optString("id")
                         val parentKey = if (seriesId != null) "series:$seriesId" else "submission:$submissionId"
                         card.addView(button("＋  ADD EPISODE TO THIS SERIES", {
                             preferredEpisodeParentKey = parentKey
-                            openingEpisodeSubmission = true
-                            openTab("Upload Content")
+                            openTab("Add Episode")
                         }, true), LinearLayout.LayoutParams(-1, dp(46)).apply { topMargin = dp(10) })
                         content.addView(card, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
                     }
@@ -4711,9 +4834,9 @@ class MainActivity : Activity() {
     }
     private fun openTab(tab: String) {
         val allowed = when {
-            isSuperAdmin -> setOf("Overview", "Library", "Reviews", "Approved", "Creators", "Analytics", "Applications", "Feedback", "Genres", "Audit Logs", "Brand Intro", "Submit", "Series", "Upload Content", "Learn", "Notifications", "Profile", "Account Profile", "My Studio", "Settings", "Analyst", "Update", "Shorts Editor", "Trailer AI")
+            isSuperAdmin -> setOf("Overview", "Library", "Reviews", "Approved", "Creators", "Analytics", "Applications", "Feedback", "Genres", "Audit Logs", "Brand Intro", "Submit", "Series", "Upload Content", "Add Episode", "Learn", "Notifications", "Profile", "Account Profile", "My Studio", "Settings", "Analyst", "Update", "Shorts Editor", "Trailer AI")
             isModerator -> setOf("Overview", "Reviews", "Notifications", "Profile", "Account Profile", "My Studio", "Settings", "Analyst", "Update", "Shorts Editor", "Trailer AI")
-            else -> setOf("Overview", "Library", "Submit", "Series", "Upload Content", "My Submissions", "Learn", "Notifications", "Profile", "Account Profile", "My Studio", "Settings", "Analyst", "Update", "Shorts Editor", "Trailer AI")
+            else -> setOf("Overview", "Library", "Submit", "Series", "Upload Content", "Add Episode", "My Submissions", "Learn", "Notifications", "Profile", "Account Profile", "My Studio", "Settings", "Analyst", "Update", "Shorts Editor", "Trailer AI")
         }
         if (tab !in allowed) {
             Toast.makeText(this, "This section is not available for your Studio role.", Toast.LENGTH_SHORT).show()
