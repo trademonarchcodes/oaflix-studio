@@ -56,6 +56,7 @@ import androidx.media3.transformer.Effects
 import androidx.media3.effect.Presentation
 import androidx.media3.transformer.ExportException
 import androidx.media3.transformer.ExportResult
+import androidx.media3.transformer.ProgressHolder
 import androidx.media3.transformer.Transformer
 import androidx.media3.transformer.VideoEncoderSettings
 import java.io.File
@@ -3050,37 +3051,57 @@ class MainActivity : Activity() {
 
         val durationSeconds = durationMs / 1000.0
         val totalBitrate = (42_000_000L * 8.0 / durationSeconds * 0.94).toInt()
-        val videoBitrate = (totalBitrate - 128_000).coerceIn(250_000, 8_000_000)
-        val output = File(cacheDir, "oaflix-upload-${System.currentTimeMillis()}.mp4")
+        val activityManager = getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager
+        val constrainedDevice = activityManager?.let { it.isLowRamDevice || it.memoryClass <= 256 } ?: false
+        val videoBitrate = (totalBitrate - 128_000).coerceIn(250_000, if (constrainedDevice) 4_000_000 else 8_000_000)
+        val output = File(cacheDir, "oaflix-upload-${java.util.UUID.randomUUID()}.mp4")
         val completed = CountDownLatch(1)
+        val ended = java.util.concurrent.atomic.AtomicBoolean(false)
+        val activeTransformer = java.util.concurrent.atomic.AtomicReference<Transformer?>()
+        val mainHandler = Handler(Looper.getMainLooper())
+        val progressLabel = if (needsLandscapeFit) "Preparing video for landscape playback" else "Compressing video for the 45 MB upload limit"
+        val startedAt = android.os.SystemClock.elapsedRealtime()
         var exportError: Exception? = null
-        runOnUiThread {
-            status.text = if (needsLandscapeFit) {
-                "Preparing portrait video for landscape playback… keep OAFLIX Studio open."
-            } else {
-                "Compressing video for the 45 MB upload limit… keep OAFLIX Studio open."
+        var poll: Runnable? = null
+        fun finish(error: Exception?) {
+            if (ended.compareAndSet(false, true)) {
+                exportError = error
+                poll?.let { mainHandler.removeCallbacks(it) }
+                completed.countDown()
             }
         }
-        Handler(Looper.getMainLooper()).post {
+        runOnUiThread { status.text = "$progressLabel… keep OAFLIX Studio open." }
+        mainHandler.post {
+            if (ended.get()) return@post
             try {
                 val encoderFactory = DefaultEncoderFactory.Builder(this)
                     .setRequestedVideoEncoderSettings(VideoEncoderSettings.Builder().setBitrate(videoBitrate).build())
                     .build()
                 val listener = object : Transformer.Listener {
-                    override fun onCompleted(composition: Composition, result: ExportResult) { completed.countDown() }
+                    override fun onCompleted(composition: Composition, result: ExportResult) { finish(null) }
                     override fun onError(composition: Composition, result: ExportResult, exception: ExportException) {
-                        exportError = Exception("Video preparation failed: ${friendlyErrorMessage(exception, "unsupported video format")}")
-                        completed.countDown()
+                        finish(Exception("Video preparation failed: ${friendlyErrorMessage(exception, "unsupported video format")}"))
                     }
                 }
                 val builder = EditedMediaItem.Builder(MediaItem.fromUri(source))
                 if (needsLandscapeFit) {
                     val presentation = Presentation.createForWidthAndHeight(
-                        1920,
-                        1080,
+                        if (constrainedDevice) 1280 else 1920,
+                        if (constrainedDevice) 720 else 1080,
                         Presentation.LAYOUT_SCALE_TO_FIT
                     )
                     builder.setEffects(Effects(emptyList(), listOf(presentation)))
+                } else if (constrainedDevice) {
+                    // A full-resolution encode can exhaust codecs/memory on entry-level
+                    // phones. Only downscale when compression is already necessary.
+                    val maxWidth = if (sourceDimensions.orientation == "Portrait") 720 else 1280
+                    val maxHeight = if (sourceDimensions.orientation == "Portrait") 1280 else 720
+                    val scale = minOf(1.0, maxWidth.toDouble() / sourceDimensions.width, maxHeight.toDouble() / sourceDimensions.height)
+                    if (scale < 1.0) {
+                        val width = ((sourceDimensions.width * scale).toInt() / 2 * 2).coerceAtLeast(2)
+                        val height = ((sourceDimensions.height * scale).toInt() / 2 * 2).coerceAtLeast(2)
+                        builder.setEffects(Effects(emptyList(), listOf(Presentation.createForWidthAndHeight(width, height, Presentation.LAYOUT_SCALE_TO_FIT))))
+                    }
                 }
                 val transformer = Transformer.Builder(this)
                     .setVideoMimeType(MimeTypes.VIDEO_H264)
@@ -3088,12 +3109,33 @@ class MainActivity : Activity() {
                     .setEncoderFactory(encoderFactory)
                     .addListener(listener)
                     .build()
+                activeTransformer.set(transformer)
                 transformer.start(builder.build(), output.absolutePath)
-            } catch (e: Exception) { exportError = e; completed.countDown() }
+                val holder = ProgressHolder()
+                poll = object : Runnable {
+                    override fun run() {
+                        if (ended.get()) return
+                        val state = runCatching { transformer.getProgress(holder) }.getOrDefault(0)
+                        val elapsed = (android.os.SystemClock.elapsedRealtime() - startedAt) / 1000
+                        val percent = if (state == Transformer.PROGRESS_STATE_AVAILABLE) " ${holder.progress}%" else ""
+                        status.text = "$progressLabel$percent · ${elapsed}s · keep Studio open."
+                        mainHandler.postDelayed(this, 1000)
+                    }
+                }
+                poll?.let { mainHandler.post(it) }
+            } catch (failure: Exception) {
+                runCatching { activeTransformer.get()?.cancel() }
+                finish(failure)
+            }
         }
         if (!completed.await(45, TimeUnit.MINUTES)) {
-            output.delete()
-            throw Exception("Video preparation took too long. Try a shorter video or a smaller source file.")
+            ended.set(true)
+            mainHandler.post {
+                poll?.let { mainHandler.removeCallbacks(it) }
+                runCatching { activeTransformer.get()?.cancel() }
+                output.delete()
+            }
+            throw Exception("Video preparation timed out. Open the saved draft and retry with a smaller MP4.")
         }
         exportError?.let { output.delete(); throw it }
         if (!output.exists() || output.length() <= 0L) throw Exception("Video preparation did not produce a usable MP4 file.")
@@ -3165,10 +3207,11 @@ class MainActivity : Activity() {
         }
     }
     // A successful PATCH response or a matching server row is the only signal that review submission finished.
-    private fun finishSubmissionForReview(id: String, update: JSONObject) {
+    private fun finishSubmissionForReview(id: String, update: JSONObject, draftOnly: Boolean = false) {
         var failure: Exception? = null
         try {
-            val (code, body) = request("/rest/v1/movie_submissions?id=eq.$id&select=id,status", "PATCH", update)
+            val filter = if (draftOnly) "&status=eq.draft&archived_at=is.null" else ""
+            val (code, body) = request("/rest/v1/movie_submissions?id=eq.$id$filter&select=id,status", "PATCH", update)
             if (code in 200..299) {
                 val row = runCatching { JSONArray(body).optJSONObject(0) }.getOrNull()
                 if (row != null && row.optString("id") == id && row.optString("status") in listOf("pending", "approved", "rejected")) return
@@ -3483,7 +3526,7 @@ class MainActivity : Activity() {
                         text = if (upload) "SUBMITTED ✓ · VIEW MY SUBMISSIONS" else "DRAFT SAVED ✓ · VIEW MY SUBMISSIONS"
                         isEnabled = true
                         alpha = 1f
-                        setOnClickListener { openTab("My Submissions") }
+                        setOnClickListener { openTab(if (isSuperAdmin) "Library" else "My Submissions") }
                     }
                     Toast.makeText(this, if (upload) "Submission received. Check My Submissions for review status." else "Draft saved.", Toast.LENGTH_LONG).show()
                     status.setTextColor(Color.rgb(110, 220, 150))
@@ -3500,8 +3543,8 @@ class MainActivity : Activity() {
                         posterFileStatus.tag = null; videoFileStatus.tag = null; backdropFileStatus.tag = null
                         posterFileStatus.text = "No cover artwork selected"; videoFileStatus.text = "No video selected"
                         publisherIntroFileStatus?.tag = null; publisherIntroFileStatus?.text = "No creator intro video selected."
-                        // The server has confirmed the saved submission; take the creator straight to its queue entry.
-                        openTab("My Submissions")
+                        // The server has confirmed the saved submission; take the publisher to their list.
+                        openTab(if (isSuperAdmin) "Library" else "My Submissions")
                     }
                 }
             } catch (e: Exception) {
@@ -3511,12 +3554,12 @@ class MainActivity : Activity() {
                     actionButtons.lastOrNull()?.apply {
                         isEnabled = true
                         alpha = 1f
-                        text = "CHECK MY SUBMISSIONS"
-                        setOnClickListener { openTab("My Submissions") }
+                        text = "OPEN DRAFTS / CHECK SUBMISSIONS"
+                        setOnClickListener { openTab(if (isSuperAdmin) "Library" else "My Submissions") }
                     }
                     status.setTextColor(red)
-                    status.text = friendlyErrorMessage(e, "The upload has not been confirmed. Check My Submissions before trying again.");
-                    Toast.makeText(this, "Check My Submissions before retrying to avoid duplicates.", Toast.LENGTH_LONG).show()
+                    status.text = friendlyErrorMessage(e, "Video upload not confirmed.") + " Open your saved draft to finish the upload without creating another submission."
+                    Toast.makeText(this, "Open your existing draft to retry missing files.", Toast.LENGTH_LONG).show()
                 }
             }
         }
@@ -3973,7 +4016,12 @@ class MainActivity : Activity() {
                         val requestedDate = item.optString("requested_release_at", "")
                         if (requestedDate.isNotBlank() && requestedDate != "null") details.addView(text("PREFERRED RELEASE: " + requestedDate.replace("T", " ").take(16), 9f, muted))
                         if (!archived && (isSuperAdmin || item.optString("publisher_id") == userId)) {
-                            details.addView(button("EDIT DETAILS / REPLACE MEDIA", { openExistingContentEditor(item.optString("id"), false, if (adminAll) "Library" else "My Submissions") }, true))
+                            val isDraft = item.optString("status") == "draft"
+                            if (isDraft && item.optString("content_type") != "series" &&
+                                (item.isNull("video_path") || item.optString("video_path").isBlank())) {
+                                details.addView(text("Main video not uploaded. Finish this draft before it can appear in Reviews.", 11f, muted))
+                            }
+                            details.addView(button(if (isDraft) "FINISH DRAFT / SUBMIT FOR REVIEW" else "EDIT DETAILS / REPLACE MEDIA", { openExistingContentEditor(item.optString("id"), false, if (adminAll) "Library" else "My Submissions") }, true))
                         }
                         val returnTab = if (adminAll) "Library" else "My Submissions"
                         details.addView(button(if (archived) "RESTORE FROM TRASH" else "MOVE TO TRASH", {
@@ -4022,7 +4070,8 @@ class MainActivity : Activity() {
                 wrap.addView(this, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
             }
         }
-        wrap.addView(text("Edit this title without creating a new submission. Its existing review status and release schedule stay unchanged.", 12f, muted))
+        val draftMode = !isMovie && value("status") == "draft" && item.isNull("archived_at")
+        wrap.addView(text(if (draftMode) "Resume this draft. Keep any uploaded artwork, select missing files, then submit for review. No duplicate submission is created." else "Edit this title without creating a new submission. Its existing review status and release schedule stay unchanged.", 12f, muted))
         val title = field("Title", value("title"))
         val producer = field("Producer / studio", value("producer"))
         val synopsis = field("Synopsis", value("synopsis"), true)
@@ -4035,9 +4084,26 @@ class MainActivity : Activity() {
         val genres = genreTextField(listValue("genres"))
         wrap.addView(genres, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
         val episodeTitle = if (value("content_type") in listOf("episode", "movie_part")) field("Episode / part title", value("episode_title")) else null
+        var draftReleaseAt = value("requested_release_at")
         val chosen = linkedMapOf<String, Uri>()
         val labels = mutableMapOf<String, TextView>()
         val controls = mutableListOf<View>()
+        if (draftMode) {
+            val releaseLabel = text(if (draftReleaseAt.isBlank()) "Choose a preferred release date (at least seven days ahead)." else "Preferred release: " + draftReleaseAt.take(10), 11f, muted)
+            val releaseButton = button("CHOOSE PREFERRED RELEASE DATE", {
+                val today = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, 8) }
+                DatePickerDialog(this, { _, year, month, day ->
+                    val selected = Calendar.getInstance().apply {
+                        set(year, month, day, 12, 0, 0); set(Calendar.MILLISECOND, 0)
+                    }
+                    draftReleaseAt = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssXXX", Locale.US).format(selected.time)
+                    releaseLabel.text = "Preferred release: " + draftReleaseAt.take(10)
+                }, today.get(Calendar.YEAR), today.get(Calendar.MONTH), today.get(Calendar.DAY_OF_MONTH)).apply {
+                    datePicker.minDate = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, 8); set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0) }.timeInMillis
+                }.show()
+            }, true)
+            controls.add(releaseButton); wrap.addView(releaseButton); wrap.addView(releaseLabel)
+        }
         fun picker(key: String, label: String, mime: String) {
             val pick = button(label, { chooseSubmissionFile(editMediaPickerCodes.getValue(key), mime) }, true)
             controls.add(pick); wrap.addView(pick)
@@ -4046,17 +4112,19 @@ class MainActivity : Activity() {
             val clear = button("KEEP CURRENT", { chosen.remove(key); current.tag = null; current.text = if (value(key).isBlank()) "No uploaded file" else "Keep current file" }, true)
             controls.add(clear); wrap.addView(clear)
         }
-        picker("poster_path", "REPLACE TITLED POSTER", "image/*")
-        picker("backdrop_path", "REPLACE FEATURED IMAGE (NO TITLE)", "image/*")
-        if (value("content_type") != "series") picker("video_path", "REPLACE MAIN VIDEO", "video/*")
+        picker("poster_path", if (value("poster_path").isBlank()) "CHOOSE TITLED POSTER" else "REPLACE TITLED POSTER", "image/*")
+        picker("backdrop_path", if (value("backdrop_path").isBlank()) "CHOOSE FEATURED IMAGE (NO TITLE)" else "REPLACE FEATURED IMAGE (NO TITLE)", "image/*")
+        if (value("content_type") != "series") picker("video_path", if (value("video_path").isBlank()) "CHOOSE MAIN VIDEO" else "REPLACE MAIN VIDEO", "video/*")
         picker("trailer_path", if (isSuperAdmin) "REPLACE TRAILER" else "UPLOAD TRAILER FOR APPROVAL", "video/*")
         if (!isSuperAdmin) wrap.addView(text("New trailers are reviewed by an administrator. Any existing approved trailer remains visible until a new one is approved.", 11f, muted))
         wrap.addView(text("Replacing the main video also resets old quality versions and alternate audio so viewers cannot accidentally play the old cut. Existing subtitles are kept.", 11f, muted))
         val progress = text("", 12f, muted)
         wrap.addView(progress)
-        val dialog = AlertDialog.Builder(this).setTitle("Edit content")
+        val dialog = AlertDialog.Builder(this).setTitle(if (draftMode) "Finish draft" else "Edit content")
             .setView(ScrollView(this).apply { addView(wrap) })
-            .setNegativeButton("Cancel", null).setPositiveButton("Save changes", null).create()
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton(if (draftMode) "Submit for review" else "Save changes", null)
+            .apply { if (draftMode) setNeutralButton("Save draft", null) }.create()
         editMediaPickerResult = { key, uri ->
             chosen[key] = uri
             showPickedFile(uri, labels[key], video = key in listOf("video_path", "trailer_path"))
@@ -4065,13 +4133,18 @@ class MainActivity : Activity() {
         dialog.setOnShowListener {
             val save = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
             val cancel = dialog.getButton(AlertDialog.BUTTON_NEGATIVE)
-            save.setOnClickListener {
+            val saveDraft = if (draftMode) dialog.getButton(AlertDialog.BUTTON_NEUTRAL) else null
+            fun saveChanges(submitForReview: Boolean) {
+                if (draftMode && submissionInProgress) {
+                    progress.text = "An upload is already running. Please wait for it to finish."
+                    return
+                }
                 if (title.text.isBlank() || producer.text.isBlank()) {
-                    progress.text = "Title and producer are required."; return@setOnClickListener
+                    progress.text = "Title and producer are required."; return
                 }
                 val minutes = runtime.text.toString().trim()
                 if (minutes.isNotEmpty() && (minutes.toIntOrNull() ?: 0) <= 0) {
-                    progress.text = "Enter a positive runtime."; return@setOnClickListener
+                    progress.text = "Enter a positive runtime."; return
                 }
                 val typedGenres = StudioGenreText.parse(genres.text.toString())
                 fun words(input: EditText) = JSONArray(input.text.toString().split(Regex("[\\n,]")).map { it.trim() }.filter { it.isNotBlank() })
@@ -4082,19 +4155,35 @@ class MainActivity : Activity() {
                     .put("content_warnings", words(warnings)).put("genres", JSONArray(typedGenres))
                 episodeTitle?.let { patch.put("episode_title", it.text.toString().trim().ifBlank { JSONObject.NULL }) }
                 val replacements = chosen.toMap()
+                val release = draftReleaseAt
+                if (submitForReview) {
+                    val missing = StudioDraftReviewPolicy.missingMedia(value("content_type")) { key ->
+                        key in replacements || value(key).isNotBlank()
+                    }
+                    if (missing.isNotEmpty()) {
+                        progress.text = "Add the missing " + missing.joinToString(", ") + " before submitting."
+                        return
+                    }
+                    if (!StudioDraftReviewPolicy.releaseAllowed(release, java.time.Instant.now())) {
+                        progress.text = "Choose a preferred release date at least seven days ahead."
+                        return
+                    }
+                }
                 for ((key, uri) in replacements) {
                     val mime = fileMime(uri)
                     val image = key in listOf("poster_path", "backdrop_path")
                     if (image && (mime !in listOf("image/jpeg", "image/png", "image/webp") || fileSize(uri) > 10L * 1024 * 1024)) {
-                        progress.text = "Artwork must be JPG, PNG or WebP up to 10 MB."; return@setOnClickListener
+                        progress.text = "Artwork must be JPG, PNG or WebP up to 10 MB."; return
                     }
                     if (!image && (mime !in listOf("video/mp4", "video/webm", "video/quicktime") || fileSize(uri) > 2L * 1024 * 1024 * 1024)) {
-                        progress.text = "Video must be MP4, WebM or MOV up to 2 GB."; return@setOnClickListener
+                        progress.text = "Video must be MP4, WebM or MOV up to 2 GB."; return
                     }
                 }
-                save.isEnabled = false; cancel.isEnabled = false; controls.forEach { it.isEnabled = false }; dialog.setCancelable(false)
-                progress.text = "Saving changes…"
+                if (draftMode) submissionInProgress = true
+                save.isEnabled = false; saveDraft?.isEnabled = false; cancel.isEnabled = false; controls.forEach { it.isEnabled = false }; dialog.setCancelable(false)
+                progress.text = if (submitForReview) "Preparing draft for review…" else "Saving changes…"
                 thread {
+                    var savedMedia: JSONObject? = null
                     try {
                         val folder = "$userId/studio/$folderId"
                         for ((key, uri) in replacements) {
@@ -4118,20 +4207,53 @@ class MainActivity : Activity() {
                         if (saved.first !in 200..299 || !runCatching { JSONObject(saved.second).optBoolean("saved") }.getOrDefault(false)) {
                             throw Exception(friendlyBackendMessage(saved.second, "Could not confirm saved changes."))
                         }
+                        // A failed final confirmation must not force re-upload of media
+                        // that was already saved successfully by the server.
+                        savedMedia = patch
+                        if (submitForReview) {
+                            runOnUiThread { progress.text = "Checking saved media and confirming review submission…" }
+                            val (readCode, raw) = request("/rest/v1/movie_submissions?id=eq.$id&select=id,status,content_type,poster_path,backdrop_path,video_path,archived_at")
+                            if (readCode !in 200..299) throw Exception("Could not confirm the saved draft. Retry without replacing uploaded files.")
+                            val confirmed = JSONArray(raw).optJSONObject(0) ?: throw Exception("The draft is no longer available.")
+                            if (confirmed.optString("status") != "draft" || !confirmed.isNull("archived_at"))
+                                throw Exception("This title's review status has changed. Refresh the list.")
+                            val required = StudioDraftReviewPolicy.requiredPaths(confirmed.optString("content_type"))
+                            for ((key, label) in required) {
+                                val path = confirmed.optString(key).takeIf { !confirmed.isNull(key) && it.isNotBlank() }
+                                    ?: throw Exception("$label is still missing. Select the file and try again.")
+                                try { signedStudioObjectUrl(path) }
+                                catch (_: Exception) { throw Exception("$label is not available in storage. Select it again.") }
+                            }
+                            finishSubmissionForReview(id, JSONObject().put("requested_release_at", release).put("status", "pending"), draftOnly = true)
+                        }
                         runOnUiThread {
+                            if (draftMode) submissionInProgress = false
                             rememberGenres(typedGenres); dialog.dismiss()
                             val queued = runCatching { !JSONObject(saved.second).isNull("trailer_review_id") }.getOrDefault(false)
-                            Toast.makeText(this, if (queued) "Changes saved. Trailer submitted for approval." else "Changes saved.", Toast.LENGTH_LONG).show()
+                            Toast.makeText(this, if (submitForReview) "Submission confirmed. It is now in the review queue." else if (queued) "Changes saved. Trailer submitted for approval." else "Changes saved.", Toast.LENGTH_LONG).show()
                             openTab(returnTab)
                         }
                     } catch (e: Exception) {
                         runOnUiThread {
+                            if (draftMode) submissionInProgress = false
+                            savedMedia?.let { savedPatch ->
+                                for (key in replacements.keys) {
+                                    if (savedPatch.has(key) && (key != "trailer_path" || isSuperAdmin)) {
+                                        item.put(key, savedPatch.get(key))
+                                        chosen.remove(key)
+                                        labels[key]?.tag = null
+                                        labels[key]?.text = "Uploaded · keep current file"
+                                    }
+                                }
+                            }
                             progress.text = friendlyErrorMessage(e, "Update failed. Your existing content has not been removed.")
-                            save.isEnabled = true; cancel.isEnabled = true; controls.forEach { it.isEnabled = true }; dialog.setCancelable(true)
+                            save.isEnabled = true; saveDraft?.isEnabled = true; cancel.isEnabled = true; controls.forEach { it.isEnabled = true }; dialog.setCancelable(true)
                         }
                     }
                 }
             }
+            save.setOnClickListener { saveChanges(draftMode) }
+            saveDraft?.setOnClickListener { saveChanges(false) }
         }
         dialog.show()
     }
