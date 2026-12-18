@@ -2331,7 +2331,7 @@ class MainActivity : Activity() {
         val ratingInput = field("Content rating (e.g. 13+)")
         val contentType = Spinner(this).apply {
             adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item,
-                if (forceEpisode) listOf("Add Episode to This Series") else listOf("Movie", "Add Episode to This Series", "Movie Part", "Animation", "Sermon"))
+                if (forceEpisode) listOf("Add Episode to This Series") else listOf("Movie", "Add Episode to This Series", "Movie Part", "Animation", "Sermon", "Course"))
         }
         val parentTitle = Spinner(this)
         val parentLabel = text("SELECT A SERIES FOR THIS EPISODE", 9f, muted, true).apply { setPadding(0, dp(7), 0, dp(4)) }
@@ -2397,7 +2397,11 @@ class MainActivity : Activity() {
             episodeInput.visibility = if (isSeriesEpisode) View.VISIBLE else View.GONE
             partInput.visibility = if (isMoviePart) View.VISIBLE else View.GONE
             episodeTitleInput.visibility = if (needsParent) View.VISIBLE else View.GONE
-            titleInput.hint = if (isSeriesEpisode) "Episode title" else "Film / programme title"
+            titleInput.hint = when {
+                isSeriesEpisode -> "Episode title"
+                selectedType == "Course" -> "Course title"
+                else -> "Film / programme title"
+            }
         }
         fun syncSeasonChoices() {
             val key = parentTitles.getOrNull(parentTitle.selectedItemPosition - 1)?.first
@@ -2617,7 +2621,7 @@ class MainActivity : Activity() {
         episodeInput.setText(savedDraft.optString("episode"))
         partInput.setText(savedDraft.optString("part"))
         episodeTitleInput.setText(savedDraft.optString("episodeTitle"))
-        val restoredType = savedDraft.optInt("contentType", 0).coerceIn(0, 4)
+        val restoredType = savedDraft.optInt("contentType", 0).coerceIn(0, contentType.count - 1)
         contentType.setSelection(if (forceEpisode) 0 else if (restoredType == 1 && !savedDraft.has("parentKey")) 0 else restoredType)
         syncTypeFields()
         requestedReleaseAt = savedDraft.optString("releaseAt").takeIf { it.isNotBlank() }
@@ -3159,6 +3163,7 @@ class MainActivity : Activity() {
             "Movie Part" -> "movie_part"
             "Animation" -> "animation"
             "Sermon" -> "sermon"
+            "Course" -> "course"
             else -> "movie"
             }
         }
@@ -3175,7 +3180,7 @@ class MainActivity : Activity() {
         // A series is a publishable parent title: submit it with artwork and metadata only.
         // Episodes are submitted separately and may link to this series while it is still a draft.
         if (titleValue.isBlank() || producerValue.isBlank()) {
-            status.text = "Film title and producer are required."; return
+            status.text = if (type == "course") "Course title and producer are required." else "Film title and producer are required."; return
         }
         val poster = selectedPosterUri
         val backdrop = selectedBackdropUri
@@ -3699,8 +3704,8 @@ class MainActivity : Activity() {
                     val director = editField(movie.optString("director"), "Director")
                     val rating = editField(movie.optString("content_rating"), "Content rating")
                     val runtime = editField(if (movie.isNull("runtime_minutes")) "" else movie.optInt("runtime_minutes").toString(), "Runtime in minutes", numeric = true)
-                    val typeValues = listOf("movie", "series", "episode", "documentary", "short_film", "movie_part")
-                    val typeLabels = listOf("Single movie", "Series", "Episode", "Documentary", "Short film", "Movie part")
+                    val typeValues = listOf("movie", "series", "episode", "documentary", "short_film", "movie_part", "animation", "short_clip", "sermon", "course")
+                    val typeLabels = listOf("Single movie", "Series", "Episode", "Documentary", "Short film", "Movie part", "Animation", "Short clip", "Sermon", "Course")
                     val typePicker = Spinner(this).apply {
                         adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, typeLabels)
                         setSelection(typeValues.indexOf(movie.optString("content_type", "movie")).coerceAtLeast(0))
