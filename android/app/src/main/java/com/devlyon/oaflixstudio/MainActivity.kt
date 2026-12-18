@@ -248,7 +248,8 @@ class MainActivity : Activity() {
     private val backdropPickerCode = 4107
     private val replaceFeaturedBackdropPickerCode = 4204
     private var featuredBackdropTarget: Pair<String, String>? = null
-    private val editMediaPickerCodes = mapOf("poster_path" to 4210, "backdrop_path" to 4211, "video_path" to 4212, "trailer_path" to 4213)
+    private val editMediaPickerCodes = mapOf("poster_path" to 4210, "backdrop_path" to 4211, "video_path" to 4212, "trailer_path" to 4213,
+        "subtitle_en" to 4214, "subtitle_fr" to 4215, "subtitle_yo" to 4216, "subtitle_es" to 4217)
     private var editMediaPickerResult: ((String, Uri) -> Unit)? = null
     private val videoPickerCode = 4102
     private val renditionPickerCodes = mapOf("1080p" to 4103, "720p" to 4104, "480p" to 4105, "360p" to 4106)
@@ -2636,6 +2637,14 @@ class MainActivity : Activity() {
         selectedBackdropUri?.let { showPickedFile(it, backdropFileStatus) }
         selectedVideoUri?.let { showPickedFile(it, videoFileStatus, video = true) }
         selectedPublisherIntroUri?.let { showPickedFile(it, publisherIntroStatus, video = true) }
+        // Track selections belong to this form; never leak a previous episode\u2019s subtitle into another title.
+        subtitleUris.clear()
+        subtitlePickerCodes.keys.forEach { language ->
+            restoreUri(savedDraft.optString("subtitleUri_$language"))?.let { uri ->
+                subtitleUris[language] = uri
+                showPickedFile(uri, submissionSubtitleStatusViews[language], prefix = "$language subtitles selected: ")
+            }
+        }
         fun persistDraftNow() {
             val snapshot = JSONObject()
                 .put("title", titleInput.text.toString()).put("producer", producerInput.text.toString())
@@ -2652,6 +2661,7 @@ class MainActivity : Activity() {
                 .put("videoUri", selectedVideoUri?.toString().orEmpty())
                 .put("trailerUri", selectedTrailerUri?.toString().orEmpty())
                 .put("publisherIntroUri", selectedPublisherIntroUri?.toString().orEmpty())
+            subtitleUris.forEach { (language, uri) -> snapshot.put("subtitleUri_$language", uri.toString()) }
             workDraftPrefs.edit().putString(draftKey, snapshot.toString()).apply()
         }
         persistSubmissionDraft = { persistDraftNow() }
@@ -2857,7 +2867,7 @@ class MainActivity : Activity() {
             posterPickerCode -> "posterUri"
             backdropPickerCode -> "backdropUri"
             publisherIntroPickerCode -> "publisherIntroUri"
-            else -> null
+            else -> subtitlePickerCodes.entries.firstOrNull { it.value == requestCode }?.let { "subtitleUri_" + it.key }
         }
         if (targetDraft != null && draftField != null && targetDraft != activeSubmissionDraftKey) {
             val snapshot = runCatching { JSONObject(workDraftPrefs.getString(targetDraft, "{}") ?: "{}") }.getOrDefault(JSONObject())
@@ -3040,6 +3050,46 @@ class MainActivity : Activity() {
         }
     }
 
+    // Subtitle files are deliberately handled as small text documents, not video.
+    private fun saveSubtitleToTitle(uri: Uri, language: String, folder: String, id: String, isMovie: Boolean) {
+        val limit = StudioSubtitleText.MAX_BYTES
+        if (fileSize(uri) > limit) throw Exception("Subtitle file must be 2 MB or smaller.")
+        val original = contentResolver.openInputStream(uri)?.use { input ->
+            val output = java.io.ByteArrayOutputStream()
+            val buffer = ByteArray(8192)
+            while (true) {
+                val n = input.read(buffer)
+                if (n < 0) break
+                if (output.size() + n > limit) throw Exception("Subtitle file must be 2 MB or smaller.")
+                output.write(buffer, 0, n)
+            }
+            output.toByteArray()
+        } ?: throw Exception("Could not read the subtitle file. Select it again.")
+        val converted = try {
+            StudioSubtitleText.toWebVtt(original.decodeToString(throwOnInvalidSequence = true))
+        } catch (e: Exception) {
+            throw Exception("Invalid SRT or WebVTT subtitle: " + (e.message ?: "Choose a UTF-8 subtitle file."))
+        }
+        val bytes = converted.toByteArray(Charsets.UTF_8)
+        if (bytes.size > limit) throw Exception("Converted subtitle must be 2 MB or smaller.")
+        val temp = File.createTempFile("subtitle-$language-", ".vtt", cacheDir)
+        val path = "$folder/subtitles-$language-${java.util.UUID.randomUUID()}.vtt"
+        try {
+            temp.writeBytes(bytes)
+            val uploaded = uploadStudioObject(Uri.fromFile(temp), path, "text/vtt")
+            if (uploaded.first !in 200..299) throw Exception(friendlyBackendMessage(uploaded.second, "Subtitle upload failed."))
+            val updates = JSONArray().put(JSONObject().put("language", language).put("path", path))
+            val payload = JSONObject().put("p_submission_id", if (isMovie) JSONObject.NULL else id)
+                .put("p_movie_id", if (isMovie) id else JSONObject.NULL)
+                .put("p_changes", JSONObject().put("subtitle_updates", updates))
+            val saved = request("/rest/v1/rpc/studio_edit_existing_content", "POST", payload)
+            if (saved.first !in 200..299 || !runCatching { JSONObject(saved.second).optBoolean("saved") }.getOrDefault(false))
+                throw Exception(friendlyBackendMessage(saved.second, "Could not confirm the subtitle link."))
+        } finally {
+            temp.delete()
+        }
+    }
+
     private fun previewPrivateVideo(objectPath: String, title: String) {
         if (!isSuperAdmin && !isModerator) return
         val path = objectPath.trim().removePrefix("/")
@@ -3169,6 +3219,7 @@ class MainActivity : Activity() {
         val initialButtonLabels = actionButtons.map { it.text.toString() }
         val selectedRenditions = renditionUris.toMap()
         val selectedAudio = audioUris.toMap()
+        val selectedSubtitles = subtitleUris.toMap()
         submissionInProgress = true
         actionButtons.forEachIndexed { index, actionButton ->
             actionButton.isEnabled = false
@@ -3234,8 +3285,13 @@ class MainActivity : Activity() {
                 val (createCode, createRaw) = request("/rest/v1/movie_submissions?select=id", "POST", payload)
                 if (createCode !in 200..299) throw Exception("Could not save submission: " + createRaw.take(220))
                 val submissionId = JSONArray(createRaw).getJSONObject(0).getString("id")
+                val basePath = "$userId/studio/$submissionId"
+                // Store subtitle tracks before the heavyweight video worker starts. If video preparation fails, the server draft retains every confirmed subtitle.
+                if (type != "series") selectedSubtitles.forEach { (language, uri) ->
+                    runOnUiThread { status.text = "Uploading $language subtitles…" }
+                    saveSubtitleToTitle(uri, StudioSubtitleText.languageCode(language), basePath, submissionId, false)
+                }
                 if (upload) {
-                    val basePath = "$userId/studio/$submissionId"
                     runOnUiThread { status.text = "Uploading cover artwork…" }
                     val posterName = "poster." + (fileMime(poster!!) ?: "image/jpeg").substringAfter("/").replace("jpeg", "jpg")
                     val (posterCode, posterRaw) = uploadStudioObject(poster, "$basePath/$posterName")
@@ -3314,32 +3370,6 @@ class MainActivity : Activity() {
                         if (code !in 200..299) throw Exception("$quality upload failed: " + raw.take(140))
                         renditionJson.put(JSONObject().put("label", quality).put("height", height).put("path", "$basePath/$name").put("default", false))
                     }
-                    val subtitleJson = JSONArray()
-                    subtitleUris.forEach { (language, uri) ->
-                        val filename = displayFile(uri).substringBefore(" •").lowercase(Locale.ROOT)
-                        if (!filename.endsWith(".vtt") && !filename.endsWith(".srt")) throw Exception("$language subtitles must be an .srt or .vtt file.")
-                        if (fileSize(uri) > 2L * 1024 * 1024) throw Exception("$language subtitle file must be 2 MB or smaller.")
-                        val code = language.lowercase(Locale.ROOT)
-                        val name = "subtitles-$code.vtt"
-                        runOnUiThread { status.text = "Preparing and uploading $language subtitles…" }
-                        val subtitleUploadUri = if (filename.endsWith(".srt")) {
-                            val source = contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
-                                ?: throw Exception("Could not read the selected $language SRT subtitle file.")
-                            val normalized = source.replace("\r\n", "\n").replace('\r', '\n')
-                            val cuePattern = Regex("(?m)^(\\d{2}:\\d{2}:\\d{2}),([0-9]{3})\\s+-->\\s+(\\d{2}:\\d{2}:\\d{2}),([0-9]{3})$")
-                            val converted = "WEBVTT\n\n" + cuePattern.replace(normalized) { m ->
-                                "${m.groupValues[1]}.${m.groupValues[2]} --> ${m.groupValues[3]}.${m.groupValues[4]}"
-                            }
-                            if (!converted.startsWith("WEBVTT\n") || !converted.contains("-->")) throw Exception("The selected SRT file has no valid subtitle cues.")
-                            val temp = File(cacheDir, "subtitle-$code-${System.currentTimeMillis()}.vtt")
-                            temp.writeText(converted, Charsets.UTF_8)
-                            Uri.fromFile(temp)
-                        } else uri
-                        val (uploadCode, raw) = uploadStudioObject(subtitleUploadUri, "$basePath/$name", "text/vtt")
-                        if (subtitleUploadUri != uri) subtitleUploadUri.path?.let { File(it).delete() }
-                        if (uploadCode !in 200..299) throw Exception("$language subtitles upload failed: " + raw.take(140))
-                        subtitleJson.put(JSONObject().put("label", language).put("language", code).put("path", "$basePath/$name").put("kind", "subtitles"))
-                    }
                     val audioJson = JSONArray()
                     audioUris.forEach { (language, uri) ->
                         if (fileSize(uri) > 50L * 1024 * 1024) throw Exception("$language audio video must be 50 MB or smaller.")
@@ -3369,7 +3399,7 @@ class MainActivity : Activity() {
                         .put("video_path", videoName?.let { "$basePath/$it" } ?: JSONObject.NULL)
                         .put("intro_id", uploadedPublisherIntroId ?: introId ?: JSONObject.NULL)
                         .put("playback_sources", renditionJson)
-                        .put("subtitle_tracks", subtitleJson).put("audio_tracks", audioJson).put("status", "pending")
+                        .put("audio_tracks", audioJson).put("status", "pending")
                     runOnUiThread {
                         status.text = "All files uploaded. Confirming submission…"
                         actionButtons.lastOrNull()?.text = "FINALIZING…"
@@ -3395,6 +3425,10 @@ class MainActivity : Activity() {
                     workDraftPrefs.edit().remove(draftKey).apply()
                     persistSubmissionDraft = null
                     activeSubmissionDraftKey = null
+                    subtitleUris.clear()
+                    submissionSubtitleStatusViews.forEach { (language, view) ->
+                        view.tag = null; view.text = if (language in selectedSubtitles && type != "series") "$language subtitles: saved to title" else "$language subtitles: not added"
+                    }
                     if (upload) {
                         selectedPosterUri = null; selectedVideoUri = null; selectedPublisherIntroUri = null; selectedBackdropUri = null
                         selectedTrailerUri = null; trailerFileStatus?.tag = null; trailerFileStatus?.text = "No trailer selected"
@@ -3995,6 +4029,23 @@ class MainActivity : Activity() {
         if (value("content_type") != "series") picker("video_path", if (value("video_path").isBlank()) "CHOOSE MAIN VIDEO" else "REPLACE MAIN VIDEO", "video/*")
         picker("trailer_path", if (isSuperAdmin) "REPLACE TRAILER" else "UPLOAD TRAILER FOR APPROVAL", "video/*")
         if (!isSuperAdmin) wrap.addView(text("New trailers are reviewed by an administrator. Any existing approved trailer remains visible until a new one is approved.", 11f, muted))
+        if (value("content_type") != "series") {
+            wrap.addView(text("SUBTITLE TRACKS · SRT OR WEBVTT", 10f, redSoft, true))
+            wrap.addView(text("Add or replace subtitles without uploading the video again. Other languages are kept.", 11f, muted))
+            val existing = item.optJSONArray("subtitle_tracks") ?: JSONArray()
+            StudioSubtitleText.languages.forEach { (language, label) ->
+                val key = "subtitle_$language"
+                val attached = (0 until existing.length()).any { index ->
+                    existing.optJSONObject(index)?.let { StudioSubtitleText.languageCode(it.optString("language")) == language && it.optString("path").isNotBlank() } == true
+                }
+                val pick = button(if (attached) "REPLACE $label SUBTITLES" else "ADD $label SUBTITLES (.SRT / .VTT)", { chooseSubmissionFile(editMediaPickerCodes.getValue(key), "*/*") }, true)
+                controls.add(pick); wrap.addView(pick)
+                val labelView = text(if (attached) "$label subtitles: uploaded · keep current file" else "$label subtitles: not added", 11f, muted)
+                labels[key] = labelView; wrap.addView(labelView)
+                val keep = button("KEEP CURRENT", { chosen.remove(key); labelView.tag = null; labelView.text = if (attached) "$label subtitles: uploaded · keep current file" else "$label subtitles: not added" })
+                controls.add(keep); wrap.addView(keep)
+            }
+        }
         wrap.addView(text("Replacing the main video also resets old quality versions and alternate audio so viewers cannot accidentally play the old cut. Existing subtitles are kept.", 11f, muted))
         val progress = text("", 12f, muted)
         wrap.addView(progress)
@@ -4048,6 +4099,10 @@ class MainActivity : Activity() {
                     }
                 }
                 for ((key, uri) in replacements) {
+                    if (key.startsWith("subtitle_")) {
+                        if (fileSize(uri) > StudioSubtitleText.MAX_BYTES) { progress.text = "Subtitle files must be 2 MB or smaller."; return }
+                        continue
+                    }
                     val mime = fileMime(uri)
                     val image = key in listOf("poster_path", "backdrop_path")
                     if (image && (mime !in listOf("image/jpeg", "image/png", "image/webp") || fileSize(uri) > 10L * 1024 * 1024)) {
@@ -4062,9 +4117,17 @@ class MainActivity : Activity() {
                 progress.text = if (submitForReview) "Preparing draft for review…" else "Saving changes…"
                 thread {
                     var savedMedia: JSONObject? = null
+                    val savedSubtitles = mutableSetOf<String>()
                     try {
                         val folder = "$userId/studio/$folderId"
-                        for ((key, uri) in replacements) {
+                        // Confirm each text track before any unrelated media compression.
+                        replacements.filterKeys { it.startsWith("subtitle_") }.forEach { (key, uri) ->
+                            val language = key.removePrefix("subtitle_")
+                            runOnUiThread { progress.text = "Uploading ${StudioSubtitleText.languages.getValue(language)} subtitles…" }
+                            saveSubtitleToTitle(uri, language, folder, id, isMovie)
+                            savedSubtitles.add(key)
+                        }
+                        for ((key, uri) in replacements.filterKeys { !it.startsWith("subtitle_") }) {
                             val image = key in listOf("poster_path", "backdrop_path")
                             runOnUiThread { progress.text = "Uploading " + key.replace("_path", "").replace('_', ' ') + "…" }
                             val prepared = if (image) uri else compressVideoForUpload(uri, progress, fitLandscape = key == "trailer_path" || value("content_type") != "short_clip")
@@ -4114,6 +4177,9 @@ class MainActivity : Activity() {
                     } catch (e: Exception) {
                         runOnUiThread {
                             if (draftMode) submissionInProgress = false
+                            savedSubtitles.forEach { key ->
+                                chosen.remove(key); labels[key]?.tag = null; labels[key]?.text = "Subtitle uploaded · keep current file"
+                            }
                             savedMedia?.let { savedPatch ->
                                 for (key in replacements.keys) {
                                     if (savedPatch.has(key) && (key != "trailer_path" || isSuperAdmin)) {
