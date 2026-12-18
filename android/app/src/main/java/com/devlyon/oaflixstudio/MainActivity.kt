@@ -1739,11 +1739,13 @@ class MainActivity : Activity() {
             "Overview" -> renderReferenceOverview()
             "Library" -> {
                 if (isSuperAdmin) {
-                    heading("The catalogue", "The complete OAFLIX content library")
+                    heading("The catalogue", "The complete OAFLIX content library, including Trash")
                     loadPublishedMovies()
+                    sectionLabel("DRAFTS & UNAPPROVED SUBMISSIONS")
+                    loadCreatorSubmissions(adminAll = true)
                     content.addView(button("＋  CREATE A SUBMISSION", { openTab("Submit") }, true))
                 } else if (isCreator) {
-                    heading("My content", "Your published titles and catalogue details.")
+                    heading("My content", "Your titles, including content moved to Trash.")
                     loadPublishedMovies()
                 } else {
                     heading("Restricted section", "Your role does not include catalogue management.")
@@ -2414,7 +2416,7 @@ class MainActivity : Activity() {
                     val found = linkedMapOf<String, String>()
                     val counts = mutableMapOf<String, Int>()
                     val ownerFilter = if (isSuperAdmin) "" else "&publisher_id=eq.$userId"
-                    val (seriesCode, seriesRaw) = request("/rest/v1/movie_submissions?select=id,title,movie_id,status,season_count&content_type=eq.series&status=in.(draft,pending,approved)&order=title.asc&limit=500$ownerFilter")
+                    val (seriesCode, seriesRaw) = request("/rest/v1/movie_submissions?select=id,title,movie_id,status,season_count&content_type=eq.series&archived_at=is.null&status=in.(draft,pending,approved)&order=title.asc&limit=500$ownerFilter")
                     if (seriesCode !in 200..299) throw Exception("Series submissions lookup failed ($seriesCode): " + seriesRaw.take(140))
                     val seriesRows = JSONArray(seriesRaw)
                     for (i in 0 until seriesRows.length()) {
@@ -2428,7 +2430,7 @@ class MainActivity : Activity() {
                     }
                     // Administrators can also add episodes to older catalogue-only series.
                     if (isSuperAdmin) {
-                        val (publishedSeriesCode, publishedSeriesRaw) = request("/rest/v1/movies?select=id,title&content_type=eq.series&order=title.asc&limit=500")
+                        val (publishedSeriesCode, publishedSeriesRaw) = request("/rest/v1/movies?select=id,title&content_type=eq.series&archived_at=is.null&order=title.asc&limit=500")
                         if (publishedSeriesCode !in 200..299) throw Exception("Published series lookup failed ($publishedSeriesCode)")
                         val publishedSeriesRows = JSONArray(publishedSeriesRaw)
                         val legacyKeys = mutableSetOf<String>()
@@ -3332,7 +3334,14 @@ class MainActivity : Activity() {
         thread {
             try {
                 // RLS limits creator/publisher results to their own approved titles.
-                val path = "/rest/v1/movies?select=id,title,synopsis,content_type,producer,submission_id,release_date,poster_url,is_featured&is_published=eq.true&order=created_at.desc&limit=100"
+                val ownerFilter = if (isCreator && !isSuperAdmin) {
+                    val owned = request("/rest/v1/movie_submissions?select=id&publisher_id=eq.$userId&limit=1000")
+                    if (owned.first !in 200..299) throw Exception(owned.second)
+                    val ownedRows = JSONArray(owned.second)
+                    val ids = (0 until ownedRows.length()).map { ownedRows.getJSONObject(it).optString("id") }.filter { it.isNotBlank() }
+                    if (ids.isEmpty()) "&id=eq.00000000-0000-0000-0000-000000000000" else "&submission_id=in.(" + ids.joinToString(",") + ")"
+                } else ""
+                val path = "/rest/v1/movies?select=id,title,synopsis,content_type,producer,submission_id,release_date,poster_url,is_featured,is_published,archived_at&order=archived_at.desc.nullsfirst,created_at.desc&limit=100$ownerFilter"
                 val result = request(path)
                 if (result.first !in 200..299) throw Exception(result.second)
                 val rows = JSONArray(result.second)
@@ -3345,7 +3354,7 @@ class MainActivity : Activity() {
                             query.isBlank() || listOf("title", "producer", "content_type", "synopsis")
                                 .any { row.optString(it, "").lowercase(Locale.ROOT).contains(query) }
                         }
-                        resultCount.text = matches.size.toString() + " OF " + rows.length() + " PUBLISHED TITLES"
+                        resultCount.text = matches.size.toString() + " OF " + rows.length() + " TITLES · INCLUDING TRASH"
                         if (matches.isEmpty()) {
                             val empty = column().apply {
                                 gravity = Gravity.CENTER; setPadding(dp(20), dp(26), dp(20), dp(26))
@@ -3358,11 +3367,12 @@ class MainActivity : Activity() {
                         }
                         matches.forEach { row ->
                             val id = row.optString("id")
+                            val archived = !row.isNull("archived_at") && row.optString("archived_at").isNotBlank()
                             val tile = column().apply {
                                 setPadding(dp(15), dp(14), dp(15), dp(14))
                                 background = surface(panel, Color.rgb(57, 48, 53))
                             }
-                            tile.addView(text("PUBLISHED TITLE", 9f, redSoft, true).apply { letterSpacing = .14f })
+                            tile.addView(text(if (archived) "IN TRASH" else if (row.optBoolean("is_published")) "PUBLISHED TITLE" else "UNPUBLISHED TITLE", 9f, redSoft, true).apply { letterSpacing = .14f })
                             val posterUrl = row.optString("poster_url", "")
                             if (posterUrl.isNotBlank() && posterUrl != "null") {
                                 val poster = ImageView(this).apply {
@@ -3388,7 +3398,7 @@ class MainActivity : Activity() {
                             if (release.isNotBlank() && release != "null") tile.addView(text("RELEASE DATE  •  " + release.take(10), 9f, muted, true))
                             val scheduledForFuture = release.isNotBlank() && release != "null" &&
                                 runCatching { java.time.OffsetDateTime.parse(release).isAfter(java.time.OffsetDateTime.now()) }.getOrDefault(false)
-                            if (isSuperAdmin && scheduledForFuture) {
+                            if (!archived && isSuperAdmin && scheduledForFuture) {
                                 tile.addView(button("PUBLISH NOW", {
                                     AlertDialog.Builder(this)
                                         .setTitle("Release this title now?")
@@ -3417,8 +3427,8 @@ class MainActivity : Activity() {
                                         }.show()
                                 }, true))
                             }
-                            tile.addView(button("EDIT TITLE & METADATA", { showEditPublishedMovie(row) }, true))
-                            if (isSuperAdmin) {
+                            if (!archived) tile.addView(button("EDIT TITLE & METADATA", { showEditPublishedMovie(row) }, true))
+                            if (!archived && isSuperAdmin) {
                                 val featuredNow = row.optBoolean("is_featured", false)
                                 tile.addView(button(if (featuredNow) "REMOVE FROM FEATURED" else "FEATURE ON OAFLIX", {
                                     thread {
@@ -3436,38 +3446,11 @@ class MainActivity : Activity() {
                                     }
                                 }))
                             }
-                            tile.addView(button("PERMANENTLY DELETE", {
-                                android.app.AlertDialog.Builder(this).setTitle("Delete this title permanently?")
-                                    .setMessage("Only this selected video will be deleted. Related episodes and parent titles are protected; a series with episodes cannot be deleted until those episodes are removed individually.")
-                                    .setNegativeButton("Cancel", null).setPositiveButton("Delete permanently") { _, _ ->
-                                        thread {
-                                            try {
-                                                val deleted = request("/rest/v1/rpc/studio_delete_movie_content", "POST", JSONObject().put("p_movie_id", id))
-                                                if (deleted.first !in 200..299) throw Exception(deleted.second)
-                                                val paths = JSONArray(deleted.second)
-                                                val storageFailures = mutableListOf<String>()
-                                                for (p in 0 until paths.length()) {
-                                                    val objectPath = paths.optString(p)
-                                                    if (objectPath.isBlank()) continue
-                                                    val encoded = objectPath.split("/").joinToString("/") { java.net.URLEncoder.encode(it, "UTF-8").replace("+", "%20") }
-                                                    val conn = (URL("$base/storage/v1/object/oaflix-media/$encoded").openConnection() as HttpURLConnection)
-                                                    conn.requestMethod = "DELETE"
-                                                    conn.connectTimeout = 15000; conn.readTimeout = 20000
-                                                    conn.setRequestProperty("apikey", key)
-                                                    conn.setRequestProperty("Authorization", "Bearer $token")
-                                                    val storageCode = conn.responseCode
-                                                    val storageMessage = (if (storageCode in 200..299) conn.inputStream else conn.errorStream)?.bufferedReader()?.use { it.readText() } ?: ""
-                                                    conn.disconnect()
-                                                    if (storageCode !in 200..299 && storageCode != 404) storageFailures.add("$objectPath (HTTP $storageCode: ${storageMessage.take(100)})")
-                                                }
-                                                runOnUiThread {
-                                                    if (storageFailures.isEmpty()) Toast.makeText(this, "Content and uploaded files permanently deleted.", Toast.LENGTH_SHORT).show()
-                                                    else Toast.makeText(this, "Catalogue entry deleted, but ${storageFailures.size} storage file(s) could not be removed. Ask an admin to clean up storage.", Toast.LENGTH_LONG).show()
-                                                    openTab("Library")
-                                                }
-                                            } catch (e: Exception) { runOnUiThread { Toast.makeText(this, "Delete failed: " + (friendlyErrorMessage(e, "")), Toast.LENGTH_LONG).show() } }
-                                        }
-                                    }.show()
+                            tile.addView(button(if (archived) "RESTORE FROM TRASH" else "MOVE TO TRASH (TEMPORARY DELETE)", {
+                                manageContentTrash(id, true, archived, "Library", row.optString("title"))
+                            }, true))
+                            tile.addView(button("DELETE PERMANENTLY", {
+                                permanentlyDeleteContent(id, true, "Library", row.optString("title"))
                             }))
                             results.addView(tile, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(9) })
                         }
@@ -3493,7 +3476,7 @@ class MainActivity : Activity() {
         val movieId = movie.optString("id")
         thread {
             try {
-                val (parentCode, parentRaw) = request("/rest/v1/movies?select=id,title,content_type&is_published=eq.true&content_type=eq.series&order=title.asc&limit=500")
+                val (parentCode, parentRaw) = request("/rest/v1/movies?select=id,title,content_type&is_published=eq.true&content_type=eq.series&archived_at=is.null&order=title.asc&limit=500")
                 if (parentCode !in 200..299) throw Exception(parentRaw.take(180))
                 val parents = JSONArray(parentRaw)
                 runOnUiThread {
@@ -3634,7 +3617,7 @@ class MainActivity : Activity() {
         content.addView(loading)
         thread {
             try {
-                val result = request("/rest/v1/movie_submissions?select=id,title,status,movie_id,created_at,season_count&publisher_id=eq.$userId&content_type=eq.series&order=created_at.desc&limit=100")
+                val result = request("/rest/v1/movie_submissions?select=id,title,status,movie_id,created_at,season_count&publisher_id=eq.$userId&content_type=eq.series&archived_at=is.null&order=created_at.desc&limit=100")
                 val rows = JSONArray(result.second)
                 runOnUiThread {
                     content.removeView(loading)
@@ -3679,12 +3662,13 @@ class MainActivity : Activity() {
         return if (signed.startsWith("http")) signed else base + "/storage/v1" + (if (signed.startsWith("/")) signed else "/$signed")
     }
 
-    private fun loadCreatorSubmissions() {
-        val loading = text("Loading your submissions…", 13f, muted)
+    private fun loadCreatorSubmissions(adminAll: Boolean = false) {
+        val loading = text(if (adminAll) "Loading unapproved submissions…" else "Loading your submissions…", 13f, muted)
         content.addView(loading)
         thread {
             try {
-                val (code, raw) = request("/rest/v1/movie_submissions?select=id,title,producer,synopsis,genres,content_warnings,status,content_type,created_at,requested_release_at,poster_path,video_path,trailer_path,playback_sources,subtitle_tracks,audio_tracks&publisher_id=eq.$userId&order=created_at.desc&limit=50")
+                val ownerFilter = if (adminAll && isSuperAdmin) "&movie_id=is.null" else "&publisher_id=eq.$userId"
+                val (code, raw) = request("/rest/v1/movie_submissions?select=id,title,producer,synopsis,genres,content_warnings,status,content_type,created_at,requested_release_at,poster_path,video_path,trailer_path,playback_sources,subtitle_tracks,audio_tracks,publisher_id,archived_at,archive_batch_id$ownerFilter&order=archived_at.desc.nullsfirst,created_at.desc&limit=100")
                 if (code !in 200..299) throw Exception("Unable to load your submissions.")
                 val rows = JSONArray(raw)
                 val posterUrls = mutableMapOf<String, String>()
@@ -3723,7 +3707,8 @@ class MainActivity : Activity() {
                         details.addView(text(item.optString("title", "Untitled"), 14f, white, true).apply { setPadding(0, dp(4), 0, dp(3)) })
                         details.addView(text(item.optString("producer", ""), 10f, muted))
                         tile.addView(details, LinearLayout.LayoutParams(0, -2, 1f))
-                        val submissionStatus = item.optString("status", "draft").replace('_',' ').uppercase()
+                        val archived = !item.isNull("archived_at") && item.optString("archived_at").isNotBlank()
+                        val submissionStatus = if (archived) "IN TRASH" else item.optString("status", "draft").replace('_',' ').uppercase()
                         val statusTone = when (submissionStatus.lowercase()) {
                             "approved", "published" -> Color.rgb(111, 220, 166)
                             "rejected", "declined" -> Color.rgb(255, 125, 132)
@@ -3736,10 +3721,14 @@ class MainActivity : Activity() {
                         }.apply { setPadding(dp(7), dp(4), dp(7), dp(4)) })
                         val requestedDate = item.optString("requested_release_at", "")
                         if (requestedDate.isNotBlank() && requestedDate != "null") details.addView(text("PREFERRED RELEASE: " + requestedDate.replace("T", " ").take(16), 9f, muted))
-                        if (item.optString("status") in listOf("draft", "pending", "rejected")) {
+                        if (!archived && item.optString("publisher_id") == userId && item.optString("status") in listOf("draft", "pending", "rejected")) {
                             details.addView(button("EDIT / REPLACE VIDEO", { editCreatorSubmission(item) }, true))
-                            details.addView(button("DELETE SUBMISSION", { deleteCreatorSubmission(item) }))
                         }
+                        val returnTab = if (adminAll) "Library" else "My Submissions"
+                        details.addView(button(if (archived) "RESTORE FROM TRASH" else "MOVE TO TRASH", {
+                            manageContentTrash(item.optString("id"), false, archived, returnTab, item.optString("title"))
+                        }, true))
+                        details.addView(button("DELETE PERMANENTLY", { permanentlyDeleteContent(item.optString("id"), false, returnTab, item.optString("title")) }))
                         content.addView(tile, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(9) })
                     }
                 }
@@ -3868,19 +3857,61 @@ class MainActivity : Activity() {
         if (failures.isNotEmpty()) throw Exception("Could not delete ${failures.size} media file(s): " + failures.take(2).joinToString("; "))
     }
 
-    private fun deleteCreatorSubmission(item: JSONObject) {
-        val id=item.optString("id")
-        if(id.isBlank() || item.optString("status") !in listOf("draft","pending","rejected"))return
-        AlertDialog.Builder(this).setTitle("Delete this submission?")
-            .setMessage("This removes your unapproved submission from the review queue and deletes its uploaded media.")
-            .setNegativeButton("Cancel",null).setPositiveButton("DELETE"){_,_->
+    private fun manageContentTrash(id: String, movie: Boolean, restore: Boolean, returnTab: String, title: String) {
+        if (id.isBlank()) return
+        AlertDialog.Builder(this).setTitle(if (restore) "Restore from Trash?" else "Move to Trash?")
+            .setMessage(if (restore) "Restore \"$title\" and the other content moved to Trash with it?" else "Temporarily delete \"$title\" and all linked episodes or parts. They will be hidden from viewers but can be restored later.")
+            .setNegativeButton("Cancel", null).setPositiveButton(if (restore) "Restore" else "Move to Trash") { _, _ ->
                 thread {
-                    try{
-                        deleteSubmissionMediaFiles(id)
-                        val deleted=request("/rest/v1/rpc/studio_delete_own_submission","POST",JSONObject().put("p_submission_id",id))
-                        if(deleted.first !in 200..299)throw Exception("Delete failed: "+deleted.second.take(220))
-                        runOnUiThread{Toast.makeText(this,"Submission, media files and related records permanently deleted.",Toast.LENGTH_LONG).show();openTab("Library")}
-                    }catch(e:Exception){runOnUiThread{Toast.makeText(this,friendlyErrorMessage(e, "Delete failed."),Toast.LENGTH_LONG).show()}}
+                    try {
+                        val payload = JSONObject().put(if (movie) "p_movie_id" else "p_submission_id", id).put("p_archived", !restore)
+                        val (code, raw) = request("/rest/v1/rpc/studio_set_content_archived", "POST", payload)
+                        if (code !in 200..299) throw Exception(raw)
+                        runOnUiThread {
+                            Toast.makeText(this, if (restore) "Content restored." else "Content moved to Trash.", Toast.LENGTH_LONG).show()
+                            openTab(returnTab)
+                        }
+                    } catch (e: Exception) { runOnUiThread { Toast.makeText(this, friendlyErrorMessage(e, "Could not update Trash."), Toast.LENGTH_LONG).show() } }
+                }
+            }.show()
+    }
+
+    private fun permanentlyDeleteContent(id: String, movie: Boolean, returnTab: String, title: String) {
+        if (id.isBlank()) return
+        AlertDialog.Builder(this).setTitle("Permanently delete this content?")
+            .setMessage("Delete \"$title\" and ALL linked published and unpublished episodes or parts, including unshared media files? This cannot be undone.")
+            .setNegativeButton("Cancel", null).setPositiveButton("Delete permanently") { _, _ ->
+                thread {
+                    try {
+                        val rpc = if (movie) "studio_delete_movie_content_tree" else "studio_delete_submission_content"
+                        val payload = JSONObject().put(if (movie) "p_movie_id" else "p_submission_id", id)
+                        val (code, raw) = request("/rest/v1/rpc/$rpc", "POST", payload)
+                        if (code !in 200..299) throw Exception(raw)
+                        val paths = JSONArray(raw)
+                        var failures = 0
+                        for (index in 0 until paths.length()) {
+                            val storedPath = paths.optString(index)
+                            if (storedPath.isBlank()) continue
+                            try {
+                                val encoded = storedPath.split("/").joinToString("/") { java.net.URLEncoder.encode(it, "UTF-8").replace("+", "%20") }
+                                val connection = URL("$base/storage/v1/object/oaflix-media/$encoded").openConnection() as HttpURLConnection
+                                try {
+                                    connection.requestMethod = "DELETE"
+                                    connection.connectTimeout = 15000; connection.readTimeout = 20000
+                                    connection.setRequestProperty("apikey", key)
+                                    connection.setRequestProperty("Authorization", "Bearer $token")
+                                    val status = connection.responseCode
+                                    if (status !in 200..299 && status != 404) failures++
+                                    (if (status in 200..299) connection.inputStream else connection.errorStream)?.close()
+                                } finally { connection.disconnect() }
+                            } catch (_: Exception) { failures++ }
+                        }
+                        runOnUiThread {
+                            val message = if (failures == 0) "Content permanently deleted." else "Content removed from OAFLIX. $failures media file(s) still need cleanup."
+                            Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+                            openTab(returnTab)
+                        }
+                    } catch (e: Exception) { runOnUiThread { Toast.makeText(this, friendlyErrorMessage(e, "Delete failed."), Toast.LENGTH_LONG).show() } }
                 }
             }.show()
     }
@@ -4078,7 +4109,7 @@ class MainActivity : Activity() {
         content.addView(loading)
         thread {
             try {
-                val result = request("/rest/v1/movie_submissions?select=id,title,producer,status,content_type,created_at,requested_release_at&status=in.(approved,published)&order=created_at.desc&limit=100")
+                val result = request("/rest/v1/movie_submissions?select=id,title,producer,status,content_type,created_at,requested_release_at&archived_at=is.null&status=in.(approved,published)&order=created_at.desc&limit=100")
                 val rows = JSONArray(result.second)
                 runOnUiThread {
                     content.removeView(loading)
@@ -4133,7 +4164,7 @@ class MainActivity : Activity() {
                     }
                     filter = "&id=in.(" + ids.joinToString(",") + ")"
                 }
-                val (code, raw) = request("/rest/v1/movie_submissions?select=id,title,producer,synopsis,genres,content_warnings,publisher_id,status,content_type,created_at,poster_path,video_path,parent_content_id,parent_submission_id,requested_release_at&status=in.(pending,rejected)&order=created_at.desc&limit=50$filter")
+                val (code, raw) = request("/rest/v1/movie_submissions?select=id,title,producer,synopsis,genres,content_warnings,publisher_id,status,content_type,created_at,poster_path,video_path,parent_content_id,parent_submission_id,requested_release_at&archived_at=is.null&status=in.(pending,rejected)&order=created_at.desc&limit=50$filter")
                 if (code !in 200..299) throw Exception("Review queue request failed (HTTP $code): " + raw.take(220))
                 val rows = JSONArray(raw)
                 if (isSuperAdmin) {
@@ -4224,6 +4255,10 @@ class MainActivity : Activity() {
                                 "BLOCKED: Link this movie part to its published parent movie first."
                             }
                             tile.addView(text(parentMessage, 10f, Color.rgb(255, 190, 130)))
+                        }
+                        if (isSuperAdmin) {
+                            tile.addView(button("MOVE TO TRASH", { manageContentTrash(id, false, false, "Reviews", item.optString("title")) }, true))
+                            tile.addView(button("DELETE PERMANENTLY", { permanentlyDeleteContent(id, false, "Reviews", item.optString("title")) }))
                         }
                         content.addView(tile, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(9) })
                     }
