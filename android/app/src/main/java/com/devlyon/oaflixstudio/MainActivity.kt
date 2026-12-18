@@ -255,6 +255,8 @@ class MainActivity : Activity() {
     private val backdropPickerCode = 4107
     private val replaceFeaturedBackdropPickerCode = 4204
     private var featuredBackdropTarget: Pair<String, String>? = null
+    private val editMediaPickerCodes = mapOf("poster_path" to 4210, "backdrop_path" to 4211, "video_path" to 4212, "trailer_path" to 4213)
+    private var editMediaPickerResult: ((String, Uri) -> Unit)? = null
     private val videoPickerCode = 4102
     private val renditionPickerCodes = mapOf("1080p" to 4103, "720p" to 4104, "480p" to 4105, "360p" to 4106)
     private val subtitlePickerCodes = mapOf("English" to 4110, "French" to 4111, "Yoruba" to 4112, "Spanish" to 4113)
@@ -2791,6 +2793,10 @@ class MainActivity : Activity() {
         }
         val uri = data?.data ?: return
         try { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) {}
+        editMediaPickerCodes.entries.firstOrNull { it.value == requestCode }?.let { entry ->
+            editMediaPickerResult?.invoke(entry.key, uri)
+            return
+        }
         if (requestCode == replaceFeaturedBackdropPickerCode) {
             val target = featuredBackdropTarget
             featuredBackdropTarget = null
@@ -3387,7 +3393,7 @@ class MainActivity : Activity() {
                     val ids = (0 until ownedRows.length()).map { ownedRows.getJSONObject(it).optString("id") }.filter { it.isNotBlank() }
                     if (ids.isEmpty()) "&id=eq.00000000-0000-0000-0000-000000000000" else "&submission_id=in.(" + ids.joinToString(",") + ")"
                 } else ""
-                val path = "/rest/v1/movies?select=id,title,synopsis,content_type,producer,submission_id,release_date,poster_url,is_featured,is_published,archived_at&order=archived_at.desc.nullsfirst,created_at.desc&limit=100$ownerFilter"
+                val path = "/rest/v1/movies?select=*&order=archived_at.desc.nullsfirst,created_at.desc&limit=100$ownerFilter"
                 val result = request(path)
                 if (result.first !in 200..299) throw Exception(result.second)
                 val rows = JSONArray(result.second)
@@ -3474,7 +3480,8 @@ class MainActivity : Activity() {
                                 }, true))
                             }
                             if (!archived) {
-                                tile.addView(button("EDIT TITLE & METADATA", { showEditPublishedMovie(row) }, true))
+                                tile.addView(button("EDIT DETAILS / REPLACE MEDIA", { openExistingContentEditor(id, true, "Library") }, true))
+                                tile.addView(button("CONTENT TYPE / RELATIONSHIPS", { showEditPublishedMovie(row) }, true))
                                 tile.addView(button("REPLACE FEATURED BACKDROP (NO TITLE)", {
                                     val folder = row.optString("submission_id").takeIf { it.isNotBlank() && it != "null" } ?: id
                                     AlertDialog.Builder(this).setTitle("Replace featured backdrop?")
@@ -3810,8 +3817,8 @@ class MainActivity : Activity() {
                         }.apply { setPadding(dp(7), dp(4), dp(7), dp(4)) })
                         val requestedDate = item.optString("requested_release_at", "")
                         if (requestedDate.isNotBlank() && requestedDate != "null") details.addView(text("PREFERRED RELEASE: " + requestedDate.replace("T", " ").take(16), 9f, muted))
-                        if (!archived && item.optString("publisher_id") == userId && item.optString("status") in listOf("draft", "pending", "rejected")) {
-                            details.addView(button("EDIT / REPLACE VIDEO", { editCreatorSubmission(item) }, true))
+                        if (!archived && (isSuperAdmin || item.optString("publisher_id") == userId)) {
+                            details.addView(button("EDIT DETAILS / REPLACE MEDIA", { openExistingContentEditor(item.optString("id"), false, if (adminAll) "Library" else "My Submissions") }, true))
                         }
                         val returnTab = if (adminAll) "Library" else "My Submissions"
                         details.addView(button(if (archived) "RESTORE FROM TRASH" else "MOVE TO TRASH", {
@@ -3826,73 +3833,147 @@ class MainActivity : Activity() {
     }
 
 
-    private fun editCreatorSubmission(item: JSONObject) {
-        val id=item.optString("id")
-        if(id.isBlank() || item.optString("status") !in listOf("draft","pending","rejected")) return
-        selectedPosterUri=null; selectedVideoUri=null
-        val wrap=column().apply { setPadding(dp(8),dp(6),dp(8),dp(6)) }
-        fun field(value:String,hintText:String,multi:Boolean=false)=EditText(this).apply {
-            setText(value); hint=hintText; setTextColor(white); setHintTextColor(muted)
-            setPadding(dp(12),dp(10),dp(12),dp(10)); setBackground(surface(panelRaised))
-            if(multi){minLines=3;gravity=Gravity.TOP}else setSingleLine(true)
+    private fun openExistingContentEditor(id: String, isMovie: Boolean, returnTab: String) {
+        if (id.isBlank()) return
+        thread {
+            try {
+                fun readRow(table: String, rowId: String): JSONObject {
+                    val result = request("/rest/v1/$table?id=eq.$rowId&select=*")
+                    if (result.first !in 200..299) throw Exception(friendlyBackendMessage(result.second, "Could not load content."))
+                    return JSONArray(result.second).optJSONObject(0) ?: throw Exception("Content is no longer available.")
+                }
+                val original = readRow(if (isMovie) "movies" else "movie_submissions", id)
+                val linked = if (!isMovie) original.optString("movie_id").takeIf { it.isNotBlank() && it != "null" } else null
+                val current = if (linked != null) readRow("movies", linked) else original
+                val parentSubmissionId = if (isMovie) original.optString("submission_id").takeIf { it.isNotBlank() && it != "null" } else id
+                runOnUiThread { showExistingContentEditor(current, id, isMovie, parentSubmissionId ?: id, returnTab) }
+            } catch (e: Exception) {
+                runOnUiThread { Toast.makeText(this, friendlyErrorMessage(e, "Could not open editor."), Toast.LENGTH_LONG).show() }
+            }
         }
-        val title=field(item.optString("title"),"Film title")
-        val producer=field(item.optString("producer"),"Producer / studio")
-        val contentWarnings=field(item.optJSONArray("content_warnings")?.let { a -> (0 until a.length()).joinToString("\n") { a.optString(it) } } ?: "", "Content advisories / viewer guidance",true)
-        val synopsis=field(item.optString("synopsis"),"Full synopsis",true)
-        val genresInput=genreTextField(item.optJSONArray("genres")?.let { a -> (0 until a.length()).joinToString(", ") { a.optString(it) } } ?: "")
-        val posterLabel=text("No replacement artwork selected",10f,muted)
-        val videoLabel=text("No replacement video selected",10f,muted)
-        val progress=text("Saving your changes…",11f,muted)
-        wrap.addView(text("Edit your own unapproved submission. Saving does not approve or publish it.",11f,muted))
-        listOf(title,producer,contentWarnings,synopsis,genresInput).forEach { wrap.addView(it,LinearLayout.LayoutParams(-1,if(it===synopsis || it===contentWarnings)dp(90) else dp(50)).apply{bottomMargin=dp(8)}) }
-        wrap.addView(button("CHOOSE REPLACEMENT COVER",{chooseSubmissionFile(posterPickerCode,"image/*");posterLabel.text="Choose artwork in the file picker."}))
-        wrap.addView(posterLabel)
-        if(item.optString("content_type")!="series"){
-            wrap.addView(button("CHOOSE REPLACEMENT VIDEO",{chooseSubmissionFile(videoPickerCode,"video/*");videoLabel.text="Choose a video in the file picker."}))
-            wrap.addView(videoLabel)
+    }
+
+    private fun showExistingContentEditor(item: JSONObject, id: String, isMovie: Boolean, folderId: String, returnTab: String) {
+        val wrap = column().apply { setPadding(dp(12), dp(8), dp(12), dp(8)) }
+        fun value(key: String) = if (item.isNull(key)) "" else item.optString(key)
+        fun listValue(key: String) = item.optJSONArray(key)?.let { a -> (0 until a.length()).joinToString(", ") { a.optString(it) } } ?: ""
+        fun field(label: String, initial: String, multi: Boolean = false, numeric: Boolean = false): EditText {
+            wrap.addView(text(label, 10f, muted, true))
+            return EditText(this).apply {
+                setText(initial); setTextColor(white); setHintTextColor(muted); hint = label
+                setPadding(dp(12), dp(9), dp(12), dp(9)); setBackground(surface(panelRaised))
+                if (multi) { minLines = 3; gravity = Gravity.TOP } else setSingleLine(true)
+                if (numeric) inputType = android.text.InputType.TYPE_CLASS_NUMBER
+                wrap.addView(this, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
+            }
         }
+        wrap.addView(text("Edit this title without creating a new submission. Its existing review status and release schedule stay unchanged.", 12f, muted))
+        val title = field("Title", value("title"))
+        val producer = field("Producer / studio", value("producer"))
+        val synopsis = field("Synopsis", value("synopsis"), true)
+        val director = field("Director", value("director"))
+        val cast = field("Cast (comma-separated)", listValue("cast_names"))
+        val runtime = field("Runtime in minutes", value("runtime_minutes"), numeric = true)
+        val rating = field("Content rating", value("content_rating"))
+        val warnings = field("Content advisories / viewer guidance", listValue("content_warnings"), true)
+        wrap.addView(text("Genres", 10f, muted, true))
+        val genres = genreTextField(listValue("genres"))
+        wrap.addView(genres, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
+        val episodeTitle = if (value("content_type") in listOf("episode", "movie_part")) field("Episode / part title", value("episode_title")) else null
+        val chosen = linkedMapOf<String, Uri>()
+        val labels = mutableMapOf<String, TextView>()
+        val controls = mutableListOf<View>()
+        fun picker(key: String, label: String, mime: String) {
+            val pick = button(label, { chooseSubmissionFile(editMediaPickerCodes.getValue(key), mime) }, true)
+            controls.add(pick); wrap.addView(pick)
+            val current = text(if (value(key).isBlank()) "No uploaded file" else "Keep current file", 11f, muted)
+            labels[key] = current; wrap.addView(current)
+            val clear = button("KEEP CURRENT", { chosen.remove(key); current.text = if (value(key).isBlank()) "No uploaded file" else "Keep current file" }, true)
+            controls.add(clear); wrap.addView(clear)
+        }
+        picker("poster_path", "REPLACE TITLED POSTER", "image/*")
+        picker("backdrop_path", "REPLACE FEATURED IMAGE (NO TITLE)", "image/*")
+        if (value("content_type") != "series") picker("video_path", "REPLACE MAIN VIDEO", "video/*")
+        picker("trailer_path", "REPLACE TRAILER", "video/*")
+        wrap.addView(text("Replacing the main video also resets old quality versions and alternate audio so viewers cannot accidentally play the old cut. Existing subtitles are kept.", 11f, muted))
+        val progress = text("", 12f, muted)
         wrap.addView(progress)
-        AlertDialog.Builder(this).setTitle("Edit submission").setView(ScrollView(this).apply{addView(wrap)})
-            .setNegativeButton("Cancel",null).setPositiveButton("SAVE CHANGES"){_,_->
-                if(title.text.isBlank()||producer.text.isBlank()){Toast.makeText(this,"Title and producer are required.",Toast.LENGTH_LONG).show();return@setPositiveButton}
-                val typedGenres = StudioGenreText.parse(genresInput.text.toString())
-                rememberGenres(typedGenres)
-                val poster=selectedPosterUri; val video=selectedVideoUri
-                val hasExistingPoster = item.optString("poster_path").isNotBlank() && item.optString("poster_path") != "null"
-                val hasExistingVideo = item.optString("video_path").isNotBlank() && item.optString("video_path") != "null"
-                if (!hasExistingPoster && poster == null) { Toast.makeText(this, "Choose replacement cover artwork before saving.", Toast.LENGTH_LONG).show(); return@setPositiveButton }
-                if (item.optString("content_type") != "series" && !hasExistingVideo && video == null) { Toast.makeText(this, "Choose a replacement video before saving.", Toast.LENGTH_LONG).show(); return@setPositiveButton }
-                if(poster!=null && (fileSize(poster)>10L*1024*1024 || contentResolver.getType(poster) !in listOf("image/jpeg","image/png","image/webp"))){Toast.makeText(this,"Cover must be JPG, PNG or WebP up to 10 MB.",Toast.LENGTH_LONG).show();return@setPositiveButton}
-                if(video!=null && (fileSize(video)>2L*1024*1024*1024 || contentResolver.getType(video) !in listOf("video/mp4","video/webm","video/quicktime"))){Toast.makeText(this,"Video must be MP4, WebM or MOV up to 2 GB.",Toast.LENGTH_LONG).show();return@setPositiveButton}
+        val dialog = AlertDialog.Builder(this).setTitle("Edit content")
+            .setView(ScrollView(this).apply { addView(wrap) })
+            .setNegativeButton("Cancel", null).setPositiveButton("Save changes", null).create()
+        editMediaPickerResult = { key, uri -> chosen[key] = uri; labels[key]?.text = displayFile(uri) }
+        dialog.setOnDismissListener { editMediaPickerResult = null }
+        dialog.setOnShowListener {
+            val save = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+            val cancel = dialog.getButton(AlertDialog.BUTTON_NEGATIVE)
+            save.setOnClickListener {
+                if (title.text.isBlank() || producer.text.isBlank()) {
+                    progress.text = "Title and producer are required."; return@setOnClickListener
+                }
+                val minutes = runtime.text.toString().trim()
+                if (minutes.isNotEmpty() && (minutes.toIntOrNull() ?: 0) <= 0) {
+                    progress.text = "Enter a positive runtime."; return@setOnClickListener
+                }
+                val typedGenres = StudioGenreText.parse(genres.text.toString())
+                fun words(input: EditText) = JSONArray(input.text.toString().split(Regex("[\\n,]")).map { it.trim() }.filter { it.isNotBlank() })
+                val patch = JSONObject().put("title", title.text.toString().trim()).put("producer", producer.text.toString().trim())
+                    .put("synopsis", synopsis.text.toString().trim()).put("director", director.text.toString().trim().ifBlank { JSONObject.NULL })
+                    .put("cast_names", words(cast)).put("runtime_minutes", minutes.toIntOrNull() ?: JSONObject.NULL)
+                    .put("content_rating", rating.text.toString().trim().ifBlank { JSONObject.NULL })
+                    .put("content_warnings", words(warnings)).put("genres", JSONArray(typedGenres))
+                episodeTitle?.let { patch.put("episode_title", it.text.toString().trim().ifBlank { JSONObject.NULL }) }
+                val replacements = chosen.toMap()
+                for ((key, uri) in replacements) {
+                    val mime = contentResolver.getType(uri)
+                    val image = key in listOf("poster_path", "backdrop_path")
+                    if (image && (mime !in listOf("image/jpeg", "image/png", "image/webp") || fileSize(uri) > 10L * 1024 * 1024)) {
+                        progress.text = "Artwork must be JPG, PNG or WebP up to 10 MB."; return@setOnClickListener
+                    }
+                    if (!image && (mime !in listOf("video/mp4", "video/webm", "video/quicktime") || fileSize(uri) > 2L * 1024 * 1024 * 1024)) {
+                        progress.text = "Video must be MP4, WebM or MOV up to 2 GB."; return@setOnClickListener
+                    }
+                }
+                save.isEnabled = false; cancel.isEnabled = false; controls.forEach { it.isEnabled = false }; dialog.setCancelable(false)
+                progress.text = "Saving changes…"
                 thread {
                     try {
-                        val folder="$userId/studio/$id"; val patch=JSONObject()
-                            .put("title",title.text.toString().trim()).put("producer",producer.text.toString().trim())
-                            .put("content_warnings",JSONArray(contentWarnings.text.toString().split(Regex("[\\n,]")).map { it.trim() }.filter { it.isNotBlank() })).put("synopsis",synopsis.text.toString().trim())
-                            .put("genres",JSONArray(typedGenres))
-                            .put("updated_at",java.time.Instant.now().toString())
-                        if(poster!=null){
-                            val mime=contentResolver.getType(poster)?: "image/jpeg"
-                            val ext=if(mime=="image/png")"png" else if(mime=="image/webp")"webp" else "jpg"
-                            val path="$folder/poster-edit-${System.currentTimeMillis()}.$ext"
-                            val up=uploadStudioObject(poster,path,mime); if(up.first !in 200..299)throw Exception("Artwork upload failed: "+up.second.take(120))
-                            patch.put("poster_path",path)
+                        val folder = "$userId/studio/$folderId"
+                        for ((key, uri) in replacements) {
+                            val image = key in listOf("poster_path", "backdrop_path")
+                            runOnUiThread { progress.text = "Uploading " + key.replace("_path", "").replace('_', ' ') + "…" }
+                            val prepared = if (image) uri else compressVideoForUpload(uri, progress, fitLandscape = false)
+                            val temporary = prepared != uri
+                            try {
+                                val mime = if (temporary) "video/mp4" else contentResolver.getType(prepared) ?: (if (image) "image/jpeg" else "video/mp4")
+                                val extension = mime.substringAfter("/").replace("quicktime", "mov").replace("jpeg", "jpg")
+                                val path = "$folder/${key.removeSuffix("_path")}-edit-${java.util.UUID.randomUUID()}.$extension"
+                                val result = uploadStudioObject(prepared, path, mime)
+                                if (result.first !in 200..299) throw Exception(friendlyBackendMessage(result.second, "Replacement upload failed."))
+                                patch.put(key, path)
+                            } finally { if (temporary) prepared.path?.let { File(it).delete() } }
                         }
-                        if(video!=null){
-                            val prepared=compressVideoForUpload(video,progress); val compressed=prepared!=video
-                            val mime=if(compressed)"video/mp4" else contentResolver.getType(prepared)?: "video/mp4"
-                            val path="$folder/video-edit-${System.currentTimeMillis()}."+mime.substringAfter("/").replace("quicktime","mov")
-                            val up=uploadStudioObject(prepared,path,mime); if(compressed)prepared.path?.let{File(it).delete()}
-                            if(up.first !in 200..299)throw Exception("Video upload failed: "+up.second.take(120))
-                            patch.put("video_path",path).put("playback_sources",JSONArray().put(JSONObject().put("label","Original").put("height",JSONObject.NULL).put("path",path).put("default",true)))
+                        runOnUiThread { progress.text = "Updating existing content…" }
+                        val payload = JSONObject().put("p_submission_id", if (isMovie) JSONObject.NULL else id)
+                            .put("p_movie_id", if (isMovie) id else JSONObject.NULL).put("p_changes", patch)
+                        val saved = request("/rest/v1/rpc/studio_edit_existing_content", "POST", payload)
+                        if (saved.first !in 200..299 || !runCatching { JSONObject(saved.second).optBoolean("saved") }.getOrDefault(false)) {
+                            throw Exception(friendlyBackendMessage(saved.second, "Could not confirm saved changes."))
                         }
-                        val saved=request("/rest/v1/movie_submissions?id=eq.$id&publisher_id=eq.$userId","PATCH",patch)
-                        if(saved.first !in 200..299)throw Exception("Could not save changes: "+saved.second.take(160))
-                        runOnUiThread{selectedPosterUri=null;selectedVideoUri=null;Toast.makeText(this,"Changes saved. Review status unchanged.",Toast.LENGTH_LONG).show();openTab(if (isSuperAdmin) "Reviews" else "Library")}
-                    }catch(e:Exception){runOnUiThread{Toast.makeText(this,friendlyErrorMessage(e, "Update failed."),Toast.LENGTH_LONG).show()}}
+                        runOnUiThread {
+                            rememberGenres(typedGenres); dialog.dismiss()
+                            Toast.makeText(this, "Changes saved.", Toast.LENGTH_LONG).show()
+                            openTab(returnTab)
+                        }
+                    } catch (e: Exception) {
+                        runOnUiThread {
+                            progress.text = friendlyErrorMessage(e, "Update failed. Your existing content has not been removed.")
+                            save.isEnabled = true; cancel.isEnabled = true; controls.forEach { it.isEnabled = true }; dialog.setCancelable(true)
+                        }
+                    }
                 }
-            }.show()
+            }
+        }
+        dialog.show()
     }
 
     private fun cleanupOrphanSubmissionMedia() {
@@ -4315,8 +4396,8 @@ class MainActivity : Activity() {
                             background = surface(Color.rgb(47, 25, 30), Color.rgb(101, 43, 51))
                         }
                         tile.addView(statusLabel, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(10); bottomMargin = dp(5) })
-                        if (isSuperAdmin && item.optString("publisher_id") == userId && item.optString("status") in listOf("draft", "pending", "rejected")) {
-                            tile.addView(button("EDIT MY SUBMISSION / REPLACE MEDIA", { editCreatorSubmission(item) }, true))
+                        if (isSuperAdmin) {
+                            tile.addView(button("EDIT SUBMISSION / REPLACE MEDIA", { openExistingContentEditor(id, false, "Reviews") }, true))
                         }
                         if (hasVideo && (isSuperAdmin || isModerator)) {
                             tile.addView(button("▶  PREVIEW UPLOADED VIDEO", { previewPrivateVideo(item.optString("video_path"), item.optString("title", "submission")) }, true), LinearLayout.LayoutParams(-1, dp(46)).apply { topMargin = dp(10); bottomMargin = dp(4) })
