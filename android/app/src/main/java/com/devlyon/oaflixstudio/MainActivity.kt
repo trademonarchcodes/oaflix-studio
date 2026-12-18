@@ -70,6 +70,10 @@ class MainActivity : Activity() {
     private val prefs by lazy { getSharedPreferences("studio_session", Context.MODE_PRIVATE) }
     private val workDraftPrefs by lazy { getSharedPreferences("studio_work_in_progress", Context.MODE_PRIVATE) }
     private var persistSubmissionDraft: (() -> Unit)? = null
+    private var activeSubmissionDraftKey: String? = null
+    private var pickerDraftKey: String? = null
+    private var restoreSubmissionTab: String? = null
+    private var restoreSubmissionOwner: String? = null
     private var token = ""
     private var userId = ""
     private var pendingPushTargetTab = ""
@@ -344,6 +348,9 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        pickerDraftKey = savedInstanceState?.getString("studio_picker_draft")
+        restoreSubmissionTab = savedInstanceState?.getString("studio_submission_tab")
+        restoreSubmissionOwner = savedInstanceState?.getString("studio_submission_owner")
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = android.app.NotificationChannel(
                 "oaflix_studio_updates_v2",
@@ -370,6 +377,19 @@ class MainActivity : Activity() {
                 checkForUpdate(silent = true)
             }
         }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        persistSubmissionDraft?.invoke()
+        outState.putString("studio_picker_draft", pickerDraftKey)
+        if (currentTab in listOf("Upload Content", "Add Episode")) {
+            outState.putString("studio_submission_tab", currentTab)
+            outState.putString("studio_submission_owner", userId)
+        } else {
+            outState.putString("studio_submission_tab", restoreSubmissionTab)
+            outState.putString("studio_submission_owner", restoreSubmissionOwner)
+        }
+        super.onSaveInstanceState(outState)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -782,12 +802,17 @@ class MainActivity : Activity() {
             root.addView(workspace, android.widget.FrameLayout.LayoutParams(-1, -1))
             workspace.addView(nav, LinearLayout.LayoutParams(-1, dp(76)))
         }
-        currentTab = "Overview"
+        currentTab = restoreSubmissionTab?.takeIf {
+            restoreSubmissionOwner == userId && (isCreator || isSuperAdmin) &&
+                it in listOf("Upload Content", "Add Episode")
+        } ?: "Overview"
+        restoreSubmissionTab = null
+        restoreSubmissionOwner = null
         renderTab(currentTab)
         buildNav()
         refreshTabCounters()
         refreshNotificationBell()
-        loadOverview()
+        if (currentTab == "Overview") loadOverview()
         startNotificationRefresh()
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 812)
@@ -1741,6 +1766,7 @@ class MainActivity : Activity() {
     private fun renderTab(tab: String) {
         persistSubmissionDraft?.invoke()
         persistSubmissionDraft = null
+        activeSubmissionDraftKey = null
         metricValueViews.clear()
         content.removeAllViews()
         when (tab) {
@@ -2285,6 +2311,7 @@ class MainActivity : Activity() {
 
     private fun showNativeSubmissionForm(forceEpisode: Boolean = false) {
         val draftKey = if (forceEpisode) "episode_submission_$userId" else "submission_$userId"
+        activeSubmissionDraftKey = draftKey
         val savedDraft = runCatching { JSONObject(workDraftPrefs.getString(draftKey, "{}") ?: "{}") }.getOrDefault(JSONObject())
         val savedParentKey = savedDraft.optString("parentKey").takeIf { it.isNotBlank() }
         var preferredParent = if (forceEpisode) preferredEpisodeParentKey ?: savedParentKey else savedParentKey
@@ -2558,7 +2585,7 @@ class MainActivity : Activity() {
         form.addView(button("CHOOSE TRAILER VIDEO", { chooseSubmissionFile(trailerPickerCode, "video/*") }))
         form.addView(trailerStatus)
         form.addView(button("REMOVE TRAILER SELECTION", {
-            selectedTrailerUri = null; trailerStatus.text = "No trailer selected"; persistSubmissionDraft?.invoke()
+            selectedTrailerUri = null; trailerStatus.tag = null; trailerStatus.text = "No trailer selected"; persistSubmissionDraft?.invoke()
         }, true))
         form.addView(text("OPTIONAL VIDEO QUALITIES", 9f, redSoft, true).apply { setPadding(0, dp(14), 0, dp(3)) })
         val renditionStatus = mutableMapOf<String, TextView>()
@@ -2606,18 +2633,20 @@ class MainActivity : Activity() {
         requestedReleaseAt = savedDraft.optString("releaseAt").takeIf { it.isNotBlank() }
         if (!requestedReleaseAt.isNullOrBlank()) releaseDateStatus.text = "Preferred release date restored."
         fun restoreUri(value: String): Uri? = runCatching {
-            if (value.isBlank()) null else Uri.parse(value).also { contentResolver.openFileDescriptor(it, "r")?.close() }
+            // A document reference is enough to restore a draft. Do not open media
+            // providers or native codecs while rebuilding the screen.
+            if (value.isBlank()) null else Uri.parse(value)
         }.getOrNull()
         selectedPosterUri = restoreUri(savedDraft.optString("posterUri"))
         selectedBackdropUri = restoreUri(savedDraft.optString("backdropUri"))
         selectedVideoUri = restoreUri(savedDraft.optString("videoUri"))
         selectedTrailerUri = restoreUri(savedDraft.optString("trailerUri"))
-        selectedTrailerUri?.let { trailerFileStatus?.text = displayFile(it) }
+        selectedTrailerUri?.let { showPickedFile(it, trailerFileStatus, video = true) }
         selectedPublisherIntroUri = restoreUri(savedDraft.optString("publisherIntroUri"))
-        if (selectedPosterUri != null) posterFileStatus.text = displayFile(selectedPosterUri!!)
-        if (selectedBackdropUri != null) backdropFileStatus.text = displayFile(selectedBackdropUri!!)
-        if (selectedVideoUri != null) videoFileStatus.text = displayFile(selectedVideoUri!!)
-        if (selectedPublisherIntroUri != null) publisherIntroStatus.text = displayFile(selectedPublisherIntroUri!!)
+        selectedPosterUri?.let { showPickedFile(it, posterFileStatus) }
+        selectedBackdropUri?.let { showPickedFile(it, backdropFileStatus) }
+        selectedVideoUri?.let { showPickedFile(it, videoFileStatus, video = true) }
+        selectedPublisherIntroUri?.let { showPickedFile(it, publisherIntroStatus, video = true) }
         fun persistDraftNow() {
             val snapshot = JSONObject()
                 .put("title", titleInput.text.toString()).put("producer", producerInput.text.toString())
@@ -2687,8 +2716,8 @@ class MainActivity : Activity() {
             Toast.makeText(this, "Both images are required: poster WITH title (1000 × 1500 px, 2:3) and featured backdrop WITHOUT title (1920 × 1080 px, 16:9). Select both before creating the series.", Toast.LENGTH_LONG).show()
             return
         }
-        val posterMime = contentResolver.getType(poster) ?: ""
-        val backdropMime = contentResolver.getType(backdrop) ?: ""
+        val posterMime = fileMime(poster) ?: ""
+        val backdropMime = fileMime(backdrop) ?: ""
         if (posterMime !in listOf("image/jpeg", "image/png", "image/webp") || fileSize(poster) > 10L * 1024 * 1024) {
             Toast.makeText(this, "Poster artwork must be JPG, PNG or WebP and no larger than 10 MB.", Toast.LENGTH_LONG).show()
             return
@@ -2797,7 +2826,15 @@ class MainActivity : Activity() {
             type = mime
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
         }
-        startActivityForResult(intent, requestCode)
+        // Save the draft before Android backgrounds or recreates this activity.
+        persistSubmissionDraft?.invoke()
+        pickerDraftKey = activeSubmissionDraftKey
+        try {
+            startActivityForResult(intent, requestCode)
+        } catch (failure: Exception) {
+            pickerDraftKey = null
+            Toast.makeText(this, "Could not open the file picker. Please try again.", Toast.LENGTH_LONG).show()
+        }
     }
 
     @Deprecated("Deprecated by Android, retained for compatibility with the current minimal Activity project")
@@ -2815,14 +2852,33 @@ class MainActivity : Activity() {
             }
             return
         }
+        val targetDraft = pickerDraftKey
+        pickerDraftKey = null
         if (resultCode != RESULT_OK) {
             if (requestCode == replaceFeaturedBackdropPickerCode) featuredBackdropTarget = null
             return
         }
         val uri = data?.data ?: return
         try { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) {}
+        // Android can deliver the picker result before the restored activity has
+        // finished verifying its session and rendering the submission form.
+        val draftField = when (requestCode) {
+            videoPickerCode -> "videoUri"
+            trailerPickerCode -> "trailerUri"
+            posterPickerCode -> "posterUri"
+            backdropPickerCode -> "backdropUri"
+            publisherIntroPickerCode -> "publisherIntroUri"
+            else -> null
+        }
+        if (targetDraft != null && draftField != null && targetDraft != activeSubmissionDraftKey) {
+            val snapshot = runCatching { JSONObject(workDraftPrefs.getString(targetDraft, "{}") ?: "{}") }.getOrDefault(JSONObject())
+            workDraftPrefs.edit().putString(targetDraft, snapshot.put(draftField, uri.toString()).toString()).apply()
+            return
+        }
         editMediaPickerCodes.entries.firstOrNull { it.value == requestCode }?.let { entry ->
-            editMediaPickerResult?.invoke(entry.key, uri)
+            val callback = editMediaPickerResult
+            if (callback != null) callback(entry.key, uri)
+            else Toast.makeText(this, "The editor was closed. Reopen it and select the file again.", Toast.LENGTH_LONG).show()
             return
         }
         if (requestCode == replaceFeaturedBackdropPickerCode) {
@@ -2832,54 +2888,44 @@ class MainActivity : Activity() {
             return
         } else if (requestCode == seriesPosterPickerCode) {
             selectedSeriesPosterUri = uri
-            seriesCoverStatus?.text = displayFile(uri)
+            showPickedFile(uri, seriesCoverStatus)
             return
         } else if (requestCode == seriesBackdropPickerCode) {
             selectedSeriesBackdropUri = uri
-            seriesBackdropStatus?.text = displayFile(uri)
+            showPickedFile(uri, seriesBackdropStatus)
             return
         } else if (requestCode == publisherIntroPickerCode) {
             selectedPublisherIntroUri = uri
-            runOnUiThread { publisherIntroFileStatus?.text = displayFile(uri) }
+            showPickedFile(uri, publisherIntroFileStatus, video = true)
         } else if (requestCode == backdropPickerCode) {
             selectedBackdropUri = uri
-            if (::backdropFileStatus.isInitialized) backdropFileStatus.text = displayFile(uri)
+            if (::backdropFileStatus.isInitialized) showPickedFile(uri, backdropFileStatus)
         } else if (requestCode == posterPickerCode) {
             selectedPosterUri = uri
-            if (::posterFileStatus.isInitialized) posterFileStatus.text = displayFile(uri)
+            if (::posterFileStatus.isInitialized) showPickedFile(uri, posterFileStatus)
         } else if (requestCode == trailerPickerCode) {
             selectedTrailerUri = uri
-            trailerFileStatus?.text = displayFile(uri)
+            showPickedFile(uri, trailerFileStatus, video = true)
         } else if (requestCode == videoPickerCode) {
             selectedVideoUri = uri
-            if (::videoFileStatus.isInitialized) videoFileStatus.text = displayFile(uri) + " · Detecting orientation…"
-            thread {
-                val dimensions = runCatching { readVideoDimensions(uri) }.getOrNull()
-                runOnUiThread {
-                    if (selectedVideoUri == uri && ::videoFileStatus.isInitialized) {
-                        videoFileStatus.text = if (dimensions != null) {
-                            "${displayFile(uri)} · ${dimensions.orientation} (${dimensions.width}×${dimensions.height})" + if (dimensions.orientation == "Landscape") " · Landscape ready" else " · Auto landscape fit on upload"
-                        } else {
-                            displayFile(uri) + " · Orientation will be detected during upload"
-                        }
-                    }
-                }
-            }
+            // No metadata retriever, frame decode, file copy or preview on selection.
+            // Validate orientation later, when the user explicitly submits.
+            if (::videoFileStatus.isInitialized) showPickedFile(uri, videoFileStatus, video = true)
         } else if (requestCode == brandIntroPickerCode) {
             selectedBrandIntroUri = uri
-            runOnUiThread { brandIntroFileStatus?.text = displayFile(uri) }
+            showPickedFile(uri, brandIntroFileStatus, video = true)
         } else {
             renditionPickerCodes.entries.firstOrNull { it.value == requestCode }?.let { renditionUris[it.key] = uri }
             subtitlePickerCodes.entries.firstOrNull { it.value == requestCode }?.let {
                 subtitleUris[it.key] = uri
-                runOnUiThread { submissionSubtitleStatusViews[it.key]?.text = it.key + " subtitles selected: " + displayFile(uri) }
+                showPickedFile(uri, submissionSubtitleStatusViews[it.key], prefix = it.key + " subtitles selected: ")
             }
             audioPickerCodes.entries.firstOrNull { it.value == requestCode }?.let { audioUris[it.key] = uri }
             if (::posterFileStatus.isInitialized) {
                 val selected = renditionPickerCodes.entries.firstOrNull { it.value == requestCode }?.key
                     ?: subtitlePickerCodes.entries.firstOrNull { it.value == requestCode }?.key
                     ?: audioPickerCodes.entries.firstOrNull { it.value == requestCode }?.key
-                if (selected != null) Toast.makeText(this, "$selected track selected: " + displayFile(uri), Toast.LENGTH_SHORT).show()
+                if (selected != null) Toast.makeText(this, "$selected track selected.", Toast.LENGTH_SHORT).show()
             }
         }
         persistSubmissionDraft?.invoke()
@@ -2939,19 +2985,21 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun displayFile(uri: Uri): String {
-        var name = "Selected file"
-        var size = 0L
-        contentResolver.query(uri, null, null, null, null)?.use { cursor ->
-            val nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-            val sizeIndex = cursor.getColumnIndex(OpenableColumns.SIZE)
-            if (cursor.moveToFirst()) {
-                if (nameIndex >= 0) name = cursor.getString(nameIndex) ?: name
-                if (sizeIndex >= 0 && !cursor.isNull(sizeIndex)) size = cursor.getLong(sizeIndex)
+    private fun displayFile(uri: Uri): String = StudioDocumentInfo.displayName(contentResolver, uri)
+
+    private fun showPickedFile(uri: Uri, label: TextView?, video: Boolean = false, prefix: String = "") {
+        if (label == null) return
+        val suffix = if (video) " · Checked during upload" else ""
+        label.tag = uri
+        label.text = prefix + "File selected" + suffix
+        // Only ask for name and size off the UI thread. Providers may be slow,
+        // throw, or omit metadata (for example cloud-backed documents).
+        thread {
+            val description = displayFile(uri)
+            runOnUiThread {
+                if (!isDestroyed && !isFinishing && label.tag == uri) label.text = prefix + description + suffix
             }
         }
-        val mb = if (size > 0) " • %.1f MB".format(size / 1048576.0) else ""
-        return name + mb
     }
 
     private fun readVideoDimensions(uri: Uri): VideoDimensions {
@@ -2981,13 +3029,9 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun fileSize(uri: Uri): Long {
-        if (uri.scheme == "file") return uri.path?.let { File(it).length() } ?: -1L
-        contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { cursor ->
-            if (cursor.moveToFirst() && !cursor.isNull(0)) return cursor.getLong(0)
-        }
-        return -1L
-    }
+    private fun fileSize(uri: Uri): Long = StudioDocumentInfo.fileSize(contentResolver, uri)
+
+    private fun fileMime(uri: Uri): String? = runCatching { contentResolver.getType(uri) }.getOrNull()
 
     @UnstableApi
     private fun compressVideoForUpload(source: Uri, status: TextView, fitLandscape: Boolean = false): Uri {
@@ -3061,7 +3105,7 @@ class MainActivity : Activity() {
     }
 
     private fun uploadStudioObject(uri: Uri, objectPath: String, mimeOverride: String? = null): Pair<Int, String> {
-        val mime = mimeOverride ?: contentResolver.getType(uri) ?: "application/octet-stream"
+        val mime = mimeOverride ?: fileMime(uri) ?: "application/octet-stream"
         val encodedPath = objectPath.split("/").joinToString("/") {
             java.net.URLEncoder.encode(it, "UTF-8").replace("+", "%20")
         }
@@ -3074,17 +3118,23 @@ class MainActivity : Activity() {
         c.setRequestProperty("Content-Type", mime)
         c.setRequestProperty("x-upsert", "false")
         c.setRequestProperty("cache-control", "3600")
-        val length = fileSize(uri)
-        if (length > 0) c.setFixedLengthStreamingMode(length)
-        contentResolver.openInputStream(uri).use { input ->
-            if (input == null) throw Exception("The selected file could not be opened.")
-            c.outputStream.use { output -> input.copyTo(output, 64 * 1024) }
+        try {
+            val length = fileSize(uri)
+            // Without either streaming mode HttpURLConnection can buffer the
+            // entire request body in RAM if the provider does not report a size.
+            if (length > 0) c.setFixedLengthStreamingMode(length)
+            else c.setChunkedStreamingMode(64 * 1024)
+            contentResolver.openInputStream(uri).use { input ->
+                if (input == null) throw Exception("The selected file could not be opened. Select it again and retry.")
+                c.outputStream.use { output -> input.copyTo(output, 64 * 1024) }
+            }
+            val code = c.responseCode
+            val stream = if (code in 200..299) c.inputStream else c.errorStream
+            val response = stream?.bufferedReader()?.use { it.readText() } ?: ""
+            return code to response
+        } finally {
+            c.disconnect()
         }
-        val code = c.responseCode
-        val stream = if (code in 200..299) c.inputStream else c.errorStream
-        val response = stream?.bufferedReader()?.use { it.readText() } ?: ""
-        c.disconnect()
-        return code to response
     }
 
     private fun previewPrivateVideo(objectPath: String, title: String) {
@@ -3177,7 +3227,7 @@ class MainActivity : Activity() {
         val backdrop = selectedBackdropUri
         val video = selectedVideoUri
         val trailer = selectedTrailerUri
-        if (upload && trailer != null && (contentResolver.getType(trailer) !in listOf("video/mp4", "video/webm", "video/quicktime") || fileSize(trailer) > 2L * 1024 * 1024 * 1024)) {
+        if (upload && trailer != null && (fileMime(trailer) !in listOf("video/mp4", "video/webm", "video/quicktime") || fileSize(trailer) > 2L * 1024 * 1024 * 1024)) {
             status.text = "Trailer must be MP4, WebM or MOV and no larger than 2 GB."; return
         }
         if (upload && (poster == null || backdrop == null || (video == null && type != "series"))) {
@@ -3199,50 +3249,22 @@ class MainActivity : Activity() {
             if (posterSize > 10L * 1024 * 1024) { status.text = "Poster artwork must be 10 MB or smaller."; return }
             if (backdropSize > 10L * 1024 * 1024) { status.text = "Featured backdrop must be 10 MB or smaller."; return }
             if (videoSize > 2L * 1024 * 1024 * 1024) { status.text = "Selected video is too large to process on this device (maximum 2 GB)."; return }
-            val posterType = contentResolver.getType(poster) ?: ""
-            val backdropType = contentResolver.getType(backdrop) ?: ""
-            val videoType = video?.let { contentResolver.getType(it) } ?: ""
+            val posterType = fileMime(poster) ?: ""
+            val backdropType = fileMime(backdrop) ?: ""
+            val videoType = video?.let { fileMime(it) } ?: ""
             if (posterType !in listOf("image/jpeg", "image/png", "image/webp")) { status.text = "Poster artwork must be JPG, PNG or WebP."; return }
             if (backdropType !in listOf("image/jpeg", "image/png", "image/webp")) { status.text = "Featured backdrop must be JPG, PNG or WebP."; return }
             if (type != "series" && videoType !in listOf("video/mp4", "video/webm", "video/quicktime")) { status.text = "Video must be MP4, WebM or MOV."; return }
-            if (type != "series" && video != null) {
-                val expectedOrientation = if (type == "short_clip") "Portrait" else "Landscape"
-                val mainDimensions = runCatching { readVideoDimensions(video) }.getOrElse {
-                    status.text = "OAFLIX could not read this video's dimensions. Please choose a standard MP4, WebM or MOV file."
-                    return
-                }
-                if (type == "short_clip" && mainDimensions.orientation != expectedOrientation) {
-                    status.text = "Short Clips must be portrait (vertical). Please upload a vertical 9:16 video."
-                    return
-                }
-                for ((quality, renditionUri) in renditionUris) {
-                    val renditionDimensions = runCatching { readVideoDimensions(renditionUri) }.getOrElse {
-                        status.text = "OAFLIX could not read the $quality version's dimensions. Please choose another file."
-                        return
-                    }
-                    if (renditionDimensions.orientation != expectedOrientation) {
-                        status.text = "$quality version must also be $expectedOrientation to match the main video."
-                        return
-                    }
-                }
-                for ((language, audioUri) in audioUris) {
-                    val audioDimensions = runCatching { readVideoDimensions(audioUri) }.getOrElse {
-                        status.text = "OAFLIX could not read the $language alternate track's dimensions. Please choose another file."
-                        return
-                    }
-                    if (audioDimensions.orientation != expectedOrientation) {
-                        status.text = "$language alternate video must also be $expectedOrientation to match the main video."
-                        return
-                    }
-                }
-            }
             if (publisherIntro != null) {
-                val introMime = contentResolver.getType(publisherIntro) ?: ""
+                val introMime = fileMime(publisherIntro) ?: ""
                 if (introMime !in listOf("video/mp4", "video/webm", "video/quicktime") || fileSize(publisherIntro) > 2L * 1024 * 1024 * 1024) {
                     status.text = "Creator intro must be MP4, WebM or MOV and no larger than 2 GB."; return
                 }
             }
         }
+        val initialButtonLabels = actionButtons.map { it.text.toString() }
+        val selectedRenditions = renditionUris.toMap()
+        val selectedAudio = audioUris.toMap()
         submissionInProgress = true
         actionButtons.forEachIndexed { index, actionButton ->
             actionButton.isEnabled = false
@@ -3252,6 +3274,35 @@ class MainActivity : Activity() {
         status.setTextColor(muted)
         status.text = if (upload) "Submitting your submission… Please keep OAFLIX Studio open." else "Saving your draft…"
         thread {
+            // Check video metadata only when submitting, off the UI thread and
+            // before creating any server-side draft. Validation failure is retryable.
+            try {
+                if (upload && type != "series" && video != null) {
+                    runOnUiThread { status.text = "Checking selected video…" }
+                    val expectedOrientation = if (type == "short_clip") "Portrait" else "Landscape"
+                    val dimensions = readVideoDimensions(video)
+                    if (type == "short_clip" && dimensions.orientation != expectedOrientation)
+                        throw Exception("Short Clips must be portrait (vertical). Please upload a vertical 9:16 video.")
+                    for ((quality, uri) in selectedRenditions) {
+                        if (readVideoDimensions(uri).orientation != expectedOrientation)
+                            throw Exception("$quality version must also be $expectedOrientation to match the main video.")
+                    }
+                    for ((language, uri) in selectedAudio) {
+                        if (readVideoDimensions(uri).orientation != expectedOrientation)
+                            throw Exception("$language alternate video must also be $expectedOrientation to match the main video.")
+                    }
+                }
+            } catch (failure: Exception) {
+                runOnUiThread {
+                    submissionInProgress = false
+                    actionButtons.forEachIndexed { index, button ->
+                        button.isEnabled = true; button.alpha = 1f; button.text = initialButtonLabels[index]
+                    }
+                    status.setTextColor(red)
+                    status.text = friendlyErrorMessage(failure, "Could not read the selected video. Choose a readable MP4, WebM or MOV file and retry.")
+                }
+                return@thread
+            }
             try {
                 val payload = JSONObject()
                     .put("publisher_id", userId)
@@ -3282,11 +3333,11 @@ class MainActivity : Activity() {
                 if (upload) {
                     val basePath = "$userId/studio/$submissionId"
                     runOnUiThread { status.text = "Uploading cover artwork…" }
-                    val posterName = "poster." + (contentResolver.getType(poster!!) ?: "image/jpeg").substringAfter("/").replace("jpeg", "jpg")
+                    val posterName = "poster." + (fileMime(poster!!) ?: "image/jpeg").substringAfter("/").replace("jpeg", "jpg")
                     val (posterCode, posterRaw) = uploadStudioObject(poster, "$basePath/$posterName")
                     if (posterCode !in 200..299) throw Exception("Cover upload failed: " + posterRaw.take(180))
                     runOnUiThread { status.text = "Uploading featured backdrop…" }
-                    val backdropMime = contentResolver.getType(backdrop!!) ?: "image/jpeg"
+                    val backdropMime = fileMime(backdrop!!) ?: "image/jpeg"
                     val backdropExtension = when (backdropMime) { "image/png" -> "png"; "image/webp" -> "webp"; else -> "jpg" }
                     val backdropPath = "$basePath/backdrop.$backdropExtension"
                     val (backdropCode, backdropRaw) = uploadStudioObject(backdrop, backdropPath, backdropMime)
@@ -3305,7 +3356,7 @@ class MainActivity : Activity() {
                             if (wasCompressed) uploadVideo.path?.let { File(it).delete() }
                             throw Exception("The prepared upload no longer matches the required $requiredOrientation orientation. Please choose a different source video.")
                         }
-                        val uploadMime = if (wasCompressed) "video/mp4" else (contentResolver.getType(uploadVideo) ?: "video/mp4")
+                        val uploadMime = if (wasCompressed) "video/mp4" else (fileMime(uploadVideo) ?: "video/mp4")
                         runOnUiThread { status.text = "Uploading video (${"%.1f".format(fileSize(uploadVideo) / 1_000_000.0)} MB)… keep the app open." }
                         videoName = "video." + uploadMime.substringAfter("/").replace("quicktime", "mov")
                         val (videoCode, videoRaw) = uploadStudioObject(uploadVideo, "$basePath/$videoName", uploadMime)
@@ -3316,7 +3367,7 @@ class MainActivity : Activity() {
                     if (publisherIntro != null) {
                         val preparedIntro = compressVideoForUpload(publisherIntro, status)
                         val compressedIntro = preparedIntro != publisherIntro
-                        val introMime = if (compressedIntro) "video/mp4" else (contentResolver.getType(preparedIntro) ?: "video/mp4")
+                        val introMime = if (compressedIntro) "video/mp4" else (fileMime(preparedIntro) ?: "video/mp4")
                         val introExtension = introMime.substringAfter("/").replace("quicktime", "mov")
                         val introPath = "$basePath/creator-intro-${System.currentTimeMillis()}.$introExtension"
                         runOnUiThread { status.text = "Uploading your separate creator intro…" }
@@ -3351,7 +3402,7 @@ class MainActivity : Activity() {
                     }
                     renditionUris.forEach { (quality, uri) ->
                         val height = quality.removeSuffix("p").toInt()
-                        val mime = contentResolver.getType(uri) ?: "video/mp4"
+                        val mime = fileMime(uri) ?: "video/mp4"
                         if (fileSize(uri) > 45_000_000L) throw Exception("$quality video must be 45 MB or smaller.")
                         val name = "video-$quality." + mime.substringAfter("/").replace("quicktime", "mov")
                         runOnUiThread { status.text = "Uploading $quality version…" }
@@ -3388,7 +3439,7 @@ class MainActivity : Activity() {
                     val audioJson = JSONArray()
                     audioUris.forEach { (language, uri) ->
                         if (fileSize(uri) > 50L * 1024 * 1024) throw Exception("$language audio video must be 50 MB or smaller.")
-                        val mime = contentResolver.getType(uri) ?: "video/mp4"
+                        val mime = fileMime(uri) ?: "video/mp4"
                         val name = "audio-$language." + mime.substringAfter("/").replace("quicktime", "mov")
                         runOnUiThread { status.text = "Uploading $language alternate audio…" }
                         val (audioCode, raw) = uploadStudioObject(uri, "$basePath/$name")
@@ -3401,7 +3452,7 @@ class MainActivity : Activity() {
                         val prepared = compressVideoForUpload(trailer, status, fitLandscape = true)
                         val temporary = prepared != trailer
                         try {
-                            val mime = if (temporary) "video/mp4" else contentResolver.getType(prepared) ?: "video/mp4"
+                            val mime = if (temporary) "video/mp4" else fileMime(prepared) ?: "video/mp4"
                             val path = "$basePath/trailer.${mime.substringAfter("/").replace("quicktime", "mov")}"
                             runOnUiThread { status.text = "Uploading trailer…" }
                             val uploaded = uploadStudioObject(prepared, path, mime)
@@ -3439,14 +3490,16 @@ class MainActivity : Activity() {
                     status.text = if (upload) "Submission received. View My Submissions for its current review status." else "Draft saved. Open My Submissions to continue later."
                     workDraftPrefs.edit().remove(draftKey).apply()
                     persistSubmissionDraft = null
+                    activeSubmissionDraftKey = null
                     if (upload) {
                         selectedPosterUri = null; selectedVideoUri = null; selectedPublisherIntroUri = null; selectedBackdropUri = null
-                        selectedTrailerUri = null; trailerFileStatus?.text = "No trailer selected"
+                        selectedTrailerUri = null; trailerFileStatus?.tag = null; trailerFileStatus?.text = "No trailer selected"
                         if (::backdropFileStatus.isInitialized) backdropFileStatus.text = "No featured backdrop selected"
                         renditionUris.clear(); subtitleUris.clear(); audioUris.clear()
                         submissionSubtitleStatusViews.values.forEach { it.text = "Subtitle file: not added" }
+                        posterFileStatus.tag = null; videoFileStatus.tag = null; backdropFileStatus.tag = null
                         posterFileStatus.text = "No cover artwork selected"; videoFileStatus.text = "No video selected"
-                        publisherIntroFileStatus?.text = "No creator intro video selected."
+                        publisherIntroFileStatus?.tag = null; publisherIntroFileStatus?.text = "No creator intro video selected."
                         // The server has confirmed the saved submission; take the creator straight to its queue entry.
                         openTab("My Submissions")
                     }
@@ -3638,7 +3691,7 @@ class MainActivity : Activity() {
     }
 
     private fun replaceFeaturedBackdrop(movieId: String, folder: String, uri: Uri) {
-        val mime = contentResolver.getType(uri).orEmpty()
+        val mime = fileMime(uri).orEmpty()
         if (mime !in listOf("image/jpeg", "image/png", "image/webp") || fileSize(uri) !in 1L..(10L * 1024 * 1024)) {
             Toast.makeText(this, "Choose a JPG, PNG or WebP image up to 10 MB.", Toast.LENGTH_LONG).show()
             return
@@ -3990,7 +4043,7 @@ class MainActivity : Activity() {
             controls.add(pick); wrap.addView(pick)
             val current = text(if (value(key).isBlank()) "No uploaded file" else "Keep current file", 11f, muted)
             labels[key] = current; wrap.addView(current)
-            val clear = button("KEEP CURRENT", { chosen.remove(key); current.text = if (value(key).isBlank()) "No uploaded file" else "Keep current file" }, true)
+            val clear = button("KEEP CURRENT", { chosen.remove(key); current.tag = null; current.text = if (value(key).isBlank()) "No uploaded file" else "Keep current file" }, true)
             controls.add(clear); wrap.addView(clear)
         }
         picker("poster_path", "REPLACE TITLED POSTER", "image/*")
@@ -4004,7 +4057,10 @@ class MainActivity : Activity() {
         val dialog = AlertDialog.Builder(this).setTitle("Edit content")
             .setView(ScrollView(this).apply { addView(wrap) })
             .setNegativeButton("Cancel", null).setPositiveButton("Save changes", null).create()
-        editMediaPickerResult = { key, uri -> chosen[key] = uri; labels[key]?.text = displayFile(uri) }
+        editMediaPickerResult = { key, uri ->
+            chosen[key] = uri
+            showPickedFile(uri, labels[key], video = key in listOf("video_path", "trailer_path"))
+        }
         dialog.setOnDismissListener { editMediaPickerResult = null }
         dialog.setOnShowListener {
             val save = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
@@ -4027,7 +4083,7 @@ class MainActivity : Activity() {
                 episodeTitle?.let { patch.put("episode_title", it.text.toString().trim().ifBlank { JSONObject.NULL }) }
                 val replacements = chosen.toMap()
                 for ((key, uri) in replacements) {
-                    val mime = contentResolver.getType(uri)
+                    val mime = fileMime(uri)
                     val image = key in listOf("poster_path", "backdrop_path")
                     if (image && (mime !in listOf("image/jpeg", "image/png", "image/webp") || fileSize(uri) > 10L * 1024 * 1024)) {
                         progress.text = "Artwork must be JPG, PNG or WebP up to 10 MB."; return@setOnClickListener
@@ -4047,7 +4103,7 @@ class MainActivity : Activity() {
                             val prepared = if (image) uri else compressVideoForUpload(uri, progress, fitLandscape = key == "trailer_path" || value("content_type") != "short_clip")
                             val temporary = prepared != uri
                             try {
-                                val mime = if (temporary) "video/mp4" else contentResolver.getType(prepared) ?: (if (image) "image/jpeg" else "video/mp4")
+                                val mime = if (temporary) "video/mp4" else fileMime(prepared) ?: (if (image) "image/jpeg" else "video/mp4")
                                 val extension = mime.substringAfter("/").replace("quicktime", "mov").replace("jpeg", "jpg")
                                 val path = "$folder/${key.removeSuffix("_path")}-edit-${java.util.UUID.randomUUID()}.$extension"
                                 val result = uploadStudioObject(prepared, path, mime)
@@ -4211,7 +4267,7 @@ class MainActivity : Activity() {
         content.addView(button("REPLACE OFFICIAL OAFLIX INTRO",{
             val uri=selectedBrandIntroUri;val label=title.text.toString().trim()
             if(uri==null||label.isBlank()){Toast.makeText(this,"Choose a video and enter its title.",Toast.LENGTH_LONG).show();return@button}
-            val mime=contentResolver.getType(uri)?: ""
+            val mime=fileMime(uri)?: ""
             if(mime !in listOf("video/mp4","video/webm","video/quicktime")||fileSize(uri)>2L*1024*1024*1024){Toast.makeText(this,"Choose MP4, WebM or MOV up to 2 GB.",Toast.LENGTH_LONG).show();return@button}
             selectedBrandIntroUri=null;progress.text="Uploading and setting the new official intro…"
             thread{

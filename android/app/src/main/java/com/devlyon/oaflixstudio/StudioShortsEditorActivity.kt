@@ -52,6 +52,7 @@ class StudioShortsEditorActivity : Activity() {
     private var sourceUri: Uri? = null
     private var destinationUri: Uri? = null
     private var durationMs = 0L
+    private var preparingPreview = false
     private var transformer: Transformer? = null
     private var progressPoll: Runnable? = null
     private var outputFile: File? = null
@@ -85,6 +86,24 @@ class StudioShortsEditorActivity : Activity() {
         window.statusBarColor = bg
         window.navigationBarColor = bg
         buildScreen()
+        if (savedInstanceState != null) savedInstanceState.getString("short_source")?.let { saved ->
+            sourceUri = Uri.parse(saved)
+            durationMs = savedInstanceState.getLong("short_duration", 0L)
+            fileLabel.text = "Video selected"
+            startInput.setText(savedInstanceState.getString("short_start", "0"))
+            endInput.setText(savedInstanceState.getString("short_end", "0"))
+            portraitCrop.isChecked = savedInstanceState.getBoolean("short_portrait", true)
+            status.text = if (durationMs > 0L) "Video restored. Preview or export when ready." else "Video selected. Tap Load video preview to read duration."
+        }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        sourceUri?.let { outState.putString("short_source", it.toString()) }
+        outState.putLong("short_duration", durationMs)
+        outState.putString("short_start", startInput.text.toString())
+        outState.putString("short_end", endInput.text.toString())
+        outState.putBoolean("short_portrait", portraitCrop.isChecked)
+        super.onSaveInstanceState(outState)
     }
 
     private fun buildScreen() {
@@ -108,6 +127,7 @@ class StudioShortsEditorActivity : Activity() {
             layoutParams = LinearLayout.LayoutParams(-1, dp(220))
         }
         body.addView(preview)
+        body.addView(actionButton("LOAD VIDEO PREVIEW", false) { loadSelectedPreview() }, params(top = 8))
         body.addView(label("TRIM RANGE · SECONDS", 10f, red, true).apply { setPadding(0, dp(18), 0, dp(7)) })
         val range = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         startInput = edit("0")
@@ -162,15 +182,18 @@ class StudioShortsEditorActivity : Activity() {
 
     private fun chooseVideo() {
         if (exporting) return
-        startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-            addCategory(Intent.CATEGORY_OPENABLE)
-            type = "video/*"
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
-        }, pickRequest)
+        try {
+            startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "video/*"
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+            }, pickRequest)
+        } catch (_: Exception) { toast("Could not open the video picker. Please try again.") }
     }
 
     private fun requestDestination() {
         val source = sourceUri ?: run { toast("Choose a video first."); return }
+        if (durationMs <= 0L) { toast("Load the video preview first to check its duration."); return }
         val start = startInput.text.toString().toDoubleOrNull()
         val end = endInput.text.toString().toDoubleOrNull()
         if (start == null || end == null || start < 0 || end <= start || end * 1000.0 > durationMs) {
@@ -194,34 +217,65 @@ class StudioShortsEditorActivity : Activity() {
         when (requestCode) {
             pickRequest -> {
                 runCatching { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+                // Keep the URI, not a decoder or an in-memory video. Opening the
+                // preview is an explicit action, particularly on low-RAM devices.
+                runCatching { preview.stopPlayback() }
                 sourceUri = uri
-                val retriever = MediaMetadataRetriever()
-                try {
-                    retriever.setDataSource(this, uri)
-                    durationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
-                } catch (failure: Exception) {
-                    durationMs = 0L
-                } finally { retriever.release() }
-                if (durationMs <= 0L) {
-                    sourceUri = null
-                    toast("This video duration could not be read.")
-                    return
-                }
-                fileLabel.text = uri.lastPathSegment?.substringAfterLast('/') ?: "Selected video"
+                durationMs = 0L
+                preparingPreview = false
+                fileLabel.text = "Video selected"
                 startInput.setText("0")
-                endInput.setText("%.2f".format(java.util.Locale.US, durationMs / 1000.0))
-                preview.setMediaController(MediaController(this))
-                preview.setOnPreparedListener { player ->
-                    player.isLooping = true
-                    preview.start()
+                endInput.setText("0")
+                status.text = "Video selected. Tap Load video preview to read duration."
+                thread {
+                    val label = StudioDocumentInfo.displayName(contentResolver, uri)
+                    runOnUiThread { if (!isDestroyed && sourceUri == uri) fileLabel.text = label }
                 }
-                preview.setVideoURI(uri)
-                preview.seekTo(1)
-                status.text = "Video ready • " + "%.1f".format(java.util.Locale.US, durationMs / 1000.0) + " seconds"
             }
             saveRequest -> {
                 destinationUri = uri
                 beginExport()
+            }
+        }
+    }
+
+    private fun loadSelectedPreview() {
+        val uri = sourceUri ?: run { toast("Choose a video first."); return }
+        if (preparingPreview || exporting) return
+        preparingPreview = true
+        status.text = "Reading video duration…"
+        thread {
+            val duration = try {
+                val retriever = MediaMetadataRetriever()
+                try {
+                    retriever.setDataSource(this, uri)
+                    retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+                } finally { runCatching { retriever.release() } }
+            } catch (_: Exception) { 0L }
+            runOnUiThread {
+                if (isDestroyed || isFinishing || sourceUri != uri) return@runOnUiThread
+                preparingPreview = false
+                if (duration <= 0L) {
+                    status.text = "Could not read video duration. Choose another MP4 or try loading again."
+                    return@runOnUiThread
+                }
+                if (durationMs <= 0L) {
+                    startInput.setText("0")
+                    endInput.setText("%.2f".format(java.util.Locale.US, duration / 1000.0))
+                }
+                durationMs = duration
+                status.text = "Video ready • " + "%.1f".format(java.util.Locale.US, durationMs / 1000.0) + " seconds"
+                try {
+                    preview.setMediaController(MediaController(this))
+                    preview.setOnPreparedListener { player -> player.isLooping = true; preview.seekTo(1) }
+                    preview.setOnErrorListener { _, _, _ ->
+                        status.text = "Preview unavailable on this device. You can still try exporting the selected range."
+                        true
+                    }
+                    preview.setVideoURI(uri)
+                } catch (_: Exception) {
+                    status.text = "Preview unavailable. You can still try exporting the selected range."
+                }
             }
         }
     }
@@ -482,6 +536,7 @@ class StudioShortsEditorActivity : Activity() {
 
     override fun onDestroy() {
         stopProgressPolling()
+        runCatching { preview.stopPlayback() }
         if (exporting) runCatching { transformer?.cancel() }
         outputFile?.delete()
         super.onDestroy()
