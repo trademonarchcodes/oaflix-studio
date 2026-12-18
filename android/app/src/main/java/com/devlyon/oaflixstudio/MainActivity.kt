@@ -253,6 +253,8 @@ class MainActivity : Activity() {
     private lateinit var videoFileStatus: TextView
     private val posterPickerCode = 4101
     private val backdropPickerCode = 4107
+    private val replaceFeaturedBackdropPickerCode = 4204
+    private var featuredBackdropTarget: Pair<String, String>? = null
     private val videoPickerCode = 4102
     private val renditionPickerCodes = mapOf("1080p" to 4103, "720p" to 4104, "480p" to 4105, "360p" to 4106)
     private val subtitlePickerCodes = mapOf("English" to 4110, "French" to 4111, "Yoruba" to 4112, "Spanish" to 4113)
@@ -491,7 +493,7 @@ class MainActivity : Activity() {
         if (auth && token.isNotBlank()) c.setRequestProperty("Authorization", "Bearer $token")
         if (body != null) {
             c.doOutput = true; c.setRequestProperty("Content-Type", "application/json")
-            if (method == "POST" && path.startsWith("/rest/v1/") && path.contains("?select=")) {
+            if (method in listOf("POST", "PATCH") && path.startsWith("/rest/v1/") && (path.contains("?select=") || path.contains("&select="))) {
                 c.setRequestProperty("Prefer", "return=representation")
             }
             c.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
@@ -2744,9 +2746,7 @@ class MainActivity : Activity() {
                         val backdropPath = "$basePath/backdrop.$backdropExtension"
                         val (backdropCode, backdropRaw) = uploadStudioObject(backdrop, backdropPath, backdropMime)
                         if (backdropCode !in 200..299) throw Exception("Series featured backdrop upload failed: " + backdropRaw.take(160))
-                        val (savedCode, savedRaw) = request("/rest/v1/movie_submissions?id=eq.$id", "PATCH",
-                            JSONObject().put("poster_path", "$basePath/poster.$extension").put("backdrop_path", backdropPath).put("status", "pending"))
-                        if (savedCode !in 200..299) throw Exception("Series was created but its artwork could not be saved: " + savedRaw.take(160))
+                        finishSubmissionForReview(id, JSONObject().put("poster_path", "$basePath/poster.$extension").put("backdrop_path", backdropPath).put("status", "pending"))
                         runOnUiThread {
                             seriesCreationInProgress = false
                             submit.text = "SUBMITTED ✓"
@@ -2785,10 +2785,18 @@ class MainActivity : Activity() {
     @Deprecated("Deprecated by Android, retained for compatibility with the current minimal Activity project")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (resultCode != RESULT_OK) return
+        if (resultCode != RESULT_OK) {
+            if (requestCode == replaceFeaturedBackdropPickerCode) featuredBackdropTarget = null
+            return
+        }
         val uri = data?.data ?: return
         try { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) {}
-        if (requestCode == seriesPosterPickerCode) {
+        if (requestCode == replaceFeaturedBackdropPickerCode) {
+            val target = featuredBackdropTarget
+            featuredBackdropTarget = null
+            if (target != null) replaceFeaturedBackdrop(target.first, target.second, uri)
+            return
+        } else if (requestCode == seriesPosterPickerCode) {
             selectedSeriesPosterUri = uri
             seriesCoverStatus?.text = displayFile(uri)
             return
@@ -3015,6 +3023,30 @@ class MainActivity : Activity() {
             } catch (e: Exception) { runOnUiThread { Toast.makeText(this, friendlyErrorMessage(e, "Could not open the secure video preview."), Toast.LENGTH_LONG).show() } }
         }
     }
+    // A successful PATCH response or a matching server row is the only signal that review submission finished.
+    private fun finishSubmissionForReview(id: String, update: JSONObject) {
+        var failure: Exception? = null
+        try {
+            val (code, body) = request("/rest/v1/movie_submissions?id=eq.$id&select=id,status", "PATCH", update)
+            if (code in 200..299) {
+                val row = runCatching { JSONArray(body).optJSONObject(0) }.getOrNull()
+                if (row != null && row.optString("id") == id && row.optString("status") in listOf("pending", "approved", "rejected")) return
+            } else failure = Exception("Could not enter review: " + body.take(180))
+        } catch (e: Exception) { failure = e }
+        // A timeout after the server commits must not show a false failure or encourage duplicate uploads.
+        repeat(2) { attempt ->
+            if (attempt > 0) Thread.sleep(500)
+            val verified = runCatching {
+                val (code, raw) = request("/rest/v1/movie_submissions?id=eq.$id&select=id,status")
+                code in 200..299 && JSONArray(raw).optJSONObject(0)?.let {
+                    it.optString("id") == id && it.optString("status") in listOf("pending", "approved", "rejected")
+                } == true
+            }.getOrDefault(false)
+            if (verified) return
+        }
+        throw failure ?: Exception("This upload has not been confirmed in the review queue.")
+    }
+
     private fun saveNativeSubmission(
         titleInput: EditText, producerInput: EditText, directorInput: EditText,
         runtimeInput: EditText, introStartInput: EditText, introEndInput: EditText, contentWarningsInput: EditText, synopsisInput: EditText, genresInput: EditText,
@@ -3168,7 +3200,7 @@ class MainActivity : Activity() {
                     val backdropPath = "$basePath/backdrop.$backdropExtension"
                     val (backdropCode, backdropRaw) = uploadStudioObject(backdrop, backdropPath, backdropMime)
                     if (backdropCode !in 200..299) throw Exception("Featured backdrop upload failed: " + backdropRaw.take(180))
-                    val (backdropSaveCode, backdropSaveRaw) = request("/rest/v1/movie_submissions?id=eq.$submissionId", "PATCH", JSONObject().put("backdrop_path", backdropPath))
+                    val (backdropSaveCode, backdropSaveRaw) = request("/rest/v1/movie_submissions?id=eq.$submissionId", "PATCH", JSONObject().put("poster_path", "$basePath/$posterName").put("backdrop_path", backdropPath))
                     if (backdropSaveCode !in 200..299) throw Exception("Backdrop uploaded but could not be linked to the submission: " + backdropSaveRaw.take(180))
                     var videoName: String? = null
                     var uploadedVideoDimensions: VideoDimensions? = null
@@ -3277,23 +3309,33 @@ class MainActivity : Activity() {
                         .put("intro_id", uploadedPublisherIntroId ?: introId ?: JSONObject.NULL)
                         .put("playback_sources", renditionJson)
                         .put("subtitle_tracks", subtitleJson).put("audio_tracks", audioJson).put("status", "pending")
-                    val (updateCode, updateRaw) = request("/rest/v1/movie_submissions?id=eq.$submissionId", "PATCH", update)
-                    if (updateCode !in 200..299) throw Exception("Files uploaded but submission could not enter review: " + updateRaw.take(180))
+                    runOnUiThread {
+                        status.text = "All files uploaded. Confirming submission…"
+                        actionButtons.lastOrNull()?.text = "FINALIZING…"
+                    }
+                    finishSubmissionForReview(submissionId, update)
                 }
                 runOnUiThread {
                     submissionInProgress = false
-                    actionButtons.forEachIndexed { index, actionButton ->
+                    actionButtons.forEach { actionButton ->
                         actionButton.isEnabled = false
                         actionButton.alpha = 0.72f
-                        if (upload && index == 1) actionButton.text = "SUBMITTED ✓"
-                        if (!upload && index == 0) actionButton.text = "DRAFT SAVED ✓"
                     }
+                    val completedButton = if (upload) actionButtons.lastOrNull() else actionButtons.firstOrNull()
+                    completedButton?.apply {
+                        text = if (upload) "SUBMITTED ✓ · VIEW MY SUBMISSIONS" else "DRAFT SAVED ✓ · VIEW MY SUBMISSIONS"
+                        isEnabled = true
+                        alpha = 1f
+                        setOnClickListener { openTab("My Submissions") }
+                    }
+                    Toast.makeText(this, if (upload) "Submission received. Check My Submissions for review status." else "Draft saved.", Toast.LENGTH_LONG).show()
                     status.setTextColor(Color.rgb(110, 220, 150))
-                    status.text = if (upload) "Success! Your submission has been received and is now awaiting review." else "Success! Your draft has been saved. You can find it in your Library."
+                    status.text = if (upload) "Submission received. View My Submissions for its current review status." else "Draft saved. Open My Submissions to continue later."
                     workDraftPrefs.edit().remove(draftKey).apply()
                     persistSubmissionDraft = null
                     if (upload) {
-                        selectedPosterUri = null; selectedVideoUri = null; selectedPublisherIntroUri = null
+                        selectedPosterUri = null; selectedVideoUri = null; selectedPublisherIntroUri = null; selectedBackdropUri = null
+                        if (::backdropFileStatus.isInitialized) backdropFileStatus.text = "No featured backdrop selected"
                         renditionUris.clear(); subtitleUris.clear(); audioUris.clear()
                         submissionSubtitleStatusViews.values.forEach { it.text = "Subtitle file: not added" }
                         posterFileStatus.text = "No cover artwork selected"; videoFileStatus.text = "No video selected"
@@ -3306,11 +3348,13 @@ class MainActivity : Activity() {
                     actionButtons.forEach { it.isEnabled = false; it.alpha = 0.72f }
                     actionButtons.lastOrNull()?.apply {
                         isEnabled = true
+                        alpha = 1f
                         text = "CHECK MY SUBMISSIONS"
                         setOnClickListener { openTab("My Submissions") }
                     }
                     status.setTextColor(red)
-                    status.text = friendlyErrorMessage(e, "We couldn't confirm that your submission went through. Check My Submissions before trying again.")
+                    status.text = friendlyErrorMessage(e, "The upload has not been confirmed. Check My Submissions before trying again.");
+                    Toast.makeText(this, "Check My Submissions before retrying to avoid duplicates.", Toast.LENGTH_LONG).show()
                 }
             }
         }
@@ -3427,7 +3471,18 @@ class MainActivity : Activity() {
                                         }.show()
                                 }, true))
                             }
-                            if (!archived) tile.addView(button("EDIT TITLE & METADATA", { showEditPublishedMovie(row) }, true))
+                            if (!archived) {
+                                tile.addView(button("EDIT TITLE & METADATA", { showEditPublishedMovie(row) }, true))
+                                tile.addView(button("REPLACE FEATURED BACKDROP (NO TITLE)", {
+                                    val folder = row.optString("submission_id").takeIf { it.isNotBlank() && it != "null" } ?: id
+                                    AlertDialog.Builder(this).setTitle("Replace featured backdrop?")
+                                        .setMessage("Select a clean landscape image WITHOUT title or text. Your titled poster and video will stay unchanged.")
+                                        .setNegativeButton("Cancel", null).setPositiveButton("Choose image") { _, _ ->
+                                            featuredBackdropTarget = id to folder
+                                            chooseSubmissionFile(replaceFeaturedBackdropPickerCode, "image/*")
+                                        }.show()
+                                }))
+                            }
                             if (!archived && isSuperAdmin) {
                                 val featuredNow = row.optBoolean("is_featured", false)
                                 tile.addView(button(if (featuredNow) "REMOVE FROM FEATURED" else "FEATURE ON OAFLIX", {
@@ -3468,6 +3523,38 @@ class MainActivity : Activity() {
                     resultCount.text = "CATALOGUE UNAVAILABLE"
                     results.addView(text("Published content unavailable: " + (friendlyErrorMessage(e, "")), 12f, red))
                 }
+            }
+        }
+    }
+
+    private fun replaceFeaturedBackdrop(movieId: String, folder: String, uri: Uri) {
+        val mime = contentResolver.getType(uri).orEmpty()
+        if (mime !in listOf("image/jpeg", "image/png", "image/webp") || fileSize(uri) !in 1L..(10L * 1024 * 1024)) {
+            Toast.makeText(this, "Choose a JPG, PNG or WebP image up to 10 MB.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        runCatching { contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it, null, bounds) } }
+        if (bounds.outWidth <= bounds.outHeight || bounds.outHeight <= 0) {
+            Toast.makeText(this, "The featured image must be landscape (16:9 recommended).", Toast.LENGTH_LONG).show()
+            return
+        }
+        Toast.makeText(this, "Uploading replacement featured image…", Toast.LENGTH_SHORT).show()
+        thread {
+            try {
+                val ext = when (mime) { "image/png" -> "png"; "image/webp" -> "webp"; else -> "jpg" }
+                val path = "$userId/studio/$folder/featured-backdrop-${java.util.UUID.randomUUID()}.$ext"
+                val (uploadCode, uploadRaw) = uploadStudioObject(uri, path, mime)
+                if (uploadCode !in 200..299) throw Exception(uploadRaw)
+                val (code, raw) = request("/rest/v1/rpc/studio_replace_featured_backdrop", "POST", JSONObject()
+                    .put("p_movie_id", movieId).put("p_backdrop_path", path))
+                if (code !in 200..299) throw Exception(raw)
+                runOnUiThread {
+                    Toast.makeText(this, "Clean featured image saved. Poster and video are unchanged.", Toast.LENGTH_LONG).show()
+                    if (currentTab == "Library") openTab("Library")
+                }
+            } catch (e: Exception) {
+                runOnUiThread { Toast.makeText(this, friendlyErrorMessage(e, "Could not replace featured image."), Toast.LENGTH_LONG).show() }
             }
         }
     }

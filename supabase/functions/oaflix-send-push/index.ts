@@ -38,6 +38,31 @@ async function adminRequest(path: string, init: RequestInit = {}) {
   });
 }
 
+// Sign only the uploaded titled poster. Keep the private media bucket private.
+async function signNotificationPoster(path: unknown): Promise<string | null> {
+  if (typeof path !== "string" || !path || path.startsWith("/") || path.split("/").some(p => !p || p === "." || p === "..")) return null;
+  try {
+    const encoded = path.split("/").map(encodeURIComponent).join("/");
+    const response = await fetch(`${SUPABASE_URL}/storage/v1/object/sign/oaflix-media/${encoded}`, {
+      method: "POST",
+      headers: { apikey: SERVICE_ROLE_KEY, Authorization: `Bearer ${SERVICE_ROLE_KEY}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ expiresIn: 43200 }),
+      signal: AbortSignal.timeout(4500),
+    });
+    if (!response.ok) return null;
+    const result = await response.json();
+    const signed = result.signedURL ?? result.signedUrl;
+    if (typeof signed !== "string" || !signed) return null;
+    const url = signed.startsWith("https://") ? new URL(signed)
+      : new URL(signed.startsWith("/storage/v1/") ? signed : "/storage/v1/" + signed.replace(/^\//, ""), SUPABASE_URL);
+    if (url.protocol !== "https:" || url.origin !== new URL(SUPABASE_URL).origin || !url.pathname.startsWith("/storage/v1/object/sign/oaflix-media/")) return null;
+    return url.href.length <= 1700 ? url.href : null;
+  } catch {
+    // Artwork failure must never stop the underlying release notification.
+    return null;
+  }
+}
+
 function base64Url(input: string | Uint8Array): string {
   const bytes = typeof input === "string" ? new TextEncoder().encode(input) : input;
   let binary = "";
@@ -134,14 +159,15 @@ Deno.serve(async (request: Request) => {
 
   try {
     let notificationBody = item.body;
+    let posterPath: string | null = null;
     if (item.app_id === "viewer" && item.movie_id) {
       const movieResponse = await adminRequest(
-        `movies?id=eq.${encodeURIComponent(item.movie_id)}&select=is_published,moderation_status,release_date,content_type,parent_content_id&limit=1`,
+        `movies?id=eq.${encodeURIComponent(item.movie_id)}&select=is_published,moderation_status,release_date,content_type,parent_content_id,poster_path,archived_at&limit=1`,
       );
       if (!movieResponse.ok) throw new Error("Could not verify the published Viewer title.");
       const movieRows = await movieResponse.json();
       const movie = movieRows[0];
-      if (!movie || movie.is_published !== true || movie.moderation_status !== "approved") {
+      if (!movie || movie.archived_at || movie.is_published !== true || movie.moderation_status !== "approved") {
         await updateQueue(queueId, { status: "skipped", last_error: "Title is no longer published and approved.", dispatched_at: new Date().toISOString() });
         return json({ status: "skipped", reason: "title_not_published" });
       }
@@ -169,8 +195,16 @@ Deno.serve(async (request: Request) => {
           return json({ status: "rescheduled", scheduled_for: parent.release_date, reason: "parent_series_embargo" });
         }
       }
-      // New releases and featured titles are broadcast to Viewer devices.
-      // Individual release reminders remain tied to the viewer's Remind Me subscription.
+      // Approval announcements are inbox-only. Actual release pushes are generated
+      // separately for explicit Remind Me subscriptions at release time.
+      if (item.notification_type === "new_release") {
+        await updateQueue(queueId, {
+          status: "skipped",
+          last_error: "Approval announcement; release pushes are opt-in only.",
+          dispatched_at: new Date().toISOString(),
+        });
+        return json({ status: "skipped", reason: "announcement_not_release_reminder" });
+      }
       if (item.notification_type === "release_reminder") {
         const reminderResponse = await adminRequest(
           `movie_reminders?movie_id=eq.${encodeURIComponent(item.movie_id)}&user_id=eq.${encodeURIComponent(item.user_id)}&select=movie_id&limit=1`,
@@ -186,13 +220,14 @@ Deno.serve(async (request: Request) => {
           return json({ status: "skipped", reason: "reminder_cancelled" });
         }
       }
-      notificationBody = item.notification_type === "featured"
-        ? "Featured on OAFLIX: discover this title now."
-        : (movie.content_type === "episode" ? "A new episode is now available to watch." : "A new title is now available to watch.");
+      posterPath = movie.poster_path ?? null;
+      notificationBody = movie.content_type === "episode"
+        ? "A new episode is now available to watch."
+        : "A new title is now available to watch.";
     }
 
     const category = item.app_id === "viewer"
-      ? (["new_release", "release_reminder"].includes(item.notification_type) ? "new_releases" : item.notification_type === "featured" ? "featured_titles" : item.notification_type)
+      ? (["new_release", "release_reminder"].includes(item.notification_type) ? "new_releases" : item.notification_type)
       : "studio_updates";
     const preferenceResponse = await adminRequest(
       `push_notification_preferences?user_id=eq.${encodeURIComponent(item.user_id)}&app_id=eq.${item.app_id}&category=eq.${encodeURIComponent(category)}&select=enabled&limit=1`,
@@ -214,6 +249,18 @@ Deno.serve(async (request: Request) => {
       return json({ status: "skipped", reason: "no_devices" });
     }
 
+    // Studio publication alerts may use the creator's own titled poster.
+    if (item.app_id === "studio" && ["submission_approved", "submission_published"].includes(item.notification_type)
+      && item.entity_type === "movie_submission" && item.entity_id) {
+      try {
+        const response = await adminRequest(`movie_submissions?id=eq.${encodeURIComponent(item.entity_id)}&publisher_id=eq.${encodeURIComponent(item.user_id)}&select=poster_path,archived_at,status&limit=1`);
+        if (response.ok) {
+          const rows = await response.json();
+          if (rows[0] && !rows[0].archived_at && ["approved", "published"].includes(rows[0].status)) posterPath = rows[0].poster_path ?? null;
+        }
+      } catch { /* Text alerts are still useful if the artwork is unavailable. */ }
+    }
+    const imageUrl = await signNotificationPoster(posterPath);
     const accessToken = await firebaseAccessToken();
     const data: Record<string, string> = {
       app_id: item.app_id,
@@ -226,6 +273,10 @@ Deno.serve(async (request: Request) => {
     if (item.entity_type) data.entity_type = item.entity_type;
     if (item.entity_id) data.entity_id = item.entity_id;
     if (item.target_tab) data.target_tab = item.target_tab;
+    if (imageUrl) data.notification_image_url = imageUrl;
+    // Artwork-bearing messages are rendered by the Android service, including when the app is backgrounded.
+    // Android can then downsample large private poster files instead of relying on FCM’s 1 MB image limit.
+    const renderInApp = (item.app_id === "viewer" && !!item.movie_id) || !!imageUrl;
 
     let sent = 0;
     let failed = 0;
@@ -241,14 +292,16 @@ Deno.serve(async (request: Request) => {
           body: JSON.stringify({
             message: {
               token: device.fcm_token,
-              notification: { title: item.title, body: notificationBody },
+              ...(renderInApp ? {} : { notification: { title: item.title, body: notificationBody } }),
               data,
               android: {
                 priority: "HIGH",
-                notification: {
-                  channel_id: item.app_id === "viewer" ? "oaflix_releases" : "oaflix_studio_updates",
-                  sound: "default",
-                },
+                ...(renderInApp ? { ttl: "21600s" } : {
+                  notification: {
+                    channel_id: item.app_id === "viewer" ? "oaflix_releases_v2" : "oaflix_studio_updates_v2",
+                    sound: "default",
+                  },
+                }),
               },
             },
           }),
