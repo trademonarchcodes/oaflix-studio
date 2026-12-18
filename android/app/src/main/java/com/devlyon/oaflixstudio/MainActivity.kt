@@ -3340,6 +3340,8 @@ class MainActivity : Activity() {
                         submissionSubtitleStatusViews.values.forEach { it.text = "Subtitle file: not added" }
                         posterFileStatus.text = "No cover artwork selected"; videoFileStatus.text = "No video selected"
                         publisherIntroFileStatus?.text = "No creator intro video selected."
+                        // The server has confirmed the saved submission; take the creator straight to its queue entry.
+                        openTab("My Submissions")
                     }
                 }
             } catch (e: Exception) {
