@@ -1693,6 +1693,8 @@ class MainActivity : Activity() {
         content.removeAllViews()
         guideCompletions.clear()
         activeGuides.clear()
+        featureSpotlight?.remove()
+        featureSpotlight = null
         when (tab) {
             "Overview" -> renderReferenceOverview()
             "Library" -> {
@@ -1903,6 +1905,7 @@ class MainActivity : Activity() {
 
     // Contextual, optional guidance: never triggers a submission or moderation action.
     private val guideCompletions = mutableMapOf<String, () -> Unit>()
+    private var featureSpotlight: FeatureSpotlight? = null
     private val activeGuides = mutableSetOf<String>()
 
     private fun completeFeatureGuide(id: String) { guideCompletions[id]?.invoke() }
@@ -1911,39 +1914,44 @@ class MainActivity : Activity() {
         val seen = getSharedPreferences("oaflix_feature_hints_v1", MODE_PRIVATE)
         val first = !seen.getBoolean(id, false)
         seen.edit().putBoolean(id, true).apply()
-        val original = target.background
         val card = column().apply { setPadding(dp(10), dp(7), dp(10), dp(7)); background = surface(panel, Color.rgb(67, 48, 53)) }
-        val head = button("Help: $title", {}, false)
         val body = column()
+        val head = button("Help: $title", {}, false)
         body.addView(text(detail, 12f, muted))
-        val feedback = text("", 12f, redSoft, true)
-        body.addView(feedback)
-        val practice = button("TRY IT", {}, false)
-        body.addView(practice)
-        card.addView(head)
-        card.addView(body)
-        body.visibility = if (first) View.VISIBLE else View.GONE
-        fun stop(message: String = "") {
-            activeGuides.remove(id)
-            target.background = original
-            feedback.text = message
-            practice.text = "TRY IT"
-        }
-        head.setOnClickListener {
-            if (body.visibility == View.VISIBLE) { stop(); body.visibility = View.GONE }
-            else body.visibility = View.VISIBLE
-        }
-        practice.setOnClickListener {
-            if (id in activeGuides) stop()
-            else {
+        body.addView(button("TRY IT", {
+            featureSpotlight?.remove()
+            val host = window.decorView as? android.view.ViewGroup
+            if (host != null) {
+                target.requestRectangleOnScreen(android.graphics.Rect(0, 0, target.width, target.height), true)
+                val overlay = FeatureSpotlight(host, {
+                    if (!target.isShown || !target.isAttachedToWindow) null else {
+                        val location = IntArray(2)
+                        target.getLocationInWindow(location)
+                        android.graphics.RectF(location[0].toFloat(), location[1].toFloat(), (location[0] + target.width).toFloat(), (location[1] + target.height).toFloat())
+                    }
+                }, title, instruction, redSoft) {
+                    featureSpotlight?.remove()
+                    featureSpotlight = null
+                    activeGuides.clear()
+                }
+                featureSpotlight = overlay
+                activeGuides.clear()
                 activeGuides.add(id)
-                feedback.text = instruction
-                target.background = surface(panel, redSoft)
-                practice.text = "STOP PRACTICE"
-                target.requestFocus()
+                guideCompletions[id] = { if (featureSpotlight === overlay) overlay.finishAction() }
+                target.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+                    override fun onViewAttachedToWindow(v: View) {}
+                    override fun onViewDetachedFromWindow(v: View) {
+                        v.removeOnAttachStateChangeListener(this)
+                        guideCompletions.remove(id)
+                        if (featureSpotlight === overlay) { overlay.remove(); featureSpotlight = null }
+                    }
+                })
+                overlay.install()
             }
-        }
-        guideCompletions[id] = { if (id in activeGuides) stop("Action completed. Continue at your own pace.") }
+        }, false))
+        card.addView(head); card.addView(body)
+        body.visibility = if (first) View.VISIBLE else View.GONE
+        head.setOnClickListener { body.visibility = if (body.visibility == View.VISIBLE) View.GONE else View.VISIBLE }
         parent.addView(card, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(7); bottomMargin = dp(7) })
     }
 
