@@ -1691,6 +1691,8 @@ class MainActivity : Activity() {
         activeSubmissionDraftKey = null
         metricValueViews.clear()
         content.removeAllViews()
+        guideCompletions.clear()
+        activeGuides.clear()
         when (tab) {
             "Overview" -> renderReferenceOverview()
             "Library" -> {
@@ -1755,6 +1757,7 @@ class MainActivity : Activity() {
             }
             "More" -> renderMore()
             "Settings" -> renderSettings()
+            "Help Centre" -> renderHelpCentre()
             "Analyst" -> {
                 addSubpageBackButton()
                 heading("OAFLIX Analyst", "Your dedicated video intelligence workspace.")
@@ -1897,6 +1900,68 @@ class MainActivity : Activity() {
         }
     }
 
+
+    // Contextual, optional guidance: never triggers a submission or moderation action.
+    private val guideCompletions = mutableMapOf<String, () -> Unit>()
+    private val activeGuides = mutableSetOf<String>()
+
+    private fun completeFeatureGuide(id: String) { guideCompletions[id]?.invoke() }
+
+    private fun addFeatureGuide(parent: LinearLayout, id: String, title: String, detail: String, instruction: String, target: View) {
+        val seen = getSharedPreferences("oaflix_feature_hints_v1", MODE_PRIVATE)
+        val first = !seen.getBoolean(id, false)
+        seen.edit().putBoolean(id, true).apply()
+        val original = target.background
+        val card = column().apply { setPadding(dp(10), dp(7), dp(10), dp(7)); background = surface(panel, Color.rgb(67, 48, 53)) }
+        val head = button("Help: $title", {}, false)
+        val body = column()
+        body.addView(text(detail, 12f, muted))
+        val feedback = text("", 12f, redSoft, true)
+        body.addView(feedback)
+        val practice = button("TRY IT", {}, false)
+        body.addView(practice)
+        card.addView(head)
+        card.addView(body)
+        body.visibility = if (first) View.VISIBLE else View.GONE
+        fun stop(message: String = "") {
+            activeGuides.remove(id)
+            target.background = original
+            feedback.text = message
+            practice.text = "TRY IT"
+        }
+        head.setOnClickListener {
+            if (body.visibility == View.VISIBLE) { stop(); body.visibility = View.GONE }
+            else body.visibility = View.VISIBLE
+        }
+        practice.setOnClickListener {
+            if (id in activeGuides) stop()
+            else {
+                activeGuides.add(id)
+                feedback.text = instruction
+                target.background = surface(panel, redSoft)
+                practice.text = "STOP PRACTICE"
+                target.requestFocus()
+            }
+        }
+        guideCompletions[id] = { if (id in activeGuides) stop("Action completed. Continue at your own pace.") }
+        parent.addView(card, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(7); bottomMargin = dp(7) })
+    }
+
+    private fun renderHelpCentre() {
+        addSubpageBackButton()
+        heading("Help Centre", "Browse explanations and open the tools you use. Guidance is optional.")
+        if (isCreator || isSuperAdmin) {
+            actionTile("?", "Prepare a submission", "Choose type, metadata, separate poster and backdrop, and your main video. File-picker practice is available inside Upload Content.", "Submit")
+            actionTile("?", "Series & episodes", "Create the parent series and its seasons, then upload episodes under the correct parent.", "Series")
+        }
+        if (isModerator || isSuperAdmin)
+            actionTile("?", "Review content", "Open the review queue, inspect metadata and preview private media before making an intentional decision. No examples approve or reject content.", "Reviews")
+        if (isCreator) actionTile("?", "Track submissions", "See drafts, pending reviews and decisions for your own projects.", "My Submissions")
+        actionTile("?", "Notifications", "Open your inbox for review decisions and workspace alerts.", "Notifications")
+        actionTile("?", "Analyst preparation", "Use Analyst to inspect videos and prepare subtitles or clips before explicitly uploading them.", "Analyst")
+        actionTile("?", "Settings", "Return to account preferences, notification controls and updates.", "Settings")
+    }
+
     private fun renderMore() {
         addSubpageBackButton()
         heading("More", "Your role-based tools, account controls and additional Studio workspaces.")
@@ -1929,6 +1994,7 @@ class MainActivity : Activity() {
     private fun renderSettings() {
         addSubpageBackButton()
         heading("Settings", "Your account, security, notifications and app preferences.")
+        actionTile("?", "Help Centre", "Feature explanations and optional hands-on guidance", "Help Centre")
         sectionLabel("ACCOUNT")
         actionTile("♙", "Account profile", "View your signed-in identity and Studio role", "Account Profile")
         actionTile("◷", "Creator performance", "Your Studio activity and published-content metrics", "My Studio")
@@ -2086,7 +2152,11 @@ class MainActivity : Activity() {
             setPadding(dp(15), dp(15), dp(14), dp(15))
             background = surface(panel, Color.rgb(57, 42, 46))
             isClickable = true; isFocusable = true
-            setOnClickListener { openTab(destination) }
+            setOnClickListener {
+                val completeProfile = currentTab == "Settings" && destination == "Account Profile" && "account-profile" in activeGuides
+                openTab(destination)
+                if (completeProfile && currentTab == destination) Toast.makeText(this@MainActivity, "Profile opened. Practice complete.", Toast.LENGTH_SHORT).show()
+            }
         }
         val icon = TextView(this).apply {
             text = symbol; textSize = 19f; gravity = Gravity.CENTER
@@ -2100,6 +2170,8 @@ class MainActivity : Activity() {
         words.addView(text(subtitle, 11f, muted).apply { setPadding(0, dp(3), 0, 0) })
         row.addView(words, LinearLayout.LayoutParams(0, -2, 1f))
         row.addView(text("›", 25f, redSoft, true))
+        if (currentTab == "Settings" && destination == "Account Profile")
+            addFeatureGuide(content, "account-profile", "Find account details", "Account profile shows your signed-in identity and Studio role. It does not change your membership.", "Tap the highlighted Account profile card.", row)
         content.addView(row, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
     }
 
@@ -2421,13 +2493,17 @@ class MainActivity : Activity() {
         form.addView(releaseDateStatus)
         form.addView(text("REQUIRED IMAGE 1 · POSTER ARTWORK · WITH TITLE", 11f, redSoft, true).apply { setPadding(0, dp(12), 0, dp(3)) })
         form.addView(text("Portrait 2:3 · Recommended size: 1000 × 1500 px · JPG, PNG or WebP · Max 10 MB. The movie/series title must appear on this artwork.", 10f, muted))
-        form.addView(button("CHOOSE POSTER ARTWORK (REQUIRED)", { chooseSubmissionFile(posterPickerCode, "image/*") }))
+        val guidePoster = button("CHOOSE POSTER ARTWORK (REQUIRED)", { chooseSubmissionFile(posterPickerCode, "image/*") })
+        addFeatureGuide(form, "choose-poster", "Poster artwork", "Choose portrait artwork (2:3) with the title. The featured backdrop is a separate, landscape image without text.", "Select an image with the highlighted picker. Nothing is uploaded yet.", guidePoster)
+        form.addView(guidePoster)
         form.addView(posterFileStatus)
         form.addView(text("REQUIRED IMAGE 2 · FEATURED BACKDROP · NO TITLE", 11f, redSoft, true).apply { setPadding(0, dp(12), 0, dp(3)) })
         form.addView(text("Landscape 16:9 · Recommended size: 1920 × 1080 px · JPG, PNG or WebP · Max 10 MB. Do NOT place the movie/series title or text on this image.", 10f, muted))
         form.addView(button("CHOOSE FEATURED BACKDROP (REQUIRED)", { chooseSubmissionFile(backdropPickerCode, "image/*") }))
         form.addView(backdropFileStatus)
-        form.addView(button("CHOOSE VIDEO FILE", { chooseSubmissionFile(videoPickerCode, "video/*") }))
+        val guideVideo = button("CHOOSE VIDEO FILE", { chooseSubmissionFile(videoPickerCode, "video/*") })
+        addFeatureGuide(form, "choose-video", "Attach the main video", "Choose your prepared full-length landscape video. Portrait formats are intended for Shorts; Analyst can prepare a separate landscape MP4.", "Select a video with the highlighted picker. Nothing is submitted automatically.", guideVideo)
+        form.addView(guideVideo)
         form.addView(videoFileStatus)
         form.addView(text("OPTIONAL TRAILER", 11f, redSoft, true).apply { setPadding(0, dp(12), 0, dp(3)) })
         form.addView(text("Upload your finished promotional trailer. It will be reviewed with this title before viewers can watch it.", 11f, muted))
@@ -2763,6 +2839,7 @@ class MainActivity : Activity() {
         } else if (requestCode == posterPickerCode) {
             selectedPosterUri = uri
             if (::posterFileStatus.isInitialized) showPickedFile(uri, posterFileStatus)
+            completeFeatureGuide("choose-poster")
         } else if (requestCode == trailerPickerCode) {
             selectedTrailerUri = uri
             showPickedFile(uri, trailerFileStatus, video = true)
@@ -2771,6 +2848,7 @@ class MainActivity : Activity() {
             // No metadata retriever, frame decode, file copy or preview on selection.
             // Validate orientation later, when the user explicitly submits.
             if (::videoFileStatus.isInitialized) showPickedFile(uri, videoFileStatus, video = true)
+            completeFeatureGuide("choose-video")
         } else if (requestCode == brandIntroPickerCode) {
             selectedBrandIntroUri = uri
             showPickedFile(uri, brandIntroFileStatus, video = true)
@@ -5284,9 +5362,9 @@ class MainActivity : Activity() {
     }
     private fun openTab(tab: String) {
         val allowed = when {
-            isSuperAdmin -> setOf("Overview", "Library", "Reviews", "Approved", "Creators", "Analytics", "Applications", "Feedback", "Genres", "Audit Logs", "Brand Intro", "Submit", "Series", "Upload Content", "Add Episode", "Learn", "Notifications", "Profile", "Account Profile", "My Studio", "Settings", "Analyst", "Update", "Shorts Editor", "Trailer AI")
-            isModerator -> setOf("Overview", "Reviews", "Notifications", "Profile", "Account Profile", "My Studio", "Settings", "Analyst", "Update", "Shorts Editor", "Trailer AI")
-            else -> setOf("Overview", "Library", "Submit", "Series", "Upload Content", "Add Episode", "My Submissions", "Learn", "Notifications", "Profile", "Account Profile", "My Studio", "Settings", "Analyst", "Update", "Shorts Editor", "Trailer AI")
+            isSuperAdmin -> setOf("Overview", "Library", "Reviews", "Approved", "Creators", "Analytics", "Applications", "Feedback", "Genres", "Audit Logs", "Brand Intro", "Submit", "Series", "Upload Content", "Add Episode", "Learn", "Notifications", "Profile", "Account Profile", "My Studio", "Settings", "Analyst", "Update", "Shorts Editor", "Trailer AI", "Help Centre")
+            isModerator -> setOf("Overview", "Reviews", "Notifications", "Profile", "Account Profile", "My Studio", "Settings", "Analyst", "Update", "Shorts Editor", "Trailer AI", "Help Centre")
+            else -> setOf("Overview", "Library", "Submit", "Series", "Upload Content", "Add Episode", "My Submissions", "Learn", "Notifications", "Profile", "Account Profile", "My Studio", "Settings", "Analyst", "Update", "Shorts Editor", "Trailer AI", "Help Centre")
         }
         if (tab !in allowed) {
             Toast.makeText(this, "This section is not available for your Studio role.", Toast.LENGTH_SHORT).show()
