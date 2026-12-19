@@ -224,7 +224,6 @@ class MainActivity : Activity() {
             }
         }
     }
-    private var studioPracticalTourStep = -1
     private var selectedVideoUri: Uri? = null
     private var selectedTrailerUri: Uri? = null
     private var trailerFileStatus: TextView? = null
@@ -269,68 +268,6 @@ class MainActivity : Activity() {
     private val isModerator: Boolean get() = role == "moderator"
     private val isCreator: Boolean get() = role == "creator"
     // Kept for legacy data-loading paths; role-specific screens use explicit checks.
-
-    private fun showStudioPermissionTour(step: Int = 0) {
-        val titles = listOf("WELCOME TO OAFLIX STUDIO", "FILES & MEDIA", "NOTIFICATIONS", "DOWNLOADS & UPDATES", "YOU'RE READY")
-        val messages = listOf(
-            "This optional guide explains the permissions Android may ask for while you use Studio. You can skip it and return from Settings at any time.",
-            "When you attach a poster, video, subtitle or audio file, Android's secure picker lets you choose the exact file. Studio does not need broad access to all photos or storage.",
-            "Allow notifications to receive moderation, creator and important Studio alerts. Android 13 and newer asks for this permission separately.",
-            "Studio downloads are stored in its app-specific download area, so broad storage access is not needed. Android may ask for separate approval only when you choose to install a Studio update.",
-            "You're in control. File access is granted only for the items you choose, and notification or install permissions can be changed in Android Settings."
-        )
-        val dialog = AlertDialog.Builder(this)
-            .setTitle(titles[step])
-            .setMessage("STEP ${step + 1} OF ${titles.size}\n\n${messages[step]}")
-            .setNegativeButton("SKIP TOUR") { _, _ ->
-                getSharedPreferences("oaflix_studio_tour", MODE_PRIVATE).edit().putBoolean("complete", true).apply()
-                requestStudioNotificationsAfterTourSkip()
-            }
-            .setPositiveButton(if (step == titles.lastIndex) "FINISH" else if (step == 2 && Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) "ALLOW NOTIFICATIONS" else "CONTINUE") { _, _ ->
-                when {
-                    step == 2 && Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED -> {
-                        requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 731)
-                    }
-                    step == titles.lastIndex -> getSharedPreferences("oaflix_studio_tour", MODE_PRIVATE).edit().putBoolean("complete", true).apply()
-                    else -> showStudioPermissionTour(step + 1)
-                }
-            }
-            .create()
-        dialog.setOnCancelListener {
-            getSharedPreferences("oaflix_studio_tour", MODE_PRIVATE).edit().putBoolean("complete", true).apply()
-            requestStudioNotificationsAfterTourSkip()
-        }
-        dialog.show()
-    }
-
-    private fun requestStudioNotificationsAfterTourSkip() {
-        if (Build.VERSION.SDK_INT >= 33 &&
-            checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED &&
-            !getSharedPreferences("oaflix_studio_tour", MODE_PRIVATE).getBoolean("notification_prompted", false)) {
-            getSharedPreferences("oaflix_studio_tour", MODE_PRIVATE).edit().putBoolean("notification_prompted", true).apply()
-            requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 732)
-        }
-    }
-
-    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == 731 || requestCode == 732) {
-            getSharedPreferences("oaflix_studio_tour", MODE_PRIVATE).edit().putBoolean("notification_prompted", true).apply()
-            if (requestCode == 732) return
-            if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
-                showStudioPermissionTour(3)
-            } else {
-                AlertDialog.Builder(this)
-                    .setTitle("Notifications are still off")
-                    .setMessage("You can continue without push alerts or enable notifications later in Android Settings.")
-                    .setPositiveButton("CONTINUE") { _, _ -> showStudioPermissionTour(3) }
-                    .setNegativeButton("OPEN SETTINGS") { _, _ ->
-                        startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
-                        showStudioPermissionTour(3)
-                    }.show()
-            }
-        }
-    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -626,12 +563,7 @@ class MainActivity : Activity() {
                 val m = rows.getJSONObject(0)
                 if (m.optString("status") != "active") throw Exception("Your Studio membership is not active.")
                 role = m.optString("role", "creator")
-                runOnUiThread {
-                    showDashboard()
-                    if (!getSharedPreferences("oaflix_studio_tour", MODE_PRIVATE).getBoolean("complete", false)) {
-                        startStudioPracticalTour()
-                    }
-                }
+                runOnUiThread { showDashboard() }
             } catch (e: Exception) {
                 token = ""; prefs.edit().clear().apply()
                 runOnUiThread { showLogin(friendlyErrorMessage(e, "Studio access could not be verified.")) }
@@ -1963,81 +1895,7 @@ class MainActivity : Activity() {
                 content.addView(text("OAFLIX Studio • Designed for the people behind the stories.", 10f, muted).apply { setPadding(0, dp(16), 0, 0) })
             }
         }
-        addStudioTourCard()
     }
-
-    private data class StudioTourStop(val tab: String, val title: String, val task: String)
-    private fun studioTourStops(): List<StudioTourStop> = if (isSuperAdmin) listOf(
-        StudioTourStop("Overview", "Your control room", "Explore the dashboard and use Refresh."),
-        StudioTourStop("Reviews", "Review content", "Open a submission and inspect its details and review actions. Do not approve anything unless intended."),
-        StudioTourStop("Library", "Manage the catalogue", "Browse the content library and locate a title."),
-        StudioTourStop("Shorts Editor", "Create a Short", "Explore trimming and the vertical preview. You can leave without exporting."),
-        StudioTourStop("Trailer AI", "Build a trailer", "Inspect the trailer workflow without starting generation."),
-        StudioTourStop("Notifications", "Stay informed", "Open your inbox and inspect an alert."),
-        StudioTourStop("Settings", "Workspace controls", "Review account, notification and app preferences.")
-    ) else if (isModerator) listOf(
-        StudioTourStop("Overview", "Your moderation home", "Explore the dashboard and refresh its information."),
-        StudioTourStop("Reviews", "Work through reviews", "Open an assigned submission and inspect its review actions."),
-        StudioTourStop("Notifications", "Stay informed", "Open your inbox and inspect moderation alerts."),
-        StudioTourStop("Settings", "Your preferences", "Review account and notification preferences.")
-    ) else listOf(
-        StudioTourStop("Overview", "Your creator dashboard", "Explore the workspace overview and refresh your activity."),
-        StudioTourStop("Upload Content", "Upload a movie", "Inspect poster, video and metadata fields. Leave without submitting."),
-        StudioTourStop("Shorts Editor", "Make a Short", "Explore trimming and vertical preview without exporting."),
-        StudioTourStop("Trailer AI", "Create a trailer", "Inspect the trailer workflow without starting generation."),
-        StudioTourStop("Series", "Organise a series", "Explore series and episode management."),
-        StudioTourStop("My Submissions", "Track your submissions", "Review draft and moderation statuses."),
-        StudioTourStop("My Studio", "Understand performance", "Explore views, plays, downloads and engagement."),
-        StudioTourStop("Notifications", "Stay informed", "Inspect creator and review alerts."),
-        StudioTourStop("Settings", "Finish setup", "Review account, notification and app preferences.")
-    )
-
-    private fun startStudioPracticalTour() {
-        studioPracticalTourStep = 0
-        showStudioTourStop()
-    }
-
-    private fun showStudioTourStop() {
-        val stops = studioTourStops()
-        if (studioPracticalTourStep >= stops.size) {
-            getSharedPreferences("oaflix_studio_tour", MODE_PRIVATE).edit().putBoolean("complete", true).apply()
-            studioPracticalTourStep = -1
-            renderTab(currentTab)
-            Toast.makeText(this, "Studio walkthrough complete.", Toast.LENGTH_LONG).show()
-            return
-        }
-        val stop = stops[studioPracticalTourStep]
-        currentTab = stop.tab
-        renderTab(stop.tab)
-        buildNav()
-    }
-
-    private fun addStudioTourCard() {
-        val stops = studioTourStops()
-        if (studioPracticalTourStep < 0 || studioPracticalTourStep >= stops.size) return
-        val stop = stops[studioPracticalTourStep]
-        val card = column().apply {
-            setPadding(dp(16), dp(15), dp(16), dp(15))
-            background = surface(Color.rgb(34, 22, 26), Color.rgb(142, 48, 62))
-        }
-        card.addView(text("PRACTICAL STUDIO TOUR  " + (studioPracticalTourStep + 1) + "/" + stops.size, 9f, redSoft, true))
-        card.addView(text(stop.title, 18f, white, true).apply { setPadding(0, dp(7), 0, dp(5)) })
-        card.addView(text(stop.task, 12f, muted))
-        card.addView(text("Try the controls on this screen. This guide stays here while you explore.", 10f, redSoft).apply { setPadding(0, dp(9), 0, dp(10)) })
-        val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        actions.addView(button("NEXT AREA", {
-            studioPracticalTourStep++
-            showStudioTourStop()
-        }, true), LinearLayout.LayoutParams(0, dp(44), 1f))
-        actions.addView(button("EXIT", {
-            getSharedPreferences("oaflix_studio_tour", MODE_PRIVATE).edit().putBoolean("complete", true).apply()
-            studioPracticalTourStep = -1
-            renderTab(currentTab)
-        }, false), LinearLayout.LayoutParams(dp(90), dp(44)).apply { leftMargin = dp(8) })
-        card.addView(actions)
-        content.addView(card, 0, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(18) })
-    }
-
 
     private fun renderMore() {
         addSubpageBackButton()
@@ -2085,7 +1943,6 @@ class MainActivity : Activity() {
             setPadding(0, dp(6), 0, dp(12))
         })
         security.addView(button("CHANGE PASSWORD", { showPasswordChangeDialog() }, true), LinearLayout.LayoutParams(-1, dp(46)))
-        security.addView(button("PRACTICAL APP TOUR", { startStudioPracticalTour() }), LinearLayout.LayoutParams(-1, dp(46)).apply { topMargin = dp(9) })
         content.addView(security, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
 
         sectionLabel("NOTIFICATIONS")
