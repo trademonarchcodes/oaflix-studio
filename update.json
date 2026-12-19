@@ -1,6 +1,6 @@
 {
-  "version": "OAFLIX Studio 1.0.264",
-  "versionCode": 264,
+  "version": "OAFLIX Studio 1.0.265",
+  "versionCode": 265,
   "mandatory": false,
-  "apkUrl": "https://github.com/trademonarchcodes/oaflix-studio/releases/download/studio-android-build-264/OAFLIX-Studio-Android.apk"
+  "apkUrl": "https://github.com/trademonarchcodes/oaflix-studio/releases/download/studio-android-build-265/OAFLIX-Studio-Android.apk"
 }
