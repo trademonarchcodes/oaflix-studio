@@ -48,6 +48,10 @@ import kotlin.concurrent.thread
 class StudioShortsEditorActivity : Activity() {
     private val pickRequest = 7301
     private val saveRequest = 7302
+    private val promoRequest = 7303
+    private var promoFile: File? = null
+    private var submittingShort = false
+    private var exportedDurationMs: Long? = null
     private val handler = Handler(Looper.getMainLooper())
     private var sourceUri: Uri? = null
     private var destinationUri: Uri? = null
@@ -95,6 +99,10 @@ class StudioShortsEditorActivity : Activity() {
             portraitCrop.isChecked = savedInstanceState.getBoolean("short_portrait", true)
             status.text = if (durationMs > 0L) "Video restored. Preview or export when ready." else "Video selected. Tap Load video preview to read duration."
         }
+        savedInstanceState?.getString("promo_cache_path")?.let { path ->
+            acceptPromo(path, savedInstanceState.getLong("promo_duration_ms"), savedInstanceState.getString("promo_title").orEmpty())
+            shortDescriptionInput.setText(savedInstanceState.getString("promo_description").orEmpty())
+        }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -103,6 +111,12 @@ class StudioShortsEditorActivity : Activity() {
         outState.putString("short_start", startInput.text.toString())
         outState.putString("short_end", endInput.text.toString())
         outState.putBoolean("short_portrait", portraitCrop.isChecked)
+        promoFile?.takeIf { exportedUri == Uri.fromFile(it) }?.let {
+            outState.putString("promo_cache_path", it.absolutePath)
+            outState.putLong("promo_duration_ms", exportedDurationMs ?: 0L)
+            outState.putString("promo_title", shortTitleInput.text.toString())
+            outState.putString("promo_description", shortDescriptionInput.text.toString())
+        }
         super.onSaveInstanceState(outState)
     }
 
@@ -119,6 +133,13 @@ class StudioShortsEditorActivity : Activity() {
         body.addView(label("OAFLIX STUDIO", 11f, red, true))
         body.addView(label("SHORTS EDITOR", 28f, white, true).apply { setPadding(0, dp(4), 0, dp(5)) })
         body.addView(label("Trim a moment, frame it vertically and export a share-ready MP4. Your original video stays untouched.", 13f, muted, false))
+        body.addView(actionButton("NARRATED PROMO CREATOR", true) {
+            if (!exporting && !submittingShort) startActivityForResult(Intent(this, NarratedPromoActivity::class.java)
+                .putExtra("studio_access_token", accessToken)
+                .putExtra("studio_user_id", userId)
+                .putExtra("studio_admin", intent.getBooleanExtra("studio_admin", false)), promoRequest)
+        }, params(top = 18))
+        body.addView(label("Combine clips from uploaded movies, parts or episodes with an editable voiceover.", 12f, muted, false))
         body.addView(actionButton("CHOOSE VIDEO", true) { chooseVideo() }, params(top = 18))
         fileLabel = label("No video selected", 12f, muted, false)
         body.addView(fileLabel, params(top = 8, bottom = 10))
@@ -181,7 +202,7 @@ class StudioShortsEditorActivity : Activity() {
     }
 
     private fun chooseVideo() {
-        if (exporting) return
+        if (exporting || submittingShort) return
         try {
             startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                 addCategory(Intent.CATEGORY_OPENABLE)
@@ -200,7 +221,7 @@ class StudioShortsEditorActivity : Activity() {
             toast("Enter a valid start and end time within the video duration.")
             return
         }
-        if (exporting) return
+        if (exporting || submittingShort) return
         val save = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
             type = "video/mp4"
@@ -213,6 +234,12 @@ class StudioShortsEditorActivity : Activity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (resultCode != RESULT_OK) return
+        if (requestCode == promoRequest) {
+            acceptPromo(data?.getStringExtra("promo_cache_path").orEmpty(),
+                data?.getLongExtra("promo_duration_ms", 0L) ?: 0L,
+                data?.getStringExtra("promo_title").orEmpty())
+            return
+        }
         val uri = data?.data ?: return
         when (requestCode) {
             pickRequest -> {
@@ -220,6 +247,8 @@ class StudioShortsEditorActivity : Activity() {
                 // Keep the URI, not a decoder or an in-memory video. Opening the
                 // preview is an explicit action, particularly on low-RAM devices.
                 runCatching { preview.stopPlayback() }
+                promoFile?.delete(); promoFile = null
+                exportedUri = null; exportedDurationMs = null; publishPanel.visibility = View.GONE
                 sourceUri = uri
                 durationMs = 0L
                 preparingPreview = false
@@ -280,6 +309,32 @@ class StudioShortsEditorActivity : Activity() {
         }
     }
 
+    private fun acceptPromo(path: String, renderedDurationMs: Long, title: String) {
+        val file = runCatching { File(path).canonicalFile }.getOrNull()
+        if (file == null || file.parentFile != cacheDir.canonicalFile ||
+            !file.name.startsWith("oa-promo-export-") || file.extension != "mp4" ||
+            !file.isFile || file.length() !in 1L..(45L * 1024 * 1024) ||
+            renderedDurationMs !in 1000L..90000L) {
+            toast("The rendered promo is unavailable. Please render it again.")
+            return
+        }
+        runCatching { preview.stopPlayback() }
+        if (promoFile != file) promoFile?.delete()
+        promoFile = file
+        val uri = Uri.fromFile(file)
+        sourceUri = uri; exportedUri = uri; exportedDurationMs = renderedDurationMs; durationMs = renderedDurationMs
+        fileLabel.text = "Rendered OAFLIX promo"
+        startInput.setText("0"); endInput.setText((renderedDurationMs / 1000.0).toString())
+        shortTitleInput.setText(title.ifBlank { "OAFLIX Promo" }); shortDescriptionInput.setText("")
+        publishPanel.visibility = View.VISIBLE
+        publishShortButton.isEnabled = true; publishShortButton.text = "SUBMIT SHORT FOR ADMIN APPROVAL"
+        status.text = "Narrated promo ready. Add a title and submit it for admin approval."
+        runCatching {
+            preview.setMediaController(MediaController(this).apply { setAnchorView(preview) })
+            preview.setVideoURI(uri)
+        }
+    }
+
     private fun beginExport() {
         val source = sourceUri ?: return
         val destination = destinationUri ?: return
@@ -314,6 +369,9 @@ class StudioShortsEditorActivity : Activity() {
                                 exporting = false
                                 exportButton.isEnabled = true
                                 exportedUri = destination
+                                exportedDurationMs = endMs - startMs
+                                publishShortButton.isEnabled = true
+                                publishShortButton.text = "SUBMIT SHORT FOR ADMIN APPROVAL"
                                 progress.progress = 100
                                 status.text = "MP4 saved. Add a title below to submit it for admin approval."
                                 publishPanel.visibility = View.VISIBLE
@@ -389,7 +447,9 @@ class StudioShortsEditorActivity : Activity() {
         val title = shortTitleInput.text.toString().trim()
         if (title.isBlank()) { toast("Enter a title for your Short."); return }
         if (accessToken.isBlank() || userId.isBlank()) { toast("Your Studio session is missing. Sign in again and reopen Shorts Editor."); return }
-        if (publishShortButton.isEnabled.not()) return
+        if (publishShortButton.isEnabled.not() || exporting || submittingShort) return
+        submittingShort = true
+        val runtime = exportedDurationMs ?: (((endInput.text.toString().toDoubleOrNull() ?: 0.0) - (startInput.text.toString().toDoubleOrNull() ?: 0.0)) * 1000).toLong()
         val description = shortDescriptionInput.text.toString().trim()
         publishShortButton.isEnabled = false
         publishShortButton.text = "UPLOADING SHORT…"
@@ -397,7 +457,7 @@ class StudioShortsEditorActivity : Activity() {
         thread {
             var thumbnail: File? = null
             try {
-                val videoBytes = contentResolver.query(videoUri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use {
+                val videoBytes = if (videoUri.scheme == "file") File(videoUri.path.orEmpty()).length() else contentResolver.query(videoUri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use {
                     if (it.moveToFirst() && !it.isNull(0)) it.getLong(0) else -1L
                 } ?: -1L
                 if (videoBytes <= 0L) throw IOException("Could not read the exported MP4 size.")
@@ -421,7 +481,7 @@ class StudioShortsEditorActivity : Activity() {
                     .put("description", description)
                     .put("content_type", "short_clip")
                     .put("status", "draft")
-                    .put("runtime_minutes", ((endInput.text.toString().toDoubleOrNull() ?: 0.0) - (startInput.text.toString().toDoubleOrNull() ?: 0.0)).div(60.0).let { kotlin.math.ceil(it).toInt().coerceAtLeast(1) })
+                    .put("runtime_minutes", kotlin.math.ceil(runtime / 60000.0).toInt().coerceAtLeast(1))
                     .put("genres", JSONArray())
                     .put("content_warnings", JSONArray())
                     .put("playback_sources", JSONArray())
@@ -448,18 +508,20 @@ class StudioShortsEditorActivity : Activity() {
                 val (patchCode, patchRaw) = backendRequest("/rest/v1/movie_submissions?id=eq.$submissionId&publisher_id=eq.$userId", "PATCH", patch)
                 if (patchCode !in 200..299) throw IOException("Your files uploaded, but the Short could not enter the admin queue: $patchRaw")
                 runOnUiThread {
+                    submittingShort = false
                     publishShortButton.text = "SUBMITTED FOR REVIEW ✓"
                     status.text = "Your Short is now in the admin approval queue. It will appear in OAFLIX Shorts immediately after approval."
                     toast("Short submitted for admin approval.")
                 }
             } catch (failure: Exception) {
                 runOnUiThread {
+                    submittingShort = false
                     publishShortButton.isEnabled = true
                     publishShortButton.text = "RETRY SHORT SUBMISSION"
                     status.text = failure.message ?: "Short submission failed. Please retry."
                     toast(status.text.toString())
                 }
-            } finally { thumbnail?.delete() }
+            } finally { thumbnail?.delete(); if (isFinishing) promoFile?.delete() }
         }
     }
 
@@ -539,6 +601,8 @@ class StudioShortsEditorActivity : Activity() {
         runCatching { preview.stopPlayback() }
         if (exporting) runCatching { transformer?.cancel() }
         outputFile?.delete()
+        if (!isChangingConfigurations && !submittingShort) promoFile?.delete()
         super.onDestroy()
     }
 }
+
