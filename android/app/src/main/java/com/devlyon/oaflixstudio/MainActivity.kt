@@ -3467,7 +3467,7 @@ class MainActivity : Activity() {
     private fun saveUploadedSubmissionMedia(id: String, update: JSONObject) {
         val (code, body) = request("/rest/v1/movie_submissions?id=eq.$id&status=eq.draft&archived_at=is.null&select=id,status", "PATCH", update)
         val row = if (code in 200..299) runCatching { JSONArray(body).optJSONObject(0) }.getOrNull() else null
-        if (row?.optString("id") != id || row.optString("status") != "draft")
+        if (row == null || row.optString("id") != id || row.optString("status") != "draft")
             throw Exception("Uploaded media could not be linked to your draft: " + body.take(180))
     }
 
@@ -3640,7 +3640,7 @@ class MainActivity : Activity() {
                     .put("status", "draft")
                 val (createCode, createRaw) = request("/rest/v1/movie_submissions?select=id", "POST", payload)
                 if (createCode !in 200..299) {
-                    creationRejected = createCode in 400..499
+                    creationRejected = createCode in listOf(400, 401, 403, 404, 409, 422, 429)
                     throw Exception("Could not save submission: " + createRaw.take(220))
                 }
                 val submissionId = JSONArray(createRaw).getJSONObject(0).getString("id")
