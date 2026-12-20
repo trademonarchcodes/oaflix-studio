@@ -582,6 +582,8 @@ class MainActivity : Activity() {
             value.isBlank() -> safeFallback
             listOf("timeout", "timed out", "unable to resolve host", "unknownhost", "connection reset", "failed to connect", "network").any { lower.contains(it) } ->
                 "We couldn't connect. Check your internet connection and try again."
+            lower.contains("requested release dates must be at least seven days") ->
+                "Choose a preferred release date at least seven days ahead. Select eight days or later to allow time for the upload."
             lower.contains("invalid login credentials") ->
                 "The email or password is incorrect. Please check your details and try again."
             listOf("401", "unauthorized", "jwt", "token expired").any { lower.contains(it) } ->
@@ -2782,9 +2784,10 @@ class MainActivity : Activity() {
         videoFileStatus = text("No video selected", 11f, muted)
         form.addView(text("03  /  RELEASE & MEDIA", 9f, redSoft, true).apply { setPadding(0, dp(16), 0, dp(7)) })
         form.addView(text("OAFLIX is landscape-first for full-length titles. Portrait or square uploads for films and episodes are automatically converted to 16:9 landscape with padding as needed to keep the complete original picture visible. Shorts stay portrait.", 11f, muted).apply { setPadding(0, 0, 0, dp(5)) })
-        form.addView(text("PREFERRED RELEASE DATE", 9f, muted, true).apply { setPadding(0, dp(10), 0, dp(3)) })
+        form.addView(text("PREFERRED RELEASE DATE · AT LEAST 7 DAYS AHEAD", 9f, muted, true).apply { setPadding(0, dp(10), 0, dp(3)) })
+        form.addView(text("Choose eight days or later so there is enough time to finish uploading before the seven-day review window.", 11f, muted))
         form.addView(button("CHOOSE PREFERRED RELEASE DATE", {
-            val today = Calendar.getInstance()
+            val today = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, 8) }
             DatePickerDialog(this, { _, year, month, day ->
                 val chosen = Calendar.getInstance().apply {
                     set(Calendar.YEAR, year); set(Calendar.MONTH, month); set(Calendar.DAY_OF_MONTH, day)
@@ -2794,7 +2797,7 @@ class MainActivity : Activity() {
                 releaseDateStatus.text = "Requested: " + SimpleDateFormat("EEEE, d MMMM yyyy", Locale.getDefault()).format(chosen.time) + " (12:00 local time)"
             }, today.get(Calendar.YEAR), today.get(Calendar.MONTH), today.get(Calendar.DAY_OF_MONTH)).apply {
                 datePicker.minDate = Calendar.getInstance().apply {
-                    add(Calendar.DAY_OF_YEAR, 1)
+                    add(Calendar.DAY_OF_YEAR, 8)
                     set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
                 }.timeInMillis
             }.show()
@@ -3460,6 +3463,14 @@ class MainActivity : Activity() {
             }.show()
     }
     // A successful PATCH response or a matching server row is the only signal that review submission finished.
+    /** Confirm the uploaded paths while the submission remains a draft. */
+    private fun saveUploadedSubmissionMedia(id: String, update: JSONObject) {
+        val (code, body) = request("/rest/v1/movie_submissions?id=eq.$id&status=eq.draft&archived_at=is.null&select=id,status", "PATCH", update)
+        val row = if (code in 200..299) runCatching { JSONArray(body).optJSONObject(0) }.getOrNull() else null
+        if (row?.optString("id") != id || row.optString("status") != "draft")
+            throw Exception("Uploaded media could not be linked to your draft: " + body.take(180))
+    }
+
     private fun finishSubmissionForReview(id: String, update: JSONObject, draftOnly: Boolean = false) {
         var failure: Exception? = null
         try {
@@ -3467,7 +3478,7 @@ class MainActivity : Activity() {
             val (code, body) = request("/rest/v1/movie_submissions?id=eq.$id$filter&select=id,status", "PATCH", update)
             if (code in 200..299) {
                 val row = runCatching { JSONArray(body).optJSONObject(0) }.getOrNull()
-                if (row != null && row.optString("id") == id && row.optString("status") in listOf("pending", "approved", "rejected")) return
+                if (row != null && row.optString("id") == id && row.optString("status") in listOf("pending", "approved", "rejected", "published")) return
             } else failure = Exception("Could not enter review: " + body.take(180))
         } catch (e: Exception) { failure = e }
         // A timeout after the server commits must not show a false failure or encourage duplicate uploads.
@@ -3476,7 +3487,7 @@ class MainActivity : Activity() {
             val verified = runCatching {
                 val (code, raw) = request("/rest/v1/movie_submissions?id=eq.$id&select=id,status")
                 code in 200..299 && JSONArray(raw).optJSONObject(0)?.let {
-                    it.optString("id") == id && it.optString("status") in listOf("pending", "approved", "rejected")
+                    it.optString("id") == id && it.optString("status") in listOf("pending", "approved", "rejected", "published")
                 } == true
             }.getOrDefault(false)
             if (verified) return
@@ -3533,11 +3544,11 @@ class MainActivity : Activity() {
         if (upload && requestedReleaseAt.isNullOrBlank()) {
             status.text = "Choose your preferred release date before submitting."; return
         }
-        if (upload) {
-            val requestedInstant = try { java.time.OffsetDateTime.parse(requestedReleaseAt).toInstant() } catch (_: Exception) { null }
-            if (requestedInstant == null || !requestedInstant.isAfter(java.time.Instant.now())) {
-                status.text = "Your preferred release date must be in the future. Choose another date."; return
-            }
+        if (!requestedReleaseAt.isNullOrBlank() &&
+            !StudioDraftReviewPolicy.releaseAllowed(requestedReleaseAt, java.time.Instant.now())) {
+            status.setTextColor(red)
+            status.text = "Choose a preferred release date at least seven days ahead. Select eight days or later to allow time for your upload."
+            return
         }
         if (upload) {
             val posterSize = fileSize(poster!!)
@@ -3601,6 +3612,8 @@ class MainActivity : Activity() {
                 }
                 return@thread
             }
+            var confirmedDraftId: String? = null
+            var creationRejected = false
             try {
                 val payload = JSONObject()
                     .put("publisher_id", userId)
@@ -3626,8 +3639,12 @@ class MainActivity : Activity() {
                     .put("audio_tracks", JSONArray())
                     .put("status", "draft")
                 val (createCode, createRaw) = request("/rest/v1/movie_submissions?select=id", "POST", payload)
-                if (createCode !in 200..299) throw Exception("Could not save submission: " + createRaw.take(220))
+                if (createCode !in 200..299) {
+                    creationRejected = createCode in 400..499
+                    throw Exception("Could not save submission: " + createRaw.take(220))
+                }
                 val submissionId = JSONArray(createRaw).getJSONObject(0).getString("id")
+                confirmedDraftId = submissionId
                 val basePath = "$userId/studio/$submissionId"
                 // Store subtitle tracks before the heavyweight video worker starts. If video preparation fails, the server draft retains every confirmed subtitle.
                 if (type != "series") selectedSubtitles.forEach { (language, uri) ->
@@ -3639,14 +3656,14 @@ class MainActivity : Activity() {
                     val posterName = "poster." + (fileMime(poster!!) ?: "image/jpeg").substringAfter("/").replace("jpeg", "jpg")
                     val (posterCode, posterRaw) = uploadStudioObject(poster, "$basePath/$posterName")
                     if (posterCode !in 200..299) throw Exception("Cover upload failed: " + posterRaw.take(180))
+                    saveUploadedSubmissionMedia(submissionId, JSONObject().put("poster_path", "$basePath/$posterName"))
                     runOnUiThread { status.text = "Uploading featured backdrop…" }
                     val backdropMime = fileMime(backdrop!!) ?: "image/jpeg"
                     val backdropExtension = when (backdropMime) { "image/png" -> "png"; "image/webp" -> "webp"; else -> "jpg" }
                     val backdropPath = "$basePath/backdrop.$backdropExtension"
                     val (backdropCode, backdropRaw) = uploadStudioObject(backdrop, backdropPath, backdropMime)
                     if (backdropCode !in 200..299) throw Exception("Featured backdrop upload failed: " + backdropRaw.take(180))
-                    val (backdropSaveCode, backdropSaveRaw) = request("/rest/v1/movie_submissions?id=eq.$submissionId", "PATCH", JSONObject().put("poster_path", "$basePath/$posterName").put("backdrop_path", backdropPath))
-                    if (backdropSaveCode !in 200..299) throw Exception("Backdrop uploaded but could not be linked to the submission: " + backdropSaveRaw.take(180))
+                    saveUploadedSubmissionMedia(submissionId, JSONObject().put("backdrop_path", backdropPath))
                     var videoName: String? = null
                     var uploadedVideoDimensions: VideoDimensions? = null
                     if (video != null) {
@@ -3665,6 +3682,13 @@ class MainActivity : Activity() {
                         val (videoCode, videoRaw) = uploadStudioObject(uploadVideo, "$basePath/$videoName", uploadMime)
                         if (wasCompressed) uploadVideo.path?.let { File(it).delete() }
                         if (videoCode !in 200..299) throw Exception("Video upload failed: " + videoRaw.take(180))
+                        val videoPath = "$basePath/$videoName"
+                        val originalSource = JSONObject().put("label", "Original").put("height", JSONObject.NULL)
+                            .put("path", videoPath).put("default", true).put("width", videoDimensions.width)
+                            .put("height_pixels", videoDimensions.height).put("orientation", videoDimensions.orientation.lowercase(Locale.US))
+                            .put("aspect_ratio", videoDimensions.aspectRatio)
+                        saveUploadedSubmissionMedia(submissionId, JSONObject().put("video_path", videoPath)
+                            .put("playback_sources", JSONArray().put(originalSource)))
                     }
                     var uploadedPublisherIntroId: String? = null
                     if (publisherIntro != null) {
@@ -3703,7 +3727,7 @@ class MainActivity : Activity() {
                                 .put("aspect_ratio", dimensions.aspectRatio)
                         )
                     }
-                    renditionUris.forEach { (quality, uri) ->
+                    selectedRenditions.forEach { (quality, uri) ->
                         val height = quality.removeSuffix("p").toInt()
                         val mime = fileMime(uri) ?: "video/mp4"
                         if (fileSize(uri) > 45_000_000L) throw Exception("$quality video must be 45 MB or smaller.")
@@ -3714,7 +3738,7 @@ class MainActivity : Activity() {
                         renditionJson.put(JSONObject().put("label", quality).put("height", height).put("path", "$basePath/$name").put("default", false))
                     }
                     val audioJson = JSONArray()
-                    audioUris.forEach { (language, uri) ->
+                    selectedAudio.forEach { (language, uri) ->
                         if (fileSize(uri) > 50L * 1024 * 1024) throw Exception("$language audio video must be 50 MB or smaller.")
                         val mime = fileMime(uri) ?: "video/mp4"
                         val name = "audio-$language." + mime.substringAfter("/").replace("quicktime", "mov")
@@ -3742,12 +3766,15 @@ class MainActivity : Activity() {
                         .put("video_path", videoName?.let { "$basePath/$it" } ?: JSONObject.NULL)
                         .put("intro_id", uploadedPublisherIntroId ?: introId ?: JSONObject.NULL)
                         .put("playback_sources", renditionJson)
-                        .put("audio_tracks", audioJson).put("status", "pending")
+                        .put("audio_tracks", audioJson)
+                    // Commit uploaded media independently of the status transition. If the
+                    // release date expires during a long upload, the existing draft remains complete.
+                    saveUploadedSubmissionMedia(submissionId, update)
                     runOnUiThread {
                         status.text = "All files uploaded. Confirming submission…"
                         actionButtons.lastOrNull()?.text = "FINALIZING…"
                     }
-                    finishSubmissionForReview(submissionId, update)
+                    finishSubmissionForReview(submissionId, JSONObject().put("status", "pending"), draftOnly = true)
                 }
                 runOnUiThread {
                     submissionInProgress = false
@@ -3789,16 +3816,27 @@ class MainActivity : Activity() {
             } catch (e: Exception) {
                 runOnUiThread {
                     submissionInProgress = false
-                    actionButtons.forEach { it.isEnabled = false; it.alpha = 0.72f }
-                    actionButtons.lastOrNull()?.apply {
-                        isEnabled = true
-                        alpha = 1f
-                        text = "OPEN DRAFTS / CHECK SUBMISSIONS"
-                        setOnClickListener { openTab(if (isSuperAdmin) "Library" else "My Submissions") }
-                    }
                     status.setTextColor(red)
-                    status.text = friendlyErrorMessage(e, "Video upload not confirmed.") + " Open your saved draft to finish the upload without creating another submission."
-                    Toast.makeText(this, "Open your existing draft to retry missing files.", Toast.LENGTH_LONG).show()
+                    val reason = friendlyErrorMessage(e, "Video upload not confirmed.")
+                    if (creationRejected && confirmedDraftId == null) {
+                        // A definitive 4xx response means there is no server draft to open.
+                        actionButtons.forEachIndexed { index, button ->
+                            button.isEnabled = true; button.alpha = 1f; button.text = initialButtonLabels[index]
+                        }
+                        status.text = reason + " Your form is intact. Correct the issue and retry."
+                        Toast.makeText(this, "Submission could not be created. Your form is still available.", Toast.LENGTH_LONG).show()
+                    } else {
+                        actionButtons.forEach { it.isEnabled = false; it.alpha = 0.72f }
+                        actionButtons.lastOrNull()?.apply {
+                            isEnabled = true
+                            alpha = 1f
+                            text = "OPEN DRAFTS / CHECK SUBMISSIONS"
+                            setOnClickListener { openTab(if (isSuperAdmin) "Library" else "My Submissions") }
+                        }
+                        status.text = reason + if (confirmedDraftId != null) " Open your existing draft to finish submission without re-uploading confirmed files."
+                            else " Check your submissions before retrying; the server response was not confirmed."
+                        Toast.makeText(this, "Check your submissions before retrying.", Toast.LENGTH_LONG).show()
+                    }
                 }
             }
         }
