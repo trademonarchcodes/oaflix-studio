@@ -14,6 +14,12 @@ class StudioDraftReviewPolicyTest {
         assertTrue(StudioDraftReviewPolicy.missingMedia("episode") { true }.isEmpty())
         assertTrue(StudioDraftReviewPolicy.missingMedia("series") { it != "video_path" }.isEmpty())
     }
+    @Test fun newSubmissionPickerMustNotOfferTomorrowAsAValidRelease() {
+        val now = Instant.parse("2026-12-20T23:15:00Z")
+        assertFalse(StudioDraftReviewPolicy.releaseAllowed("2026-12-22T12:00:00+01:00", now))
+        assertFalse(StudioDraftReviewPolicy.releaseAllowed("2026-12-27T12:00:00+01:00", now))
+        assertTrue(StudioDraftReviewPolicy.releaseAllowed("2026-12-29T12:00:00+01:00", now))
+    }
     @Test fun releaseMatchesSevenDayServerRule() {
         val now = Instant.parse("2026-12-18T12:00:00Z")
         assertFalse(StudioDraftReviewPolicy.releaseAllowed("", now))
