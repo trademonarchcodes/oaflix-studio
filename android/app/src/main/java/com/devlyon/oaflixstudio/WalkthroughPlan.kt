@@ -21,5 +21,7 @@ internal val adminWalkthroughSteps = listOf(
     WalkthroughProgress.Step("admin.publish","publication-confirmed"),
     WalkthroughProgress.Step("admin.edit","edit-saved"),
     WalkthroughProgress.Step("admin.creators","creators-loaded"),
-    WalkthroughProgress.Step("admin.analytics","analytics-loaded")
+    WalkthroughProgress.Step("admin.analytics","analytics-loaded"),
+    WalkthroughProgress.Step("admin.database","database-usage-refreshed")
 )
+

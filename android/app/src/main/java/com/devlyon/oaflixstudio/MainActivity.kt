@@ -99,6 +99,7 @@ class MainActivity : Activity() {
         "admin.review","admin.preview","admin.download","admin.decision" -> "Reviews"
         "admin.creators" -> "Creators"
         "admin.analytics" -> "Analytics"
+        "admin.database" -> "Database Management"
         else -> null
     }
     private fun registerWalkthrough(step:String,target:View,title:String,instruction:String,available:()->Boolean={true}) {
@@ -1709,7 +1710,7 @@ class MainActivity : Activity() {
         parent.addView(card, LinearLayout.LayoutParams(-1,-2).apply { topMargin=dp(8); bottomMargin=dp(12) })
         card.addView(text("Database storage",19f,white,true))
         card.addView(text("Checking live database usage…",12f,muted))
-        fun load(action: String = "overview", payload: JSONObject = JSONObject()) {
+        fun load(action: String = "overview", payload: JSONObject = JSONObject(), userRefresh: Boolean = false) {
             if (!isSuperAdmin || userId != owner) return
             if (action != "overview") {
                 card.removeAllViews()
@@ -1728,6 +1729,12 @@ class MainActivity : Activity() {
                     card.removeAllViews()
                     card.addView(text("Database storage",19f,white,true))
                     result.fold(onSuccess = { data ->
+                        if(detail && guidedSession?.current=="admin.database") {
+                            val refresh=button("REFRESH LIVE DATABASE USAGE",{load(userRefresh=true)},true)
+                            card.addView(refresh)
+                            registerWalkthrough("admin.database",refresh,"Database storage","Refresh live database usage and inspect the chart. This does not change any data.")
+                            if(userRefresh) guideRecord("admin.database","database-usage-refreshed")
+                        }
                         val used = data.getLong("database_bytes")
                         val capacity = if(data.isNull("capacity_bytes")) null else data.getLong("capacity_bytes")
                         val parts = listOf("content_bytes","auth_bytes","storage_metadata_bytes","other_bytes").map { data.optLong(it,0) }
@@ -1804,7 +1811,7 @@ class MainActivity : Activity() {
                             card.addView(button("MANAGED BACKUPS & RESTORE",{openDatabaseDashboard("ucmjkynbsuwvaqtfzrcq",true)}))
                             card.addView(text("Recovery requires a verified database restore, media copy and separate Auth/settings/Edge Function configuration. Never switch live apps until tested.",12f,muted))
                         }
-                        card.addView(button("REFRESH",{load()}))
+                        card.addView(button("REFRESH",{load(userRefresh=true)}))
                     },onFailure={
                         card.addView(text("Could not load or save database management. Check your connection and Super Admin membership.",13f,redSoft))
                         card.addView(button("RETRY",{load()}))
