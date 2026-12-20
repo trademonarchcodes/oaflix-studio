@@ -99,6 +99,7 @@ class MainActivity : Activity() {
         "admin.review","admin.preview","admin.download","admin.decision" -> "Reviews"
         "admin.creators" -> "Creators"
         "admin.analytics" -> "Analytics"
+        "admin.database" -> "Database Management"
         else -> null
     }
     private fun registerWalkthrough(step:String,target:View,title:String,instruction:String,available:()->Boolean={true}) {
@@ -459,7 +460,7 @@ class MainActivity : Activity() {
     private fun handlePendingPushNavigation() {
         val target = pendingPushTargetTab
         val allowed = when {
-            isSuperAdmin -> setOf("Overview", "Library", "Reviews", "Approved", "Creators", "Analytics", "Applications", "Feedback", "Genres", "Audit Logs", "Brand Intro", "Submit", "Series", "Upload Content", "Add Episode", "Learn", "Notifications", "Profile", "Account Profile", "My Studio", "Settings", "Analyst", "Update", "Shorts Editor", "Trailer AI")
+            isSuperAdmin -> setOf("Overview", "Library", "Reviews", "Approved", "Creators", "Analytics", "Database Management", "Applications", "Feedback", "Genres", "Audit Logs", "Brand Intro", "Submit", "Series", "Upload Content", "Add Episode", "Learn", "Notifications", "Profile", "Account Profile", "My Studio", "Settings", "Analyst", "Update", "Shorts Editor", "Trailer AI")
             isModerator -> setOf("Overview", "Reviews", "Notifications", "Profile", "Account Profile", "My Studio", "Settings", "Analyst", "Update", "Shorts Editor", "Trailer AI")
             else -> setOf("Overview", "Library", "Submit", "Series", "Upload Content", "Add Episode", "My Submissions", "Learn", "Notifications", "Profile", "Account Profile", "My Studio", "Settings", "Analyst", "Update", "Shorts Editor", "Trailer AI")
         }
@@ -978,6 +979,7 @@ class MainActivity : Activity() {
                 Triple("Applications", "✦", "Applications"),
                 Triple("Feedback", "✉", "Feedback"),
                 Triple("Platform Analytics", "▥", "Analytics"),
+                Triple("Database Management", "◉", "Database Management"),
                 Triple("Genres", "≡", "Genres"),
                 Triple("Audit Logs", "▤", "Audit Logs"),
                 Triple("Brand Intro", "▶", "Brand Intro"),
@@ -1022,7 +1024,7 @@ class MainActivity : Activity() {
                         4 -> "PEOPLE & COMMUNITY"
                         7 -> "ANALYTICS"
                         8 -> "PLATFORM CONTROL"
-                        11 -> "ACCOUNT"
+                        12 -> "ACCOUNT"
                         else -> null
                     }
                     isModerator -> when (index) {
@@ -1698,6 +1700,135 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun databaseManagement(parent: LinearLayout, detail: Boolean) {
+        if (!isSuperAdmin) return
+        val owner = userId
+        val card = column().apply {
+            setPadding(dp(16),dp(14),dp(16),dp(14))
+            background = surface(panel, Color.rgb(66,58,62))
+        }
+        parent.addView(card, LinearLayout.LayoutParams(-1,-2).apply { topMargin=dp(8); bottomMargin=dp(12) })
+        card.addView(text("Database storage",19f,white,true))
+        card.addView(text("Checking live database usage…",12f,muted))
+        fun load(action: String = "overview", payload: JSONObject = JSONObject(), userRefresh: Boolean = false) {
+            if (!isSuperAdmin || userId != owner) return
+            if (action != "overview") {
+                card.removeAllViews()
+                card.addView(text("Saving database management changes…",13f,muted))
+            }
+            thread {
+                val result = runCatching {
+                    check(isSuperAdmin && userId == owner)
+                    val (status,raw) = request("/rest/v1/rpc/studio_database_management","POST",
+                        JSONObject().put("p_action",action).put("p_payload",payload))
+                    check(status in 200..299) { "Database service request failed ($status)." }
+                    JSONObject(raw)
+                }
+                runOnUiThread {
+                    if (!isSuperAdmin || userId != owner || !card.isAttachedToWindow) return@runOnUiThread
+                    card.removeAllViews()
+                    card.addView(text("Database storage",19f,white,true))
+                    result.fold(onSuccess = { data ->
+                        if(detail && guidedSession?.current=="admin.database") {
+                            val refresh=button("REFRESH LIVE DATABASE USAGE",{load(userRefresh=true)},true)
+                            card.addView(refresh)
+                            registerWalkthrough("admin.database",refresh,"Database storage","Refresh live database usage and inspect the chart. This does not change any data.")
+                            if(userRefresh) guideRecord("admin.database","database-usage-refreshed")
+                        }
+                        val used = data.getLong("database_bytes")
+                        val capacity = if(data.isNull("capacity_bytes")) null else data.getLong("capacity_bytes")
+                        val parts = listOf("content_bytes","auth_bytes","storage_metadata_bytes","other_bytes").map { data.optLong(it,0) }
+                        val ring = DatabaseUsageRing(this,used,capacity,parts).apply {
+                            contentDescription = "Database used: ${DatabaseUsage.bytes(used)}. " +
+                                (capacity?.let { "Capacity budget ${DatabaseUsage.bytes(it)}" } ?: "Capacity not configured")
+                        }
+                        card.addView(ring, LinearLayout.LayoutParams(dp(174),dp(174)).apply { gravity=Gravity.CENTER_HORIZONTAL; topMargin=dp(8) })
+                        val percent = DatabaseUsage.percent(used,capacity)
+                        card.addView(text(if(capacity == null) "Capacity budget not configured" else "Budget: ${DatabaseUsage.bytes(capacity)} • Available: ${DatabaseUsage.bytes((capacity-used).coerceAtLeast(0L))}",13f,muted))
+                        if(percent != null && percent >= 80) card.addView(text("Database usage is above 80% of the configured budget.",12f,redSoft,true))
+                        val names = listOf("Application data","Auth data","Storage metadata","System and other")
+                        val colors = listOf(red,Color.rgb(246,160,70),Color.rgb(101,161,213),muted)
+                        names.forEachIndexed { i,name -> card.addView(text("●  $name   ${DatabaseUsage.bytes(parts[i])}",12f,colors[i])) }
+                        card.addView(text("Media files (separate): ${DatabaseUsage.bytes(data.optLong("media_bytes"))}" + if(data.optLong("media_unknown_objects")>0) " (partial)" else "",13f,white,true))
+                        card.addView(text("Database size excludes file contents and is not server disk usage.",11f,muted))
+                        card.addView(text("Measured: "+data.optString("measured_at").take(19).replace('T',' ')+" UTC",10f,muted))
+                        if (!detail) {
+                            card.addView(button("DATABASE MANAGEMENT",{openTab("Database Management")},true))
+                        } else {
+                            card.addView(button("SET DATABASE CAPACITY BUDGET",{
+                                val field=EditText(this).apply {
+                                    hint="Capacity in MB";inputType=android.text.InputType.TYPE_CLASS_NUMBER
+                                    capacity?.let { setText((it/1_000_000L).toString()) }
+                                }
+                                AlertDialog.Builder(this).setTitle("Database capacity budget").setMessage("Enter the quota shown in your Supabase dashboard. This is a monitoring budget, not a plan upgrade. Leave blank to clear.").setView(field)
+                                    .setNegativeButton("Cancel",null).setPositiveButton("Save"){_,_->
+                                        val value=field.text.toString().trim()
+                                        val number=value.toLongOrNull()
+                                        if(value.isEmpty()) load("capacity",JSONObject().put("capacity_bytes",JSONObject.NULL))
+                                        else if(number!=null && number in 1..9_000_000_000_000L) load("capacity",JSONObject().put("capacity_bytes",number*1_000_000L))
+                                        else Toast.makeText(this,"Enter a valid positive capacity.",Toast.LENGTH_LONG).show()
+                                    }.show()
+                            }))
+                            card.addView(text("Backup destinations",18f,white,true))
+                            card.addView(text("Register an independent project. Credentials and backup workers are configured securely outside the app. Registration alone is not a backup.",12f,muted))
+                            val targets=data.optJSONArray("targets") ?: JSONArray()
+                            if(targets.length()==0) card.addView(text("No backup destination registered.",13f,muted))
+                            for(i in 0 until targets.length()) {
+                                val t=targets.getJSONObject(i);val ref=t.optString("project_ref")
+                                val target=column().apply { setPadding(dp(10),dp(10),dp(10),dp(10));background=surface(panelRaised,Color.rgb(62,62,70)) }
+                                target.addView(text(t.optString("label"),15f,white,true));target.addView(text(ref,11f,muted))
+                                target.addView(text(when(t.optString("last_status")) {
+                                    "requested" -> "Backup requested · waiting for configured runner"
+                                    "running" -> "Runner is processing the backup"
+                                    "snapshot_verified" -> "Snapshot transfer verified · restore not tested"
+                                    "failed" -> "Backup failed · check runner"
+                                    else -> "Registered · no verified backup"
+                                },12f,white))
+                                target.addView(text("Schedule: "+t.optString("schedule").replaceFirstChar { it.uppercase() }+" (requires configured runner)",11f,muted))
+                                if(!t.isNull("last_verified_at")) target.addView(text("Last verified snapshot: "+t.optString("last_verified_at").take(19).replace('T',' ')+" UTC",11f,muted))
+                                if(DatabaseUsage.validRef(ref)) {
+                                    if(t.optString("last_status") !in listOf("requested","running"))
+                                        target.addView(button("REQUEST BACKUP",{
+                                            AlertDialog.Builder(this).setTitle("Request backup?").setMessage("Queue an encrypted backup snapshot for this project. This will not switch or overwrite either database.").setNegativeButton("Cancel",null).setPositiveButton("Request"){_,_->load("request",JSONObject().put("project_ref",ref))}.show()
+                                        },true))
+                                    target.addView(button("OPEN DESTINATION DASHBOARD",{openDatabaseDashboard(ref)}))
+                                }
+                                card.addView(target,LinearLayout.LayoutParams(-1,-2).apply {topMargin=dp(9)})
+                            }
+                            card.addView(button("ADD BACKUP DATABASE",{
+                                val fields=column().apply { setPadding(dp(20),0,dp(20),0) }
+                                val name=EditText(this).apply { hint="Destination label";isSingleLine=true }
+                                val ref=EditText(this).apply { hint="20-character Supabase project ref";isSingleLine=true }
+                                val daily=CheckBox(this).apply {text="Daily schedule (requires runner)"}
+                                fields.addView(name);fields.addView(ref);fields.addView(daily)
+                                AlertDialog.Builder(this).setTitle("Register a backup database").setMessage("Use a separate project that you control. Do not enter passwords, keys or connection strings.").setView(fields)
+                                    .setNegativeButton("Cancel",null).setPositiveButton("Register"){_,_->
+                                        val value=ref.text.toString().trim().lowercase(Locale.ROOT);val label=name.text.toString().trim()
+                                        if(DatabaseUsage.validRef(value) && label.length in 1..80) load("register",JSONObject().put("project_ref",value).put("label",label).put("schedule",if(daily.isChecked)"daily" else "manual"))
+                                        else Toast.makeText(this,"Enter a valid separate project reference and label.",Toast.LENGTH_LONG).show()
+                                    }.show()
+                            },true))
+                            card.addView(button("MANAGED BACKUPS & RESTORE",{openDatabaseDashboard("ucmjkynbsuwvaqtfzrcq",true)}))
+                            card.addView(text("Recovery requires a verified database restore, media copy and separate Auth/settings/Edge Function configuration. Never switch live apps until tested.",12f,muted))
+                        }
+                        card.addView(button("REFRESH",{load(userRefresh=true)}))
+                    },onFailure={
+                        card.addView(text("Could not load or save database management. Check your connection and Super Admin membership.",13f,redSoft))
+                        card.addView(button("RETRY",{load()}))
+                    })
+                }
+            }
+        }
+        load()
+    }
+
+    private fun openDatabaseDashboard(ref: String, backups: Boolean = false) {
+        if(!isSuperAdmin || !(DatabaseUsage.validRef(ref) || ref == "ucmjkynbsuwvaqtfzrcq")) return
+        val path = if(backups) "/database/backups" else ""
+        runCatching { startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("https://supabase.com/dashboard/project/"+ref+path))) }
+            .onFailure { Toast.makeText(this,"Could not open Supabase dashboard.",Toast.LENGTH_SHORT).show() }
+    }
+
     private fun renderReferenceOverview() {
         val step=if(isSuperAdmin) "admin.dashboard" else "creator.dashboard"
         if(guidedSession?.current==step) {
@@ -1726,6 +1857,7 @@ class MainActivity : Activity() {
                     Triple("Total plays", "…", "Recorded plays in selected range")
                 ))
                 loadAdminReferenceMetrics()
+                databaseManagement(content,false)
                 val dashboardWide = resources.configuration.screenWidthDp >= 760
                 val performanceAndActions = LinearLayout(this).apply { orientation = if (dashboardWide) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL; gravity = Gravity.TOP }
                 val performanceColumn = column()
@@ -1820,6 +1952,10 @@ class MainActivity : Activity() {
         featureSpotlight = null
         when (tab) {
             "Overview" -> renderReferenceOverview()
+            "Database Management" -> {
+                if(isSuperAdmin) { addSubpageBackButton(); heading("Database management","Monitor storage and manage independent backup destinations."); databaseManagement(content,true) }
+                else heading("Restricted section","Super Admin authorization required.")
+            }
             "Library" -> {
                 if (isSuperAdmin) {
                     heading("The catalogue", "The complete OAFLIX content library, including Trash")
@@ -5587,7 +5723,7 @@ class MainActivity : Activity() {
     }
     private fun openTab(tab: String) {
         val allowed = when {
-            isSuperAdmin -> setOf("Overview", "Library", "Reviews", "Approved", "Creators", "Analytics", "Applications", "Feedback", "Genres", "Audit Logs", "Brand Intro", "Submit", "Series", "Upload Content", "Add Episode", "Learn", "Notifications", "Profile", "Account Profile", "My Studio", "Settings", "Analyst", "Update", "Shorts Editor", "Trailer AI", "Help Centre")
+            isSuperAdmin -> setOf("Overview", "Library", "Reviews", "Approved", "Creators", "Analytics", "Database Management", "Applications", "Feedback", "Genres", "Audit Logs", "Brand Intro", "Submit", "Series", "Upload Content", "Add Episode", "Learn", "Notifications", "Profile", "Account Profile", "My Studio", "Settings", "Analyst", "Update", "Shorts Editor", "Trailer AI", "Help Centre")
             isModerator -> setOf("Overview", "Reviews", "Notifications", "Profile", "Account Profile", "My Studio", "Settings", "Analyst", "Update", "Shorts Editor", "Trailer AI", "Help Centre")
             else -> setOf("Overview", "Library", "Submit", "Series", "Upload Content", "Add Episode", "My Submissions", "Learn", "Notifications", "Profile", "Account Profile", "My Studio", "Settings", "Analyst", "Update", "Shorts Editor", "Trailer AI", "Help Centre")
         }
