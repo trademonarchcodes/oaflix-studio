@@ -24,3 +24,19 @@ jobs:
       - name: Compile release Kotlin
         working-directory: android
         run: gradle --no-daemon compileReleaseKotlin --stacktrace
+      - name: Build isolated test-signed Studio APK
+        if: github.event_name == 'pull_request'
+        working-directory: android
+        run: |
+          # Ephemeral signing identity for manual testing only. Never use production secrets or publish this artifact.
+          KEYSTORE="$RUNNER_TEMP/oaflix-studio-test.jks"
+          keytool -genkeypair -keystore "$KEYSTORE" -storetype JKS -storepass android -keypass android -alias studio-test -keyalg RSA -keysize 2048 -validity 30 -dname "CN=OAFLIX Studio Test,O=OAFLIX"
+          STUDIO_KEYSTORE_PATH="$KEYSTORE" STUDIO_KEYSTORE_PASSWORD=android STUDIO_KEY_ALIAS=studio-test STUDIO_KEY_PASSWORD=android gradle --no-daemon assembleRelease
+      - name: Upload non-production Studio APK for device testing
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: OAFLIX-Studio-walkthrough-test
+          path: android/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+          retention-days: 14
