@@ -69,6 +69,9 @@ class MainActivity : Activity() {
     private lateinit var content: LinearLayout
     private lateinit var nav: LinearLayout
     private var currentTab = "Overview"
+    private var firstRun: FirstRunOnboarding? = null
+    private var firstRunIdentity = ""
+    private var restoredFirstRunSession = false
     private var guidedSession:WalkthroughSession?=null
     private var guidedIdentity=""
     private var guidedStep:String?=null
@@ -120,7 +123,10 @@ class MainActivity : Activity() {
             guidedLayer?.remove();guidedLayer=null;guidedTarget=null
             val destination=guideRoute(next)
             if (destination!=null && destination!=currentTab) openTab(destination)
-            else if (next==null) { guideSkipButton?.let {content.removeView(it)};guideSkipButton=null }
+            else if (next==null) {
+                guideSkipButton?.let {content.removeView(it)};guideSkipButton=null
+                firstRun?.synchronize(false, true)
+            }
             else content.post{showWalkthroughTarget()}
         } else {
             if (guidedSession?.complete==true && guidedLayer!=null) guidedLayer?.finishAction()
@@ -288,7 +294,7 @@ class MainActivity : Activity() {
     private val notificationRefreshHandler = Handler(Looper.getMainLooper())
     private val notificationRefreshRunnable = object : Runnable {
         override fun run() {
-            if (token.isBlank() || !::root.isInitialized) return
+            if (token.isBlank() || !::root.isInitialized || firstRun?.blocksApp == true) return
             refreshTabCounters()
             refreshNotificationBell()
             if (currentTab == "Notifications") {
@@ -403,6 +409,7 @@ class MainActivity : Activity() {
             Thread.sleep(2100)
             runOnUiThread {
                 token = prefs.getString("access", "") ?: ""
+                restoredFirstRunSession = token.isNotBlank()
                 if (token.isNotBlank()) verifySession() else showLogin()
                 checkForUpdate(silent = true)
             }
@@ -432,7 +439,7 @@ class MainActivity : Activity() {
 
     override fun onStart() {
         super.onStart()
-        if (token.isNotBlank() && ::root.isInitialized) startNotificationRefresh()
+        if (token.isNotBlank() && ::root.isInitialized && firstRun?.blocksApp != true) startNotificationRefresh()
     }
 
     override fun onStop() {
@@ -442,6 +449,7 @@ class MainActivity : Activity() {
     }
 
     private fun signOutStudio() {
+        firstRun?.dismiss(); firstRun=null; firstRunIdentity=""; restoredFirstRunSession=false
         guidedLayer?.remove();guidedLayer=null;guidedTarget=null;guidedSession=null;guidedIdentity="";guideTargets.clear()
         thread {
             runCatching { StudioPushSync.unregister(applicationContext) }
@@ -458,6 +466,7 @@ class MainActivity : Activity() {
     }
 
     private fun handlePendingPushNavigation() {
+        if (firstRun?.stage?.let { it < 6 } == true) return
         val target = pendingPushTargetTab
         val allowed = when {
             isSuperAdmin -> setOf("Overview", "Library", "Reviews", "Approved", "Creators", "Analytics", "Database Management", "Applications", "Feedback", "Genres", "Audit Logs", "Brand Intro", "Submit", "Series", "Upload Content", "Add Episode", "Learn", "Notifications", "Profile", "Account Profile", "My Studio", "Settings", "Analyst", "Update", "Shorts Editor", "Trailer AI")
@@ -593,6 +602,7 @@ class MainActivity : Activity() {
         friendlyBackendMessage(error?.message.orEmpty(), fallback)
 
     private fun showLogin(message: String = "") {
+        firstRun?.dismiss(); firstRun=null; firstRunIdentity=""; restoredFirstRunSession=false
         shell()
         val wrap = column().apply { setPadding(dp(26), dp(44), dp(26), dp(24)) }
         wrap.addView(text("OAFLIX  /  STUDIO", 12f, red, true))
@@ -708,6 +718,23 @@ class MainActivity : Activity() {
 
     private fun showDashboard() {
         ensureStudioNotificationChannel()
+        setupWalkthrough()
+        val identity = "$role:$userId"
+        if (firstRunIdentity != identity || firstRun == null) {
+            firstRun?.dismiss()
+            firstRunIdentity = identity
+            val guideRole = when {
+                isSuperAdmin -> "studio.admin"
+                isCreator -> "studio.creator"
+                else -> "studio.$role"
+            }
+            firstRun = FirstRunOnboarding(this, userId, guideRole,
+                FirstRunOnboarding.isExistingRestoredInstall(this, restoredFirstRunSession)) {
+                if (firstRun?.blocksApp == false && !isDestroyed && !isFinishing) showDashboard()
+            }
+        }
+        firstRun?.synchronize(guidedSession?.current != null, true)
+        if (firstRun?.blocksApp == true) return
         shell()
         isWideLayout = resources.configuration.screenWidthDp >= 600
         
@@ -832,7 +859,6 @@ class MainActivity : Activity() {
             root.addView(workspace, android.widget.FrameLayout.LayoutParams(-1, -1))
             workspace.addView(nav, LinearLayout.LayoutParams(-1, dp(76)))
         }
-        setupWalkthrough()
         currentTab = restoreSubmissionTab?.takeIf {
             restoreSubmissionOwner == userId && (isCreator || isSuperAdmin) &&
                 it in listOf("Upload Content", "Add Episode")
@@ -846,9 +872,6 @@ class MainActivity : Activity() {
         refreshNotificationBell()
         if (currentTab == "Overview") loadOverview()
         startNotificationRefresh()
-        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 812)
-        }
         com.google.firebase.messaging.FirebaseMessaging.getInstance().token.addOnSuccessListener { fcmToken ->
             Thread { runCatching { StudioPushSync.register(applicationContext, fcmToken) } }.start()
         }
@@ -6552,6 +6575,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        firstRun?.dismiss()
         studioUpdateProgressHandler.removeCallbacks(studioUpdateProgressRunnable)
         analystDownloadProgressHandler.removeCallbacks(analystDownloadProgressRunnable)
         runCatching { unregisterReceiver(studioDownloadReceiver) }
