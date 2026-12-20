@@ -69,6 +69,112 @@ class MainActivity : Activity() {
     private lateinit var content: LinearLayout
     private lateinit var nav: LinearLayout
     private var currentTab = "Overview"
+    private var guidedSession:WalkthroughSession?=null
+    private var guidedIdentity=""
+    private var guidedStep:String?=null
+    private var guidedLayer:FeatureSpotlight?=null
+    private var guidedTarget:View?=null
+    private var guideSkipButton:View?=null
+    private var guideDashboardRequested=false
+    private data class GuideTarget(val step:String,val target:View,val title:String,val instruction:String,val available:()->Boolean)
+    private val guideTargets=mutableListOf<GuideTarget>()
+    private fun setupWalkthrough() {
+        val identity="$role:$userId"
+        if (guidedIdentity==identity && guidedSession!=null) return
+        guidedLayer?.remove();guidedLayer=null;guideTargets.clear();guidedIdentity=identity
+        guidedSession=when {
+            userId.isBlank() -> null
+            isSuperAdmin -> WalkthroughSession(this,userId,"studio.admin",adminWalkthroughSteps,true){onWalkthroughChanged()}
+            isCreator -> WalkthroughSession(this,userId,"studio.creator",creatorWalkthroughSteps,true){onWalkthroughChanged()}
+            else -> null
+        }
+        guidedStep=guidedSession?.current
+    }
+    private fun guideRoute(step:String?):String?=when(step) {
+        "creator.dashboard","admin.dashboard" -> "Overview"
+        "creator.my-content","creator.track-edit" -> "My Submissions"
+        "creator.create" -> "Submit"
+        "creator.type","creator.video","creator.banners","creator.metadata","creator.submit" -> "Upload Content"
+        "admin.content","admin.publish","admin.edit" -> "Library"
+        "admin.review","admin.preview","admin.download","admin.decision" -> "Reviews"
+        "admin.creators" -> "Creators"
+        "admin.analytics" -> "Analytics"
+        else -> null
+    }
+    private fun registerWalkthrough(step:String,target:View,title:String,instruction:String,available:()->Boolean={true}) {
+        if (guidedSession?.current==null) return
+        guideTargets.add(GuideTarget(step,target,title,instruction,available))
+        target.post{showWalkthroughTarget()}
+    }
+    private fun guideRecord(step:String,event:String){guidedSession?.record(step,event)}
+    private fun guideLoaded(step:String,event:String,anchor:View?=content.getChildAt(1)) {
+        if (guidedSession?.current!=step) return
+        if (anchor!=null) registerWalkthrough(step,anchor,"Screen loaded","The actual authorized screen has loaded.")
+        guideRecord(step,event)
+    }
+    private fun onWalkthroughChanged() {
+        val next=guidedSession?.current
+        if (next!=guidedStep) {
+            guidedStep=next
+            guidedLayer?.remove();guidedLayer=null;guidedTarget=null
+            val destination=guideRoute(next)
+            if (destination!=null && destination!=currentTab) openTab(destination)
+            else if (next==null) { guideSkipButton?.let {content.removeView(it)};guideSkipButton=null }
+            else content.post{showWalkthroughTarget()}
+        } else {
+            if (guidedSession?.complete==true && guidedLayer!=null) guidedLayer?.finishAction()
+            else content.post{showWalkthroughTarget()}
+        }
+    }
+    private fun showWalkthroughTarget() {
+        val guide=guidedSession ?: return
+        val step=guide.current ?: return
+        if (guidedIdentity!="$role:$userId" || isDestroyed || isFinishing) return
+        val picked=guideTargets.firstOrNull{it.step==step && it.available() && it.target.isAttachedToWindow && it.target.isShown} ?: return
+        if (guidedTarget===picked.target && guidedLayer!=null) {
+            if (guide.complete) guidedLayer?.finishAction()
+            return
+        }
+        guidedLayer?.remove()
+        val host=window.decorView as? android.view.ViewGroup ?: return
+        val target=picked.target
+        target.requestRectangleOnScreen(android.graphics.Rect(0,0,target.width,target.height),true)
+        val layer=FeatureSpotlight(host,{
+            if(!target.isAttachedToWindow || !target.isShown) null else {
+                val position=IntArray(2);target.getLocationInWindow(position)
+                android.graphics.RectF(position[0].toFloat(),position[1].toFloat(),(position[0]+target.width).toFloat(),(position[1]+target.height).toFloat())
+            }
+        },"${guide.number} of ${guide.total} · ${picked.title}",picked.instruction,redSoft,onSkip={guide.skip()}){guide.advance()}
+        guidedTarget=target;guidedLayer=layer;layer.install()
+        if(guide.complete) layer.finishAction()
+        target.addOnAttachStateChangeListener(object:View.OnAttachStateChangeListener{
+            override fun onViewAttachedToWindow(v:View){}
+            override fun onViewDetachedFromWindow(v:View){
+                v.removeOnAttachStateChangeListener(this)
+                if(guidedTarget===target){guidedLayer?.remove();guidedLayer=null;guidedTarget=null}
+            }
+        })
+    }
+    private fun validateWalkthroughMedia(uri:Uri,step:String,event:String,video:Boolean) {
+        if(guidedSession?.current!=step)return
+        val owner=userId
+        thread {
+            val valid=runCatching {
+                val size=fileSize(uri);val mime=fileMime(uri).orEmpty()
+                if(video) {
+                    require(mime.startsWith("video/") && size in 1L..2L*1024*1024*1024)
+                    val dimensions=readVideoDimensions(uri)
+                    require(dimensions.width>0 && dimensions.height>0)
+                } else require(mime in listOf("image/jpeg","image/png","image/webp") && size in 1L..10L*1024*1024)
+            }.isSuccess
+            runOnUiThread{
+                if(userId!=owner || guidedSession?.current!=step)return@runOnUiThread
+                val stillSelected=when(event){"video-validated"->selectedVideoUri==uri;"poster-validated"->selectedPosterUri==uri;else->selectedBackdropUri==uri}
+                if(valid && stillSelected) guideRecord(step,event)
+                else if(!valid) Toast.makeText(this,"This file could not be validated. Choose a supported file and try again.",Toast.LENGTH_LONG).show()
+            }
+        }
+    }
     private val tabHistory = mutableListOf<String>()
     private var isWideLayout = false
     private var dashboardRangeDays = 7
@@ -335,6 +441,7 @@ class MainActivity : Activity() {
     }
 
     private fun signOutStudio() {
+        guidedLayer?.remove();guidedLayer=null;guidedTarget=null;guidedSession=null;guidedIdentity="";guideTargets.clear()
         thread {
             runCatching { StudioPushSync.unregister(applicationContext) }
             runOnUiThread {
@@ -724,12 +831,14 @@ class MainActivity : Activity() {
             root.addView(workspace, android.widget.FrameLayout.LayoutParams(-1, -1))
             workspace.addView(nav, LinearLayout.LayoutParams(-1, dp(76)))
         }
+        setupWalkthrough()
         currentTab = restoreSubmissionTab?.takeIf {
             restoreSubmissionOwner == userId && (isCreator || isSuperAdmin) &&
                 it in listOf("Upload Content", "Add Episode")
         } ?: "Overview"
         restoreSubmissionTab = null
         restoreSubmissionOwner = null
+        guideRoute(guidedSession?.current)?.let { currentTab=it }
         renderTab(currentTab)
         buildNav()
         refreshTabCounters()
@@ -1590,6 +1699,15 @@ class MainActivity : Activity() {
     }
 
     private fun renderReferenceOverview() {
+        val step=if(isSuperAdmin) "admin.dashboard" else "creator.dashboard"
+        if(guidedSession?.current==step) {
+            val button=button("OPEN DASHBOARD & REFRESH",{
+                guideDashboardRequested=true
+                loadOverview()
+            },true)
+            content.addView(button)
+            registerWalkthrough(step,button,"Dashboard","Open the real dashboard and refresh its metrics.")
+        }
         content.addView(text(if (isSuperAdmin) "ADMIN DASHBOARD" else if (isModerator) "MODERATOR DASHBOARD" else "CREATOR DASHBOARD", 9f, redSoft, true).apply { letterSpacing = .2f })
         content.addView(text(if (isSuperAdmin) "Admin Dashboard" else if (isModerator) "Review Dashboard" else "Creator Dashboard", 29f, white, true).apply { setPadding(0, dp(5), 0, dp(2)) })
         content.addView(text("Welcome back, " + when {
@@ -1690,7 +1808,12 @@ class MainActivity : Activity() {
         persistSubmissionDraft = null
         activeSubmissionDraftKey = null
         metricValueViews.clear()
+        guidedLayer?.remove();guidedLayer=null;guidedTarget=null;guideTargets.clear()
         content.removeAllViews()
+        if(guidedSession?.current!=null) {
+            guideSkipButton=button("SKIP WALKTHROUGH",{guidedSession?.skip()},false)
+            guideSkipButton?.let{content.addView(it)}
+        }
         guideCompletions.clear()
         activeGuides.clear()
         featureSpotlight?.remove()
@@ -1958,6 +2081,7 @@ class MainActivity : Activity() {
     private fun renderHelpCentre() {
         addSubpageBackButton()
         heading("Help Centre", "Browse explanations and open the tools you use. Guidance is optional.")
+        if(guidedSession!=null) content.addView(button("REPLAY INTERACTIVE WALKTHROUGH",{guidedSession?.replay()},true))
         if (isCreator || isSuperAdmin) {
             actionTile("?", "Prepare a submission", "Choose type, metadata, separate poster and backdrop, and your main video. File-picker practice is available inside Upload Content.", "Submit")
             actionTile("?", "Series & episodes", "Create the parent series and its seasons, then upload episodes under the correct parent.", "Series")
@@ -2163,6 +2287,7 @@ class MainActivity : Activity() {
             setOnClickListener {
                 val completeProfile = currentTab == "Settings" && destination == "Account Profile" && "account-profile" in activeGuides
                 openTab(destination)
+                if(destination=="Upload Content" && guidedSession?.current=="creator.create") {persistSubmissionDraft?.invoke();guideRecord("creator.create","draft-created")}
                 if (completeProfile && currentTab == destination) Toast.makeText(this@MainActivity, "Profile opened. Practice complete.", Toast.LENGTH_SHORT).show()
             }
         }
@@ -2181,6 +2306,7 @@ class MainActivity : Activity() {
         if (currentTab == "Settings" && destination == "Account Profile")
             addFeatureGuide(content, "account-profile", "Find account details", "Account profile shows your signed-in identity and Studio role. It does not change your membership.", "Tap the highlighted Account profile card.", row)
         content.addView(row, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
+        if(destination=="Upload Content") registerWalkthrough("creator.create",row,"Create draft","Open the locally saved upload draft form.")
     }
 
 
@@ -2302,7 +2428,12 @@ class MainActivity : Activity() {
         form.addView(text(if (forceEpisode) "ADD EPISODE TO SERIES" else "01  /  CONTENT STRUCTURE", 9f, redSoft, true).apply { setPadding(0, dp(8), 0, dp(5)) })
         if (!forceEpisode) {
             form.addView(text("CONTENT TYPE", 9f, muted, true).apply { setPadding(0, dp(7), 0, dp(4)) })
-            form.addView(contentType, LinearLayout.LayoutParams(-1, dp(52)))
+            val typeGroup=column()
+            typeGroup.addView(contentType,LinearLayout.LayoutParams(-1,dp(52)))
+            val confirmType=button("CONFIRM CONTENT TYPE",{persistSubmissionDraft?.invoke();guideRecord("creator.type","type-selected")},true)
+            if(guidedSession?.current in creatorWalkthroughSteps.map{it.id}) typeGroup.addView(confirmType)
+            form.addView(typeGroup)
+            registerWalkthrough("creator.type",typeGroup,"Content type","Select the intended content type, then confirm it.")
         } else form.addView(text("This episode will be attached to the series you selected.", 11f, muted))
         form.addView(parentLabel)
         form.addView(parentTitle, LinearLayout.LayoutParams(-1, dp(52)))
@@ -2471,9 +2602,20 @@ class MainActivity : Activity() {
         loadParentTitles()
         form.addView(text("02  /  TITLE DETAILS", 9f, redSoft, true).apply { setPadding(0, dp(16), 0, dp(2)) })
         form.addView(text("Add the information viewers will see on OAFLIX.", 11f, muted).apply { setPadding(0, 0, 0, dp(4)) })
+        val guideMetadata=column()
         listOf(titleInput, producerInput, directorInput, runtimeInput, introStartInput, introEndInput, contentWarningsInput, synopsisInput, genresInput, ratingInput).forEach { input ->
-            form.addView(input, LinearLayout.LayoutParams(-1, if (input === synopsisInput || input === contentWarningsInput) dp(96) else dp(52)).apply { topMargin = dp(9) })
+            guideMetadata.addView(input, LinearLayout.LayoutParams(-1, if (input === synopsisInput || input === contentWarningsInput) dp(96) else dp(52)).apply { topMargin = dp(9) })
         }
+        if(guidedSession?.current in creatorWalkthroughSteps.map{it.id}) {
+            val confirmMetadata=button("REVIEW & VALIDATE METADATA",{
+                if(titleInput.text.isBlank() || producerInput.text.isBlank() || synopsisInput.text.isBlank() || StudioGenreText.parse(genresInput.text.toString()).isEmpty()) {
+                    Toast.makeText(this,"Enter title, producer, synopsis and at least one genre.",Toast.LENGTH_LONG).show()
+                } else {persistSubmissionDraft?.invoke();guideRecord("creator.metadata","metadata-validated")}
+            },true)
+            guideMetadata.addView(confirmMetadata)
+        }
+        form.addView(guideMetadata)
+        registerWalkthrough("creator.metadata",guideMetadata,"Metadata","Enter the title, producer, synopsis and genres. Confirm the validated draft information.")
         syncTypeFields()
         contentType.post { syncTypeFields() }
         posterFileStatus = text("No cover artwork selected · 2:3 portrait · 1000×1500 recommended", 11f, muted)
@@ -2507,12 +2649,16 @@ class MainActivity : Activity() {
         form.addView(posterFileStatus)
         form.addView(text("REQUIRED IMAGE 2 · FEATURED BACKDROP · NO TITLE", 11f, redSoft, true).apply { setPadding(0, dp(12), 0, dp(3)) })
         form.addView(text("Landscape 16:9 · Recommended size: 1920 × 1080 px · JPG, PNG or WebP · Max 10 MB. Do NOT place the movie/series title or text on this image.", 10f, muted))
-        form.addView(button("CHOOSE FEATURED BACKDROP (REQUIRED)", { chooseSubmissionFile(backdropPickerCode, "image/*") }))
+        val guideBackdrop=button("CHOOSE FEATURED BACKDROP (REQUIRED)", { chooseSubmissionFile(backdropPickerCode, "image/*") })
+        form.addView(guideBackdrop)
         form.addView(backdropFileStatus)
         val guideVideo = button("CHOOSE VIDEO FILE", { chooseSubmissionFile(videoPickerCode, "video/*") })
         addFeatureGuide(form, "choose-video", "Attach the main video", "Choose your prepared full-length landscape video. Portrait formats are intended for Shorts; Analyst can prepare a separate landscape MP4.", "Select a video with the highlighted picker. Nothing is submitted automatically.", guideVideo)
         form.addView(guideVideo)
         form.addView(videoFileStatus)
+        registerWalkthrough("creator.video",guideVideo,"Video","Choose a video; the native app validates the file before Continue.")
+        registerWalkthrough("creator.banners",guidePoster,"Poster","Choose and validate the portrait poster."){guidedSession?.has("poster-validated")==false}
+        registerWalkthrough("creator.banners",guideBackdrop,"Backdrop","Choose and validate the landscape backdrop."){guidedSession?.has("poster-validated")==true}
         form.addView(text("OPTIONAL TRAILER", 11f, redSoft, true).apply { setPadding(0, dp(12), 0, dp(3)) })
         form.addView(text("Upload your finished promotional trailer. It will be reviewed with this title before viewers can watch it.", 11f, muted))
         val trailerStatus = text("No trailer selected", 11f, muted)
@@ -2645,12 +2791,15 @@ class MainActivity : Activity() {
                 saveNativeSubmission(titleInput, producerInput, directorInput, runtimeInput, introStartInput, introEndInput, contentWarningsInput, synopsisInput, genresInput, ratingInput, status, false, requestedReleaseAt, contentType, parentTitle, parentTitles, introAsset, introAssets, seasonPicker, episodeInput, partInput, episodeTitleInput, submissionButtons, draftKey, forceEpisode)
             }),
             button("UPLOAD & SUBMIT FOR REVIEW", {
-                saveNativeSubmission(titleInput, producerInput, directorInput, runtimeInput, introStartInput, introEndInput, contentWarningsInput, synopsisInput, genresInput, ratingInput, status, true, requestedReleaseAt, contentType, parentTitle, parentTitles, introAsset, introAssets, seasonPicker, episodeInput, partInput, episodeTitleInput, submissionButtons, draftKey, forceEpisode)
+                fun submitIntentionally() { saveNativeSubmission(titleInput, producerInput, directorInput, runtimeInput, introStartInput, introEndInput, contentWarningsInput, synopsisInput, genresInput, ratingInput, status, true, requestedReleaseAt, contentType, parentTitle, parentTitles, introAsset, introAssets, seasonPicker, episodeInput, partInput, episodeTitleInput, submissionButtons, draftKey, forceEpisode) }
+                if(guidedSession?.current=="creator.submit") AlertDialog.Builder(this).setTitle("Submit this real title?").setMessage("Only continue if you intend to send this content for OAFLIX review.").setNegativeButton("Cancel",null).setPositiveButton("Submit"){_,_->submitIntentionally()}.show() else submitIntentionally()
             }, true)
         )
         form.addView(submissionButtons[0])
         form.addView(submissionButtons[1])
         content.addView(form)
+        registerWalkthrough("creator.create",form.getChildAt(0) ?: form,"Draft form","The editable upload draft is open.")
+        registerWalkthrough("creator.submit",submissionButtons[1],"Submit for review","Use this only for content you intend to send for review. The real upload must be confirmed.")
     }
 
     private fun createSeriesDraft(onCreated: (String, String) -> Unit) {
@@ -2844,10 +2993,12 @@ class MainActivity : Activity() {
         } else if (requestCode == backdropPickerCode) {
             selectedBackdropUri = uri
             if (::backdropFileStatus.isInitialized) showPickedFile(uri, backdropFileStatus)
+            validateWalkthroughMedia(uri,"creator.banners","backdrop-validated",false)
         } else if (requestCode == posterPickerCode) {
             selectedPosterUri = uri
             if (::posterFileStatus.isInitialized) showPickedFile(uri, posterFileStatus)
             completeFeatureGuide("choose-poster")
+            validateWalkthroughMedia(uri,"creator.banners","poster-validated",false)
         } else if (requestCode == trailerPickerCode) {
             selectedTrailerUri = uri
             showPickedFile(uri, trailerFileStatus, video = true)
@@ -2857,6 +3008,7 @@ class MainActivity : Activity() {
             // Validate orientation later, when the user explicitly submits.
             if (::videoFileStatus.isInitialized) showPickedFile(uri, videoFileStatus, video = true)
             completeFeatureGuide("choose-video")
+            validateWalkthroughMedia(uri,"creator.video","video-validated",true)
         } else if (requestCode == brandIntroPickerCode) {
             selectedBrandIntroUri = uri
             showPickedFile(uri, brandIntroFileStatus, video = true)
@@ -3064,7 +3216,28 @@ class MainActivity : Activity() {
                 val previewUrl = signedReviewVideoUrl(objectPath, 900)
                 runOnUiThread {
                     if (!isSuperAdmin && !isModerator) return@runOnUiThread
-                    try { startActivity(Intent.createChooser(Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(previewUrl), "video/*").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), "Preview $title")) }
+                    try {
+                        if(guidedSession?.current=="admin.preview" && isSuperAdmin) {
+                            val video=android.widget.VideoView(this)
+                            val controller=android.widget.MediaController(this)
+                            video.setMediaController(controller);controller.setAnchorView(video)
+                            val dialog=AlertDialog.Builder(this).setTitle("Private preview: $title").setView(video).setNegativeButton("Close",null).create()
+                            dialog.setOnDismissListener{video.stopPlayback()}
+                            dialog.show()
+                            dialog.window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+                            video.setOnPreparedListener {
+                                video.start()
+                                fun verify(){
+                                    if(!dialog.isShowing)return
+                                    if(video.isPlaying && video.currentPosition>0) guideRecord("admin.preview","preview-playing")
+                                    else video.postDelayed({verify()},300)
+                                }
+                                video.postDelayed({verify()},300)
+                            }
+                            video.setOnErrorListener{_,_,_->Toast.makeText(this,"Preview could not play. Try again.",Toast.LENGTH_LONG).show();true}
+                            video.setVideoURI(Uri.parse(previewUrl))
+                        } else startActivity(Intent.createChooser(Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(previewUrl), "video/*").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), "Preview $title"))
+                    }
                     catch (_: Exception) { Toast.makeText(this, "No compatible video player is installed.", Toast.LENGTH_LONG).show() }
                 }
             } catch (e: Exception) { runOnUiThread { Toast.makeText(this, friendlyErrorMessage(e, "Could not open the secure video preview."), Toast.LENGTH_LONG).show() } }
@@ -3107,7 +3280,17 @@ class MainActivity : Activity() {
                                     request.setDestinationInExternalFilesDir(this, Environment.DIRECTORY_DOWNLOADS, fileName)
                                 }
                                 val manager = getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
-                                manager.enqueue(request)
+                                val downloadId=manager.enqueue(request)
+                                if(guidedSession?.current=="admin.download") {
+                                    fun checkDownload(){
+                                        if(isDestroyed || isFinishing || !isSuperAdmin || userId!=owner || guidedSession?.current!="admin.download") return
+                                        val status=runCatching{manager.query(DownloadManager.Query().setFilterById(downloadId)).use{cursor->if(cursor.moveToFirst())cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)) else DownloadManager.STATUS_FAILED}}.getOrDefault(DownloadManager.STATUS_FAILED)
+                                        if(status==DownloadManager.STATUS_SUCCESSFUL) guideRecord("admin.download","download-saved")
+                                        else if(status==DownloadManager.STATUS_FAILED) Toast.makeText(this,"Download failed; retry the authorized download.",Toast.LENGTH_LONG).show()
+                                        else content.postDelayed({checkDownload()},1000)
+                                    }
+                                    content.postDelayed({checkDownload()},1000)
+                                }
                                 Toast.makeText(this, "Review download started. Open the completed download from Android notifications.", Toast.LENGTH_LONG).show()
                             } catch (e: Exception) { Toast.makeText(this, friendlyErrorMessage(e, "Could not start the review download."), Toast.LENGTH_LONG).show() }
                         }
@@ -3423,6 +3606,7 @@ class MainActivity : Activity() {
                     Toast.makeText(this, if (upload) "Submission received. Check My Submissions for review status." else "Draft saved.", Toast.LENGTH_LONG).show()
                     status.setTextColor(Color.rgb(110, 220, 150))
                     status.text = if (upload) "Submission received. View My Submissions for its current review status." else "Draft saved. Open My Submissions to continue later."
+                    if(upload) guideRecord("creator.submit","submission-confirmed")
                     workDraftPrefs.edit().remove(draftKey).apply()
                     persistSubmissionDraft = null
                     activeSubmissionDraftKey = null
@@ -3575,6 +3759,7 @@ class MainActivity : Activity() {
                                                     )
                                                     runOnUiThread {
                                                         Toast.makeText(this, if (publish) "Title published." else "Title unpublished. Media is kept.", Toast.LENGTH_LONG).show()
+                                                        guideRecord("admin.publish","publication-confirmed")
                                                         if (currentTab == "Library" && results.isAttachedToWindow) openTab("Library")
                                                     }
                                                 } catch (e: Exception) {
@@ -3587,10 +3772,12 @@ class MainActivity : Activity() {
                                             }
                                         }.show()
                                 }, true)
-                                tile.addView(publicationButton)
+                                registerWalkthrough("admin.publish",publicationButton,"Publication","Confirm a real publication change only if intended. You may skip.")
+                                    tile.addView(publicationButton)
                             }
                             if (!archived) {
-                                tile.addView(button("EDIT DETAILS / REPLACE MEDIA", { openExistingContentEditor(id, true, "Library") }, true))
+                                val editButton=button("EDIT DETAILS / REPLACE MEDIA", { openExistingContentEditor(id, true, "Library") }, true)
+                                tile.addView(editButton);registerWalkthrough("admin.edit",editButton,"Edit content","Open the authorized editor and save a genuine change.")
                                 tile.addView(button("CONTENT TYPE / RELATIONSHIPS", { showEditPublishedMovie(row) }, true))
                                 tile.addView(button("REPLACE FEATURED BACKDROP (NO TITLE)", {
                                     val folder = row.optString("submission_id").takeIf { it.isNotBlank() && it != "null" } ?: id
@@ -3630,6 +3817,10 @@ class MainActivity : Activity() {
                         }
                     }
                     renderMatches("")
+                    if(currentTab=="Library") {
+                        guideLoaded("admin.content","content-loaded",resultCount)
+                        if(guidedSession?.current=="admin.publish" && guidedSession?.complete==true) registerWalkthrough("admin.publish",resultCount,"Publication confirmed","The catalogue has refreshed after the confirmed change.")
+                    }
                     search.addTextChangedListener(object : android.text.TextWatcher {
                         override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
                         override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { renderMatches(s?.toString() ?: "") }
@@ -3889,6 +4080,10 @@ class MainActivity : Activity() {
                 runOnUiThread {
                     content.removeView(loading)
                     if (code !in 200..299) { content.addView(text("Unable to load your submissions.", 13f, red)); return@runOnUiThread }
+                    if(currentTab=="My Submissions") {
+                        guideLoaded("creator.my-content","own-content-loaded")
+                        guideRecord("creator.track-edit","status-loaded")
+                    }
                     if (rows.length() == 0) content.addView(text("Your film submissions will appear here once you save a draft.", 13f, muted))
                     for (i in 0 until rows.length()) {
                         val item = rows.getJSONObject(i)
@@ -3934,7 +4129,10 @@ class MainActivity : Activity() {
                                 (item.isNull("video_path") || item.optString("video_path").isBlank())) {
                                 details.addView(text("Main video not uploaded. Finish this draft before it can appear in Reviews.", 11f, muted))
                             }
-                            details.addView(button(if (isDraft) "FINISH DRAFT / SUBMIT FOR REVIEW" else "EDIT DETAILS / REPLACE MEDIA", { openExistingContentEditor(item.optString("id"), false, if (adminAll) "Library" else "My Submissions") }, true))
+                            val editButton=button(if (isDraft) "FINISH DRAFT / SUBMIT FOR REVIEW" else "EDIT DETAILS / REPLACE MEDIA", { openExistingContentEditor(item.optString("id"), false, if (adminAll) "Library" else "My Submissions") }, true)
+                            details.addView(editButton)
+                            registerWalkthrough("creator.track-edit",editButton,"Track and edit","Open your own submission and deliberately save an edit.")
+                            registerWalkthrough("admin.edit",editButton,"Edit content","Open the authorized editor and save an intentional change.")
                         }
                         val returnTab = if (adminAll) "Library" else "My Submissions"
                         details.addView(button(if (archived) "RESTORE FROM TRASH" else "MOVE TO TRASH", {
@@ -4171,6 +4369,7 @@ class MainActivity : Activity() {
                         runOnUiThread {
                             if (draftMode) submissionInProgress = false
                             rememberGenres(typedGenres); dialog.dismiss()
+                            guideRecord("creator.track-edit","edit-saved");guideRecord("admin.edit","edit-saved")
                             val queued = runCatching { !JSONObject(saved.second).isNull("trailer_review_id") }.getOrDefault(false)
                             Toast.makeText(this, if (submitForReview) "Submission confirmed. It is now in the review queue." else if (queued) "Changes saved. Trailer submitted for approval." else "Changes saved.", Toast.LENGTH_LONG).show()
                             openTab(returnTab)
@@ -4677,9 +4876,21 @@ class MainActivity : Activity() {
                         if (isSuperAdmin) {
                             tile.addView(button("EDIT SUBMISSION / REPLACE MEDIA", { openExistingContentEditor(id, false, "Reviews") }, true))
                         }
+                        if(guidedSession?.current=="admin.review") {
+                            val reviewDetails=button("INSPECT SUBMISSION DETAILS",{
+                                AlertDialog.Builder(this).setTitle(item.optString("title")).setMessage(item.optString("synopsis")+"\n\nStatus: "+item.optString("status")).setPositiveButton("Reviewed"){_,_->guideRecord("admin.review","submission-loaded")}.setNegativeButton("Close",null).show()
+                            },true)
+                            tile.addView(reviewDetails);registerWalkthrough("admin.review",reviewDetails,"Review submission","Inspect the existing submission details.")
+                        }
                         if (hasVideo && (isSuperAdmin || isModerator)) {
-                            tile.addView(button("▶  PREVIEW UPLOADED VIDEO", { previewPrivateVideo(item.optString("video_path"), item.optString("title", "submission")) }, true), LinearLayout.LayoutParams(-1, dp(46)).apply { topMargin = dp(10); bottomMargin = dp(4) })
-                            if (isSuperAdmin) tile.addView(button("↓  DOWNLOAD VIDEO FOR REVIEW", { downloadReviewVideo(item.optString("video_path"), item.optString("title", "submission")) }), LinearLayout.LayoutParams(-1, dp(46)).apply { bottomMargin = dp(4) })
+                            val previewButton=button("▶  PREVIEW UPLOADED VIDEO", { previewPrivateVideo(item.optString("video_path"), item.optString("title", "submission")) }, true)
+                            tile.addView(previewButton, LinearLayout.LayoutParams(-1, dp(46)).apply { topMargin = dp(10); bottomMargin = dp(4) })
+                            registerWalkthrough("admin.preview",previewButton,"Preview","Open the actual authorized video and wait for playback.")
+                            if (isSuperAdmin) {
+                                val downloadButton=button("↓  DOWNLOAD VIDEO FOR REVIEW", { downloadReviewVideo(item.optString("video_path"), item.optString("title", "submission")) })
+                                tile.addView(downloadButton, LinearLayout.LayoutParams(-1, dp(46)).apply { bottomMargin = dp(4) })
+                                registerWalkthrough("admin.download",downloadButton,"Download","Confirm the private download and wait for Android to report success.")
+                            }
                         } else if (!hasVideo && contentType != "series") {
                             tile.addView(text("VIDEO PREVIEW UNAVAILABLE — the publisher has not uploaded the main video yet.", 10f, muted))
                         }
@@ -4694,10 +4905,12 @@ class MainActivity : Activity() {
                             tile.addView(text("Publisher has not selected a preferred release date.", 10f, muted))
                         }
                         if (role == "super_admin" && canApprove) {
-                            tile.addView(button("APPROVE & PUBLISH NOW", { reviewNativeSubmission(id, "approved", "now") }, true))
-                            if (requestedDate.isNotBlank() && requestedDate != "null") tile.addView(button("APPROVE FOR PUBLISHER'S PREFERRED DATE", { reviewNativeSubmission(id, "approved", "requested", requestedDate) }))
-                            tile.addView(button("APPROVE & SCHEDULE — 1 WEEK", { reviewNativeSubmission(id, "approved", "week") }))
-                            tile.addView(button("REJECT", { reviewNativeSubmission(id, "rejected") }))
+                            val decisions=column()
+                            decisions.addView(button("APPROVE & PUBLISH NOW", { reviewNativeSubmission(id, "approved", "now") }, true))
+                            if (requestedDate.isNotBlank() && requestedDate != "null") decisions.addView(button("APPROVE FOR PUBLISHER'S PREFERRED DATE", { reviewNativeSubmission(id, "approved", "requested", requestedDate) }))
+                            decisions.addView(button("APPROVE & SCHEDULE — 1 WEEK", { reviewNativeSubmission(id, "approved", "week") }))
+                            decisions.addView(button("REJECT", { reviewNativeSubmission(id, "rejected") }))
+                            tile.addView(decisions);registerWalkthrough("admin.decision",decisions,"Review decision","Choose a real moderation decision only for content you intend to moderate. Skip if no action is appropriate.")
                         } else if (role == "super_admin" && !mediaReady) {
                             if (!hasPoster) tile.addView(text("BLOCKED: Add the cover artwork before approval.", 10f, Color.rgb(255, 190, 130)))
                             if (contentType != "series" && !hasVideo) tile.addView(text("BLOCKED: Upload the video file before approval.", 10f, Color.rgb(255, 190, 130)))
@@ -4771,7 +4984,9 @@ class MainActivity : Activity() {
                         runOnUiThread {
                             if (code in 200..299) {
                                 Toast.makeText(this, if (decision == "approved") "Approved and published successfully." else "Submission rejected." + rejectionCleanupNote, Toast.LENGTH_LONG).show()
+                                guideRecord("admin.decision","decision-confirmed")
                                 openTab(if (decision == "approved") "Approved" else "Reviews")
+                                if(guidedSession?.current=="admin.decision" && guidedSession?.complete==true) content.getChildAt(1)?.let{registerWalkthrough("admin.decision",it,"Review saved","The server confirmed the review decision.")}
                             } else {
                                 val detail = friendlyBackendMessage(raw, "We couldn't complete this review. Please try again.")
                                 android.app.AlertDialog.Builder(this)
@@ -5079,6 +5294,7 @@ class MainActivity : Activity() {
                         content.addView(text("Unable to load memberships: " + friendlyBackendMessage(result.second, "Please try again."), 12f, red))
                         return@runOnUiThread
                     }
+                    if(currentTab=="Creators") guideLoaded("admin.creators","creators-loaded")
                     if (rows.length() == 0) content.addView(text("No Studio memberships yet.", 13f, muted))
                     for (i in 0 until rows.length()) {
                         val row = rows.getJSONObject(i)
@@ -5274,6 +5490,7 @@ class MainActivity : Activity() {
                     intro.addView(text("Audience, not just plays.", 23f, white, true).apply { setPadding(0, dp(8), 0, dp(4)) })
                     intro.addView(text("Audience counts distinct signed-in Viewer accounts. Views counts recorded movie-view events, including additional plays by returning viewers.", 11f, Color.rgb(218, 202, 207)))
                     content.addView(intro, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
+                    guideLoaded("admin.analytics","analytics-loaded",intro)
 
                     val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
                     top.addView(analyticsMetric("Unique audience", audience.toString(), "Distinct signed-in accounts"), LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(5) })
@@ -5514,8 +5731,9 @@ class MainActivity : Activity() {
                 } catch (_: Exception) { "—" }
             }
             runOnUiThread {
-                if (currentTab == "Overview") labels.forEachIndexed { index, label ->
-                    metricValueViews[label]?.text = counts[index]
+                if (currentTab == "Overview") {
+                    labels.forEachIndexed { index, label -> metricValueViews[label]?.text = counts[index] }
+                    if(guideDashboardRequested && counts.any { it!="—" }) {guideDashboardRequested=false;guideRecord(if(isSuperAdmin)"admin.dashboard" else "creator.dashboard","dashboard-opened")}
                 }
             }
         }
