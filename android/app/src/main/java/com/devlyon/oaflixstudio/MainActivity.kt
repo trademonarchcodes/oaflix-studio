@@ -2137,7 +2137,8 @@ class MainActivity : Activity() {
                 heading("Shorts editor", "Create a vertical Short, export it and submit it to the admin approval queue.")
                 startActivity(Intent(this, StudioShortsEditorActivity::class.java)
                     .putExtra("studio_access_token", token)
-                    .putExtra("studio_user_id", userId))
+                    .putExtra("studio_user_id", userId)
+                    .putExtra("studio_admin", isSuperAdmin || isModerator))
             }
             "Trailer AI" -> {
                 heading("OAFLIX Trailer AI", "Import an Analyst plan, generate and review your trailer, then submit it for approval.")
