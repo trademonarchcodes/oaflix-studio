@@ -27,6 +27,8 @@ import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ProgressBar
+import android.widget.RadioGroup
+import android.widget.RadioButton
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.VideoView
@@ -56,11 +58,15 @@ class StudioShortsEditorActivity : Activity() {
     private val saveRequest = 7302
     private val uploadRequest = 7303
     private val saveRenderedRequest = 7304
+    private val musicPickRequest = 7305
     private var busy = false
     private var submitting = false
     private var draftId: String? = null
     private var renderedFile: File? = null
     private var narrationFile: File? = null
+    private var promoMusicUri: Uri? = null
+    private lateinit var audioMode: RadioGroup
+    private lateinit var musicStatus: TextView
     private var tts: TextToSpeech? = null
     private var ttsReady = false
     private lateinit var generatorPanel: LinearLayout
@@ -178,9 +184,9 @@ class StudioShortsEditorActivity : Activity() {
         }
         body.addView(label("OAFLIX STUDIO", 11f, red, true))
         body.addView(label("SHORTS EDITOR", 28f, white, true).apply { setPadding(0, dp(4), 0, dp(5)) })
-        body.addView(label("Upload an existing Short, generate a narrated promo from your uploads, or trim a local video.", 13f, muted, false))
+        body.addView(label("Upload a finished Short, or create one from your catalogue with original audio, optional narration or music.", 13f, muted, false))
         body.addView(actionButton("↑  UPLOAD SHORT (MP4)", true) { pickReadyShort() }, params(top = 18))
-        body.addView(actionButton("✦  GENERATE NARRATED SHORT", false) {
+        body.addView(actionButton("✦  GENERATE A SHORT", false) {
             if (!working()) {
                 trimPanel.visibility = View.GONE
                 generatorPanel.visibility = View.VISIBLE
@@ -250,7 +256,7 @@ class StudioShortsEditorActivity : Activity() {
             visibility = View.GONE
         }
         body.addView(progress, params(top = 12))
-        status = label("Choose Upload Short, Generate Narrated Short, or Trim Local Video.", 12f, muted, false)
+        status = label("Choose Upload Short, Generate a Short, or Trim Local Video.", 12f, muted, false)
         body.addView(status, params(top = 8))
         body.addView(actionButton("BACK TO STUDIO", false) { finish() }, params(top = 18))
         scroller.addView(body)
@@ -294,6 +300,12 @@ class StudioShortsEditorActivity : Activity() {
         if (resultCode != RESULT_OK) return
         val uri = data?.data ?: return
         when (requestCode) {
+            musicPickRequest -> {
+                runCatching { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+                promoMusicUri = uri
+                musicStatus.text = "Music selected: ${StudioDocumentInfo.displayName(contentResolver, uri)}"
+                status.text = "Music selected. Choose Music only and render your Short."
+            }
             uploadRequest -> {
                 runCatching { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
                 validateReadyShort(uri)
@@ -686,19 +698,37 @@ class StudioShortsEditorActivity : Activity() {
 
     private fun buildGeneratorPanel() = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL; visibility = View.GONE
-        addView(label("NARRATED PROMO CREATOR", 20f, white, true))
-        addView(label("Choose uploaded movies, episodes or movie parts. Studio suggests clip ranges and drafts a voice-over from the saved synopsis. Review and edit both before rendering. Suggestions are timing-based, not AI story analysis.", 12f, muted, false), params(top = 6))
+        addView(label("SHORT CREATOR", 20f, white, true))
+        addView(label("Choose uploaded movies, episodes or movie parts. Review suggested clip ranges, then decide how the Short should sound. Original audio is kept by default.", 12f, muted, false), params(top = 6))
         addView(actionButton("CHOOSE UPLOADED CONTENT", true) { loadPromoCatalogue() }, params(top = 12))
         sourceList = label("No source selected", 12f, muted, false)
         addView(sourceList, params(top = 6))
         addView(label("CLIPS · SOURCE NUMBER: START-END IN SECONDS", 10f, red, true), params(top = 14))
         ranges = promoField("1: 10-16", 4)
         addView(ranges, params(top = 6))
-        addView(label("VOICE NARRATION · EDIT BEFORE RENDER", 10f, red, true), params(top = 14))
+        addView(label("AUDIO FOR YOUR SHORT", 10f, red, true), params(top = 14))
+        audioMode = RadioGroup(this).apply { orientation = RadioGroup.VERTICAL }
+        fun audioChoice(id: Int, title: String, checked: Boolean = false) {
+            audioMode.addView(RadioButton(this@StudioShortsEditorActivity).apply {
+                this.id = id; text = title; setTextColor(white); buttonTintList = android.content.res.ColorStateList.valueOf(red); isChecked = checked
+            })
+        }
+        audioChoice(1, "Keep original video audio (default)", true)
+        audioChoice(2, "Add voice narration (mute original audio)")
+        audioChoice(3, "Music only (choose a music file)")
+        addView(audioMode, params(top = 4))
         narrationScript = promoField("Write or edit your narration…", 4)
+        narrationScript.visibility = View.GONE
         addView(narrationScript, params(top = 6))
-        addView(label("Uses an installed English device voice. Original audio is muted while narration plays; the original uploads are never changed. Review for spoilers and accuracy.", 11f, muted, false), params(top = 6))
-        addView(actionButton("RENDER VERTICAL SHORT", true) { renderNarratedShort() }, params(top = 10))
+        addView(actionButton("CHOOSE MUSIC FILE", false) { choosePromoMusic() }, params(top = 6))
+        musicStatus = label("No music selected", 11f, muted, false)
+        addView(musicStatus, params(top = 4))
+        audioMode.setOnCheckedChangeListener { _, checkedId ->
+            narrationScript.visibility = if (checkedId == 2) View.VISIBLE else View.GONE
+            musicStatus.visibility = if (checkedId == 3) View.VISIBLE else View.GONE
+        }
+        addView(label("Original audio stays on unless you choose narration or music-only. Voice uses an installed offline English device voice. Nothing changes in your original uploads.", 11f, muted, false), params(top = 6))
+        addView(actionButton("RENDER VERTICAL SHORT", true) { renderSelectedPromo() }, params(top = 10))
         generatedPreview = VideoView(this@StudioShortsEditorActivity).apply { visibility = View.GONE; setBackgroundColor(Color.BLACK) }
         addView(generatedPreview, LinearLayout.LayoutParams(-1, dp(320)))
         addView(actionButton("PREVIEW RENDERED SHORT", false) {
@@ -860,6 +890,51 @@ class StudioShortsEditorActivity : Activity() {
         }
     }
 
+    private fun choosePromoMusic() {
+        if (working()) return
+        startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE); type = "audio/*"
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+        }, musicPickRequest)
+    }
+
+    private fun renderSelectedPromo() {
+        if (working()) return
+        val clips = try { StudioShortPromoPlan.parse(ranges.text.toString(), promoDurations) }
+            catch (e: Exception) { toast(e.message ?: "Choose valid clips."); return }
+        when (audioMode.checkedRadioButtonId) {
+            1 -> renderPromoWithOriginalAudio(clips)
+            2 -> renderNarratedShort()
+            3 -> {
+                val music = promoMusicUri ?: run { toast("Choose a music file first."); return }
+                renderPromoWithMusic(clips, music)
+            }
+            else -> toast("Choose an audio option.")
+        }
+    }
+
+    private fun renderPromoWithOriginalAudio(clips: List<StudioShortPromoPlan.Clip>) {
+        busy = true; status.text = "Preparing original-audio Short…"
+        thread {
+            try {
+                val urls = clips.map { it.source }.distinct().associateWith { secureSourceUri(promoSources[it].path) }
+                runOnUiThread { if (!isFinishing && !isDestroyed) startPromoRender(clips, urls, null, true) }
+            } catch (_: Exception) { runOnUiThread { busy = false; status.text = "Could not prepare source videos. Check your connection and try again." } }
+        }
+    }
+
+    private fun renderPromoWithMusic(clips: List<StudioShortPromoPlan.Clip>, music: Uri) {
+        busy = true; status.text = "Preparing music-only Short…"
+        thread {
+            try {
+                val musicLength = readVideo(music).first
+                require(musicLength >= 1000) { "Choose a readable audio file." }
+                val urls = clips.map { it.source }.distinct().associateWith { secureSourceUri(promoSources[it].path) }
+                runOnUiThread { if (!isFinishing && !isDestroyed) startPromoRender(clips, urls, music, false) }
+            } catch (_: Exception) { runOnUiThread { busy = false; status.text = "Could not read the music or source videos. Choose another file." } }
+        }
+    }
+
     private fun renderNarratedShort() {
         if (working()) return
         if (!ttsReady) { toast("Install or enable an English text-to-speech voice on this device."); return }
@@ -893,7 +968,7 @@ class StudioShortsEditorActivity : Activity() {
                         val urls = clips.map { it.source }.distinct().associateWith { secureSourceUri(promoSources[it].path) }
                         runOnUiThread {
                             if (isFinishing || isDestroyed) return@runOnUiThread
-                            startPromoRender(clips, urls, audio)
+                            startPromoRender(clips, urls, Uri.fromFile(audio), false)
                         }
                     } catch (e: Exception) { runOnUiThread { busy = false; status.text = if (e is IllegalArgumentException) e.message ?: "Check narration duration." else "Could not prepare narration or secure source links. Try again." } }
                 }
@@ -904,25 +979,28 @@ class StudioShortsEditorActivity : Activity() {
         }
     }
 
-    private fun startPromoRender(clips: List<StudioShortPromoPlan.Clip>, urls: Map<Int,Uri>, audio: File) {
+    private fun startPromoRender(clips: List<StudioShortPromoPlan.Clip>, urls: Map<Int,Uri>, soundtrackUri: Uri?, preserveOriginalAudio: Boolean) {
         clearReadyShort()
         generatedPreview.stopPlayback(); generatedPreview.visibility = View.GONE
         renderedFile?.delete(); renderedFile = null
-        val output = File(cacheDir, "oa-narrated-short-${UUID.randomUUID()}.mp4")
+        val output = File(cacheDir, "oa-short-${UUID.randomUUID()}.mp4")
         outputFile = output
         try {
             val items = clips.map { clip ->
                 val item = MediaItem.Builder().setUri(requireNotNull(urls[clip.source]))
                     .setClippingConfiguration(MediaItem.ClippingConfiguration.Builder().setStartPositionMs(clip.startMs).setEndPositionMs(clip.endMs).build()).build()
-                EditedMediaItem.Builder(item).setRemoveAudio(true)
+                EditedMediaItem.Builder(item).setRemoveAudio(!preserveOriginalAudio)
                     .setEffects(Effects(emptyList(), listOf(Presentation.createForWidthAndHeight(720, 1280, Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP))))
                     .build()
             }
-            val soundtrack = EditedMediaItem.Builder(MediaItem.fromUri(Uri.fromFile(audio))).setRemoveVideo(true).build()
-            val composition = Composition.Builder(listOf(EditedMediaItemSequence.Builder(items).build(), EditedMediaItemSequence.Builder(soundtrack).build())).build()
+            val videoSequence = EditedMediaItemSequence.Builder(items).build()
+            val composition = if (soundtrackUri != null) {
+                val soundtrack = EditedMediaItem.Builder(MediaItem.fromUri(soundtrackUri)).setRemoveVideo(true).build()
+                Composition.Builder(listOf(videoSequence, EditedMediaItemSequence.Builder(soundtrack).build())).build()
+            } else Composition.Builder(listOf(videoSequence)).build()
             busy = false; exporting = true
             progress.visibility = View.VISIBLE; progress.progress = 0
-            status.text = "Rendering narrated Short… keep Studio open."
+            status.text = if (preserveOriginalAudio) "Rendering Short with original audio… keep Studio open." else if (soundtrackUri != null && soundtrackUri.scheme != "file") "Rendering music-only Short… keep Studio open." else "Rendering narrated Short… keep Studio open."
             val job = Transformer.Builder(this).setVideoMimeType(MimeTypes.VIDEO_H264).setAudioMimeType(MimeTypes.AUDIO_AAC)
                 .addListener(object : Transformer.Listener {
                     override fun onCompleted(composition: Composition, exportResult: ExportResult) {
@@ -931,7 +1009,7 @@ class StudioShortsEditorActivity : Activity() {
                         publishPanel.visibility = View.VISIBLE; progress.progress = 100
                         shortTitleInput.setText("$promoTitle · Short")
                         shortDescriptionInput.setText("")
-                        status.text = "Narrated MP4 ready. Preview, save or submit the Short for review."
+                        status.text = "Short ready. Preview, save or submit it for review."
                     }
                     override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) {
                         stopProgressPolling(); output.delete(); outputFile = null; transformer = null
