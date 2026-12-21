@@ -457,6 +457,7 @@ class MainActivity : Activity() {
     private var trailerFileStatus: TextView? = null
     private val trailerPickerCode = 4214
     private val generatedTrailerCode = 4215
+    private val shortSubmissionCode = 7305
     private var selectedBackdropUri: Uri? = null
     private var selectedPublisherIntroUri: Uri? = null
     private var publisherIntroFileStatus: TextView? = null
@@ -1133,7 +1134,7 @@ class MainActivity : Activity() {
                 Triple("Genres", "≡", "Genres"),
                 Triple("Audit Logs", "▤", "Audit Logs"),
                 Triple("Brand Intro", "▶", "Brand Intro"),
-                Triple("Shorts Editor", "✂", "Shorts Editor"),
+                Triple("Shorts · Upload / Generate", "✂", "Shorts Editor"),
                 Triple("Trailer AI", "▶", "Trailer AI"),
                 Triple("My Profile", "♙", "Profile"),
                 Triple("Settings", "⚙", "Settings"),
@@ -1153,7 +1154,7 @@ class MainActivity : Activity() {
                 Triple("Overview", "⌂", "Overview"),
                 Triple("My Content", "▣", "Library"),
                 Triple("Upload Movie", "＋", "Upload Content"),
-                Triple("Shorts Editor", "✂", "Shorts Editor"),
+                Triple("Shorts · Upload / Generate", "✂", "Shorts Editor"),
                 Triple("Trailer AI", "▶", "Trailer AI"),
                 Triple("My Series", "▤", "Series"),
                 Triple("Add Episode to This Series", "＋", "Add Episode"),
@@ -2226,6 +2227,7 @@ class MainActivity : Activity() {
                 actionTile("▤", "Create a series", "Set up the series, artwork and seasons", "Series")
                 actionTile("＋", "Add Episode to This Series", "Choose an existing series and season", "Add Episode")
                 actionTile("↑", "Upload a movie", "Upload the main video, artwork and optional separate intro", "Upload Content")
+                actionTile("✂", "Upload or generate a Short", "Submit a finished vertical MP4 or create a narrated promo", "Shorts Editor")
             }
             "Upload Content" -> {
                 addSubpageBackButton()
@@ -2258,10 +2260,14 @@ class MainActivity : Activity() {
                 loadCreatorSeries()
             }
             "Shorts Editor" -> {
-                heading("Shorts editor", "Create a vertical Short, export it and submit it to the admin approval queue.")
-                startActivity(Intent(this, StudioShortsEditorActivity::class.java)
-                    .putExtra("studio_access_token", token)
-                    .putExtra("studio_user_id", userId))
+                heading("OAFLIX Shorts", "Upload a finished Short or make a narrated promo from your existing movies, series episodes and movie parts.")
+                if (isSuperAdmin || isCreator) {
+                    content.addView(button("↑  UPLOAD SHORT", { launchShorts("upload") }, true))
+                    content.addView(text("Choose a ready-made vertical MP4 and submit it for review.", 12f, muted))
+                    content.addView(button("✦  GENERATE NARRATED SHORT", { launchShorts("generate") }, true))
+                    content.addView(text("Select uploaded videos, edit the suggested clip ranges and narration, then render an MP4 on your device.", 12f, muted))
+                    content.addView(button("✂  TRIM A LOCAL VIDEO", { launchShorts("trim") }))
+                } else content.addView(text("Shorts creation is available to Creators and Super Admins.", 12f, muted))
             }
             "Trailer AI" -> {
                 heading("OAFLIX Trailer AI", "Import an Analyst plan, generate and review your trailer, then submit it for approval.")
@@ -2280,6 +2286,7 @@ class MainActivity : Activity() {
                     sectionLabel("Platform command tools")
                     actionTile("◷", "Audience & views", "Real Viewer activity, audience reach and top titles", "Analytics")
                     actionTile("▣", "Content library", "Manage published titles and catalogue metadata", "Library")
+                    actionTile("✂", "Upload or generate a Short", "Upload a vertical MP4 or generate a narrated promo", "Shorts Editor")
                     actionTile("✓", "Review centre", "Process submissions and publishing decisions", "Reviews")
                     actionTile("♙", "Creator network", "Manage active memberships and Studio access", "Creators")
                     actionTile("✦", "Creator applications", "Review, verify and invite applicants", "Applications")
@@ -2293,6 +2300,7 @@ class MainActivity : Activity() {
                     actionTile("▣", "My films", "Track drafts, submissions and published work", "Library")
                     actionTile("▤", "My series", "Create series titles separately from episode uploads", "Series")
                     actionTile("＋", "Submit a film", "Prepare your next project for OAFLIX", "Submit")
+                    actionTile("✂", "Upload or generate a Short", "Upload a vertical MP4 or generate a narrated promo", "Shorts Editor")
                     actionTile("✦", "OAFLIX Learn", "Explore courses and creative development", "Learn")
                 }
                 sectionLabel("Your account")
@@ -2390,6 +2398,7 @@ class MainActivity : Activity() {
         if (isSuperAdmin) {
             sectionLabel("PLATFORM MANAGEMENT")
             actionTile("✓", "Approved content", "View titles approved for the catalogue", "Approved")
+            actionTile("✂", "Upload or generate a Short", "Upload a vertical MP4 or generate a narrated promo", "Shorts Editor")
             actionTile("♙", "Creator management", "Manage creator memberships and access", "Creators")
             actionTile("✦", "Creator applications", "Review creator access requests", "Applications")
             actionTile("✉", "Viewer feedback", "Read reports, suggestions and viewer messages", "Feedback")
@@ -2404,6 +2413,7 @@ class MainActivity : Activity() {
         } else {
             sectionLabel("CREATOR WORKSPACE")
             actionTile("▤", "My series", "Create and manage your series and episodes", "Series")
+            actionTile("✂", "Upload or generate a Short", "Upload a vertical MP4 or generate a narrated promo", "Shorts Editor")
             actionTile("✦", "OAFLIX Learn", "Courses and creative development", "Learn")
             actionTile("◷", "My Studio", "Views, plays, downloads and engagement", "My Studio")
         }
@@ -3227,6 +3237,10 @@ class MainActivity : Activity() {
     @Deprecated("Deprecated by Android, retained for compatibility with the current minimal Activity project")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == shortSubmissionCode) {
+            if (resultCode == RESULT_OK) showSubmissionSuccess(data?.getStringExtra("short_submission_title").orEmpty())
+            return
+        }
         if (requestCode == generatedTrailerCode) {
             if (resultCode == RESULT_OK) {
                 val path = data?.getStringExtra("trailer_cache_path")
@@ -3628,6 +3642,15 @@ class MainActivity : Activity() {
     }
 
     /** Called only after the server confirms entry into the review workflow. */
+    private fun launchShorts(mode: String) {
+        if (!isSuperAdmin && !isCreator) return
+        startActivityForResult(Intent(this, StudioShortsEditorActivity::class.java)
+            .putExtra("studio_access_token", token)
+            .putExtra("studio_user_id", userId)
+            .putExtra("studio_super_admin", isSuperAdmin)
+            .putExtra("shorts_mode", mode), shortSubmissionCode)
+    }
+
     private fun showSubmissionSuccess(title:String) {
         if (isDestroyed || isFinishing || userId.isBlank()) return
         val destination=if(isSuperAdmin) "Reviews" else "My Submissions"
