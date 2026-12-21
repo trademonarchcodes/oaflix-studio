@@ -74,6 +74,8 @@ class StudioShortsEditorActivity : Activity() {
     private var ttsReady = false
     private lateinit var generatorPanel: LinearLayout
     private lateinit var trimPanel: LinearLayout
+    private lateinit var homePanel: LinearLayout
+    private lateinit var uploadPagePanel: LinearLayout
     private lateinit var sourceList: TextView
     private lateinit var ranges: EditText
     private lateinit var narrationScript: EditText
@@ -146,9 +148,9 @@ class StudioShortsEditorActivity : Activity() {
             status.text = "Short restored. Review and submit when ready."
         }
         if (savedInstanceState == null) when (intent.getStringExtra("shorts_mode")) {
-            "upload" -> handler.post { if (!isFinishing && !isDestroyed) pickReadyShort() }
-            "generate" -> { generatorPanel.visibility = View.VISIBLE; status.text = "Choose uploaded content to begin." }
-            "trim" -> trimPanel.visibility = View.VISIBLE
+            "upload" -> { showUploadPage(); handler.post { if (!isFinishing && !isDestroyed) pickReadyShort() } }
+            "generate" -> { showGeneratePage(); status.text = "Choose uploaded content to begin." }
+            "trim" -> showTrimPage()
         }
         if (savedInstanceState != null) savedInstanceState.getString("short_source")?.let { saved ->
             sourceUri = Uri.parse(saved)
@@ -188,22 +190,29 @@ class StudioShortsEditorActivity : Activity() {
         body.addView(label("OAFLIX STUDIO", 11f, red, true))
         body.addView(label("SHORTS EDITOR", 28f, white, true).apply { setPadding(0, dp(4), 0, dp(5)) })
         body.addView(label("Upload a finished Short, or create one from your catalogue with original audio, optional narration or music.", 13f, muted, false))
-        body.addView(actionButton("↑  UPLOAD SHORT (MP4)", true) { pickReadyShort() }, params(top = 18))
-        body.addView(actionButton("✦  GENERATE A SHORT", false) {
-            if (!working()) {
-                trimPanel.visibility = View.GONE
-                generatorPanel.visibility = View.VISIBLE
-                status.text = "Choose a movie, series or movie parts from your uploads."
-            }
-        }, params(top = 8))
-        body.addView(actionButton("✂  TRIM LOCAL VIDEO", false) {
-            if (!working()) { generatorPanel.visibility = View.GONE; trimPanel.visibility = View.VISIBLE }
-        }, params(top = 8, bottom = 14))
+        homePanel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        homePanel.addView(label("CHOOSE WHAT YOU WANT TO DO", 11f, red, true), params(top = 18, bottom = 6))
+        homePanel.addView(actionButton("↑  UPLOAD A FINISHED SHORT", true) { showUploadPage() }, params(top = 6))
+        homePanel.addView(actionButton("✦  GENERATE A SHORT FROM MY UPLOADS", false) { showGeneratePage() }, params(top = 8))
+        homePanel.addView(actionButton("✂  TRIM A VIDEO ON MY DEVICE", false) { showTrimPage() }, params(top = 8, bottom = 14))
+        body.addView(homePanel)
+        uploadPagePanel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; visibility = View.GONE
+            setPadding(dp(14), dp(14), dp(14), dp(14))
+            background = GradientDrawable().apply { cornerRadius = dp(14).toFloat(); setColor(panel); setStroke(dp(1), Color.rgb(76, 76, 84)) }
+        }
+        uploadPagePanel.addView(label("UPLOAD A FINISHED SHORT", 19f, white, true))
+        uploadPagePanel.addView(label("For a Short you have already created: select its MP4, preview it, add a title and submit it for admin approval. No clip generation is needed here.", 12f, muted, false), params(top = 6, bottom = 10))
+        uploadPagePanel.addView(actionButton("SELECT SHORT VIDEO (MP4)", true) { pickReadyShort() }, params(top = 6))
+        uploadPagePanel.addView(actionButton("BACK TO SHORTS MENU", false) { showHomePage() }, params(top = 8))
+        body.addView(uploadPagePanel, params(top = 12))
         generatorPanel = buildGeneratorPanel()
         body.addView(generatorPanel)
         trimPanel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
         body.addView(trimPanel)
-        trimPanel.addView(actionButton("CHOOSE VIDEO", true) { chooseVideo() }, params(top = 18))
+        trimPanel.addView(label("TRIM A VIDEO ON YOUR DEVICE", 18f, white, true), params(top = 16))
+        trimPanel.addView(actionButton("BACK TO SHORTS MENU", false) { showHomePage() }, params(top = 8, bottom = 8))
+        trimPanel.addView(actionButton("CHOOSE VIDEO", true) { chooseVideo() }, params(top = 8))
         fileLabel = label("No video selected", 12f, muted, false)
         trimPanel.addView(fileLabel, params(top = 8, bottom = 10))
         preview = VideoView(this).apply {
@@ -567,7 +576,8 @@ class StudioShortsEditorActivity : Activity() {
                     generatorPanel.visibility = View.GONE
                     publishPanel.visibility = View.VISIBLE
                     generatedPreview.stopPlayback()
-                    status.text = "Short selected. Add its title and submit for approval."
+                    showUploadPage()
+                    status.text = "Short selected. Preview it, add a title and submit for approval."
                     shortTitleInput.requestFocus()
                 }
             } catch (e: Exception) { runOnUiThread { busy = false; status.text = e.message ?: "Could not read this Short." } }
@@ -701,6 +711,8 @@ class StudioShortsEditorActivity : Activity() {
 
     private fun buildGeneratorPanel() = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL; visibility = View.GONE
+        addView(label("GENERATE A SHORT FROM YOUR UPLOADS", 19f, white, true))
+        addView(actionButton("BACK TO SHORTS MENU", false) { showHomePage() }, params(top = 8, bottom = 8))
         addView(label("SHORT CREATOR", 20f, white, true))
         addView(label("Choose uploaded movies, episodes or movie parts. Review suggested clip ranges, then decide how the Short should sound. Original audio is kept by default.", 12f, muted, false), params(top = 6))
         addView(actionButton("CHOOSE UPLOADED CONTENT", true) { loadPromoCatalogue() }, params(top = 12))
@@ -768,6 +780,46 @@ class StudioShortsEditorActivity : Activity() {
                 }, saveRenderedRequest)
             }
         }, params(top = 8))
+    }
+
+    private fun showHomePage() {
+        if (working()) return
+        homePanel.visibility = View.VISIBLE
+        uploadPagePanel.visibility = View.GONE
+        generatorPanel.visibility = View.GONE
+        trimPanel.visibility = View.GONE
+        publishPanel.visibility = View.GONE
+        status.text = "Choose Upload a finished Short or Generate a Short."
+    }
+
+    private fun showUploadPage() {
+        if (working()) return
+        homePanel.visibility = View.GONE
+        uploadPagePanel.visibility = View.VISIBLE
+        generatorPanel.visibility = View.GONE
+        trimPanel.visibility = View.GONE
+        publishPanel.visibility = if (exportedUri != null) View.VISIBLE else View.GONE
+        status.text = "Upload a finished MP4 Short, then preview and submit it for approval."
+    }
+
+    private fun showGeneratePage() {
+        if (working()) return
+        homePanel.visibility = View.GONE
+        uploadPagePanel.visibility = View.GONE
+        generatorPanel.visibility = View.VISIBLE
+        trimPanel.visibility = View.GONE
+        publishPanel.visibility = View.GONE
+        status.text = "Choose a movie, series or movie parts from your uploads."
+    }
+
+    private fun showTrimPage() {
+        if (working()) return
+        homePanel.visibility = View.GONE
+        uploadPagePanel.visibility = View.GONE
+        generatorPanel.visibility = View.GONE
+        trimPanel.visibility = View.VISIBLE
+        publishPanel.visibility = View.GONE
+        status.text = "Choose a video stored on your device and set the trim range."
     }
 
     private fun loadPromoCatalogue() {
