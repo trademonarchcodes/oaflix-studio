@@ -16,6 +16,21 @@ public class WalkthroughProgressTest {
         WalkthroughProgress optional = new WalkthroughProgress(steps,true,Collections.singleton("old"),Collections.emptySet(),x -> {});
         assertTrue(optional.skipRemaining()); assertTrue(optional.isFinished()); optional.replay(); assertEquals("old",optional.current().id);
     }
+    @Test public void skippingOnlyOneStepPreservesRemainingAndCompletedSteps() {
+        List<WalkthroughProgress.Step> steps = Arrays.asList(new WalkthroughProgress.Step("done","a"),new WalkthroughProgress.Step("skip","b"),new WalkthroughProgress.Step("next","c"));
+        WalkthroughProgress guide = new WalkthroughProgress(steps,true,Collections.singleton("done"),Collections.emptySet(),x->{});
+        assertTrue(guide.skipCurrent()); assertEquals("next",guide.current().id); assertEquals(Collections.singleton("done"),guide.completedIds());
+        assertTrue(guide.retrySkipped()); assertEquals("skip",guide.current().id); assertEquals(Collections.singleton("done"),guide.completedIds());
+        assertFalse(new WalkthroughProgress(steps,false,Collections.emptySet(),Collections.emptySet(),x->{}).skipCurrent());
+    }
+    @Test public void exactStepEvidenceCanBeRestoredWithoutAdvancingOrCreditingInvalidActions() {
+        List<WalkthroughProgress.Step> steps = Arrays.asList(new WalkthroughProgress.Step("art","poster","backdrop"));
+        WalkthroughProgress guide = new WalkthroughProgress(steps,true,Collections.emptySet(),Collections.emptySet(),x->{});
+        guide.restoreEvidence("other",Collections.singleton("poster")); assertFalse(guide.hasEvidence("poster"));
+        guide.restoreEvidence("art",new HashSet<>(Arrays.asList("poster","unverified"))); assertTrue(guide.hasEvidence("poster")); assertFalse(guide.hasEvidence("unverified")); assertFalse(guide.canContinue());
+        guide.restoreEvidence("art",Collections.singleton("backdrop")); assertTrue(guide.canContinue());
+        assertEquals("art",guide.current().id); assertTrue(guide.advance()); assertTrue(guide.isFinished());
+    }
     @Test public void persistedCompletionSurvivesRestartButPartialMediaEvidenceDoesNot() {
         List<WalkthroughProgress.Step> steps=Arrays.asList(new WalkthroughProgress.Step("first","opened"),new WalkthroughProgress.Step("media","loaded","exported"));
         Set<String> saved=new HashSet<>();

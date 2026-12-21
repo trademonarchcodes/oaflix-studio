@@ -28,6 +28,8 @@ internal class FeatureSpotlight(
     private val accent: Int,
     private val mandatory: Boolean = false,
     private val onSkip: (() -> Unit)? = null,
+    private val passThroughOutsidePanel: Boolean = false,
+    private val onHideTip: (() -> Unit)? = null,
     private val onClose: () -> Unit
 ) : FrameLayout(host.context), ViewTreeObserver.OnPreDrawListener {
     private val origin = IntArray(2)
@@ -51,7 +53,7 @@ internal class FeatureSpotlight(
     }
     private val action = Button(context).apply {
         text = "Stop practice"
-        if (mandatory || onSkip != null) visibility = GONE
+        if (mandatory || onSkip != null || onHideTip != null) visibility = GONE
         setOnClickListener { onClose() }
     }
 
@@ -63,6 +65,12 @@ internal class FeatureSpotlight(
         })
         panel.addView(message)
         panel.addView(action)
+        onHideTip?.let { hide ->
+            panel.addView(Button(context).apply {
+                text = "Hide tip"; isAllCaps = false; minHeight = dp(40)
+                setOnClickListener { hide() }
+            })
+        }
         onSkip?.let { skip -> panel.addView(Button(context).apply { text = "Skip walkthrough"; setOnClickListener { skip() } }) }
         addView(panel, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
             leftMargin = dp(16); rightMargin = dp(16)
@@ -96,6 +104,7 @@ internal class FeatureSpotlight(
         val layout=panel.layoutParams as LayoutParams
         val preferredWidth=(width-dp(32)).coerceAtLeast(dp(120)).coerceAtMost(dp(420))
         if (layout.width != preferredWidth) {layout.width=preferredWidth;panel.layoutParams=layout}
+        if (passThroughOutsidePanel) panel.visibility = if (hole.isEmpty) INVISIBLE else VISIBLE
         val panelHeight = panel.height
         if (panelHeight > 0) {
             val lower = hole.bottom + dp(12)
@@ -124,7 +133,8 @@ internal class FeatureSpotlight(
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        paint.color = 0xd9000000.toInt()
+        if (passThroughOutsidePanel && hole.isEmpty) return
+        paint.color = if (passThroughOutsidePanel) 0x88000000.toInt() else 0xd9000000.toInt()
         paint.style = Paint.Style.FILL
         if (hole.isEmpty) {
             canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint)
@@ -144,9 +154,9 @@ internal class FeatureSpotlight(
         if (event.actionMasked == MotionEvent.ACTION_DOWN) {
             val inPanel = event.x >= panel.x && event.x <= panel.x + panel.width &&
                 event.y >= panel.y && event.y <= panel.y + panel.height
-            if (!inPanel && !completed && (hole.isEmpty || hole.contains(event.x, event.y))) return false
+            if (!inPanel && (passThroughOutsidePanel || (!completed && (hole.isEmpty || hole.contains(event.x, event.y))))) return false
         }
-        // The original hierarchy is only reachable through the spotlight.
+        // Guided tours allow ordinary scrolling and input. Evidence, not touch blocking, gates Continue.
         super.dispatchTouchEvent(event)
         return true
     }

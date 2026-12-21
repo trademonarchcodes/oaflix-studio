@@ -45,6 +45,25 @@ public final class WalkthroughProgress {
         return true;
     }
     public boolean hasEvidence(String action) { return evidence.contains(action); }
+    public Set<String> currentEvidence() { return Collections.unmodifiableSet(new LinkedHashSet<>(evidence)); }
+    /** Restore only evidence that was previously recorded for this exact, still-current step. */
+    public void restoreEvidence(String stepId, Set<String> actions) {
+        Step step = current();
+        if (step == null || !step.id.equals(stepId)) return;
+        for (String action : actions) if (step.required.contains(action)) evidence.add(action);
+    }
+    public boolean skipCurrent() {
+        if (!skippable || isFinished()) return false;
+        skipped.add(current().id);
+        evidence.clear(); persist.accept(this); return true;
+    }
+    public boolean retrySkipped() {
+        if (!skippable || skipped.isEmpty()) return false;
+        boolean changed = false;
+        for (Step step : steps) changed |= skipped.remove(step.id);
+        if (changed) { evidence.clear(); persist.accept(this); }
+        return changed;
+    }
     public boolean canContinue() { Step step = current(); return step != null && evidence.containsAll(step.required); }
     public boolean advance() {
         if (!canContinue()) return false;

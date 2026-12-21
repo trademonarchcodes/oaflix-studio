@@ -75,23 +75,30 @@ class MainActivity : Activity() {
     private var guidedSession:WalkthroughSession?=null
     private var guidedIdentity=""
     private var guidedStep:String?=null
+    private var guideWasActive=false
     private var guidedLayer:FeatureSpotlight?=null
     private var guidedTarget:View?=null
-    private var guideSkipButton:View?=null
+    private var guideStrip:LinearLayout?=null
+    private var guideStripSignature=""
+    private var guideHost:android.widget.FrameLayout?=null
+    private var guideTipHidden=false
     private var guideDashboardRequested=false
     private data class GuideTarget(val step:String,val target:View,val title:String,val instruction:String,val available:()->Boolean)
     private val guideTargets=mutableListOf<GuideTarget>()
+    private fun clearGuideHighlight() {
+        guidedLayer?.remove(); guidedLayer=null; guidedTarget=null
+    }
     private fun setupWalkthrough() {
         val identity="$role:$userId"
         if (guidedIdentity==identity && guidedSession!=null) return
-        guidedLayer?.remove();guidedLayer=null;guideTargets.clear();guidedIdentity=identity
+        clearGuideHighlight();guideTargets.clear();guidedIdentity=identity;guideTipHidden=false
         guidedSession=when {
             userId.isBlank() -> null
             isSuperAdmin -> WalkthroughSession(this,userId,"studio.admin",adminWalkthroughSteps,true){onWalkthroughChanged()}
             isCreator -> WalkthroughSession(this,userId,"studio.creator",creatorWalkthroughSteps,true){onWalkthroughChanged()}
             else -> null
         }
-        guidedStep=guidedSession?.current
+        guidedStep=guidedSession?.current;guideWasActive=guidedSession?.active==true
     }
     private fun guideRoute(step:String?):String?=when(step) {
         "creator.dashboard","admin.dashboard" -> "Overview"
@@ -105,60 +112,168 @@ class MainActivity : Activity() {
         "admin.database" -> "Database Management"
         else -> null
     }
+    private fun guideOnRequiredTab(step:String):Boolean =
+        currentTab==guideRoute(step) || (step=="creator.create" && currentTab=="Upload Content")
     private fun registerWalkthrough(step:String,target:View,title:String,instruction:String,available:()->Boolean={true}) {
         if (guidedSession?.current==null) return
+        guideTargets.removeAll { it.step==step && it.target===target }
         guideTargets.add(GuideTarget(step,target,title,instruction,available))
         target.post{showWalkthroughTarget()}
     }
     private fun guideRecord(step:String,event:String){guidedSession?.record(step,event)}
-    private fun guideLoaded(step:String,event:String,anchor:View?=content.getChildAt(1)) {
+    private fun guideLoaded(step:String,event:String,anchor:View?=content.getChildAt(0)) {
         if (guidedSession?.current!=step) return
-        if (anchor!=null) registerWalkthrough(step,anchor,"Screen loaded","The actual authorized screen has loaded.")
+        if (anchor!=null) registerWalkthrough(step,anchor,walkthroughTip(step).title,walkthroughTip(step).instruction)
         guideRecord(step,event)
     }
+    private fun pickGuideTarget(step:String):GuideTarget? {
+        guideTargets.removeAll { !it.target.isAttachedToWindow && it.target.parent==null }
+        return guideTargets.firstOrNull { it.step==step && it.available() && it.target.isAttachedToWindow && it.target.isShown }
+    }
     private fun onWalkthroughChanged() {
-        val next=guidedSession?.current
-        if (next!=guidedStep) {
-            guidedStep=next
-            guidedLayer?.remove();guidedLayer=null;guidedTarget=null
-            val destination=guideRoute(next)
-            if (destination!=null && destination!=currentTab) openTab(destination)
-            else if (next==null) {
-                guideSkipButton?.let {content.removeView(it)};guideSkipButton=null
-                firstRun?.synchronize(false, true)
-            }
-            else content.post{showWalkthroughTarget()}
-        } else {
-            if (guidedSession?.complete==true && guidedLayer!=null) guidedLayer?.finishAction()
-            else content.post{showWalkthroughTarget()}
+        val guide=guidedSession ?: return
+        val next=guide.current
+        val moved=next!=guidedStep
+        val resumed=guide.active && !guideWasActive
+        guidedStep=next;guideWasActive=guide.active
+        if (moved || resumed) { clearGuideHighlight();guideTipHidden=false;guideDashboardRequested=false }
+        if (!guide.active || guide.complete) clearGuideHighlight()
+        refreshGuideStrip()
+        if (next==null) {
+            if (moved) firstRun?.synchronize(false,true)
+            return
         }
+        if (!guide.active || !::content.isInitialized) return
+        if ((moved || resumed) && !guide.complete && !guideOnRequiredTab(next)) {
+            guideRoute(next)?.let{openTab(it)}
+        } else content.post{showWalkthroughTarget()}
+    }
+    private fun findGuideFeature() {
+        val guide=guidedSession ?: return
+        val step=guide.current ?: return
+        if (guide.paused) { guide.resume();return }
+        if (guide.complete) return
+        guideTipHidden=false;clearGuideHighlight()
+        if (!guideOnRequiredTab(step)) {
+            guideRoute(step)?.let { openTab(it) }
+        } else if (pickGuideTarget(step)==null) {
+            refreshCurrentTab()
+        } else showWalkthroughTarget()
+    }
+    private fun refreshGuideStrip() {
+        val strip=guideStrip ?: return
+        val guide=guidedSession
+        val step=guide?.current
+        val signature=listOf(step,guide?.paused,guide?.complete,guide?.completedCount,guide?.skippedCount,guideTipHidden,guidedTarget!=null,currentTab).joinToString("|")
+        if(signature==guideStripSignature && strip.childCount>0) return
+        guideStripSignature=signature
+        strip.removeAllViews()
+        if (guide==null || step==null) { strip.visibility=View.GONE;return }
+        strip.visibility=View.VISIBLE
+        val tip=walkthroughTip(step)
+        val heading=text("GUIDE "+guide.number+"/"+guide.total+" · "+tip.title,12f,white,true)
+        strip.addView(heading)
+        val progress=android.widget.ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal).apply {
+            max=guide.total;progress=guide.completedCount+guide.skippedCount
+            progressTintList=android.content.res.ColorStateList.valueOf(redSoft)
+            importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+        strip.addView(progress,LinearLayout.LayoutParams(-1,dp(4)).apply{topMargin=dp(4);bottomMargin=dp(4)})
+        val status=when {
+            guide.paused -> "Paused · your progress is saved. Resume whenever you want."
+            guide.complete -> "✓ Action completed. Continue to the next step."
+            !guideOnRequiredTab(step) -> "Return to "+(guideRoute(step) ?: "this feature")+" to continue."
+            guidedTarget==null || guideTipHidden -> tip.instruction
+            else -> "Follow the highlighted tip. You can scroll and use the screen normally."
+        }
+        strip.addView(text(status,11f,if(guide.complete&&!guide.paused) Color.rgb(110,220,150) else muted).apply{maxLines=3})
+        val row=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL}
+        fun control(label:String, primary:Boolean=false, action:()->Unit) {
+            row.addView(button(label,action,primary).apply {
+                textSize=12f;setPadding(dp(8),dp(6),dp(8),dp(6));minHeight=dp(44)
+            },LinearLayout.LayoutParams(0,-2,1f).apply{rightMargin=dp(4)})
+        }
+        when {
+            guide.paused -> control("Resume",true){guide.resume()}
+            guide.complete -> control("Continue",true){guide.advance()}
+            guidedTarget==null || guideTipHidden || !guideOnRequiredTab(step) -> control("Find step",true){findGuideFeature()}
+            else -> control("Pause"){guide.pause()}
+        }
+        control("Guide options"){showGuideOptions()}
+        strip.addView(row,LinearLayout.LayoutParams(-1,-2).apply{topMargin=dp(4)})
+    }
+    private fun showGuideOptions() {
+        val guide=guidedSession ?: return
+        val panel=column().apply{setPadding(dp(20),dp(4),dp(20),dp(12))}
+        guide.current?.let {
+            val tip=walkthroughTip(it)
+            panel.addView(text(tip.title,19f,white,true))
+            panel.addView(text(tip.instruction,14f,muted))
+        }
+        panel.addView(text(guide.completedCount.toString()+" completed · "+guide.skippedCount+" skipped · "+guide.total+" total",12f,muted))
+        val options=AlertDialog.Builder(this).setTitle("Interactive walkthrough")
+            .setView(ScrollView(this).apply{addView(panel)})
+            .setPositiveButton("Close",null).create()
+        fun item(label:String, primary:Boolean=false, action:()->Unit) {
+            panel.addView(button(label,{options.dismiss();action()},primary),LinearLayout.LayoutParams(-1,-2).apply{topMargin=dp(7)})
+        }
+        if (guide.current!=null) {
+            if (guide.paused) item("Resume saved step",true){guide.resume()}
+            else {
+                if (guide.complete) item("Continue to next step",true){guide.advance()}
+                else item("Find highlighted feature",true){findGuideFeature()}
+                item("Pause & continue later"){guide.pause()}
+            }
+            item("Skip only this step") { AlertDialog.Builder(this).setTitle("Skip this step?")
+                .setMessage("Only this step will be skipped. Your completed actions are retained.")
+                .setNegativeButton("Keep practising",null).setPositiveButton("Skip step"){_,_->guide.skipStep()}.show() }
+            item("Skip remaining walkthrough") { AlertDialog.Builder(this).setTitle("Skip remaining steps?")
+                .setMessage("This ends the current walkthrough without marking unfinished steps completed. You can retry skipped steps in Help Centre.")
+                .setNegativeButton("Keep guide",null).setPositiveButton("Skip remaining"){_,_->guide.skip()}.show() }
+        }
+        if (guide.skippedCount>0) item("Resume skipped steps"){guide.retrySkipped();findGuideFeature()}
+        item("Restart entire walkthrough") { AlertDialog.Builder(this).setTitle("Restart this guide?")
+            .setMessage("This resets the tutorial checklist for this role only. It does not change your OAFLIX content or account.")
+            .setNegativeButton("Keep progress",null).setPositiveButton("Restart"){_,_->guide.replay();findGuideFeature()}.show() }
+        panel.addView(text("ALL STEPS",12f,redSoft,true).apply{setPadding(0,dp(14),0,dp(5))})
+        guide.stepIds().forEachIndexed { index,id ->
+            panel.addView(text((index+1).toString()+". "+walkthroughTip(id).title+" · "+guide.status(id),13f,white,true)
+                .apply{setPadding(0,dp(8),0,dp(2))})
+            panel.addView(text(walkthroughTip(id).instruction,11f,muted))
+        }
+        options.show()
     }
     private fun showWalkthroughTarget() {
         val guide=guidedSession ?: return
         val step=guide.current ?: return
         if (guidedIdentity!="$role:$userId" || isDestroyed || isFinishing) return
-        val picked=guideTargets.firstOrNull{it.step==step && it.available() && it.target.isAttachedToWindow && it.target.isShown} ?: return
-        if (guidedTarget===picked.target && guidedLayer!=null) {
-            if (guide.complete) guidedLayer?.finishAction()
-            return
+        if (!guide.active || guide.complete || guideTipHidden || !guideOnRequiredTab(step)) {
+            clearGuideHighlight();refreshGuideStrip();return
         }
-        guidedLayer?.remove()
-        val host=window.decorView as? android.view.ViewGroup ?: return
+        val picked=pickGuideTarget(step)
+        if (picked==null) {clearGuideHighlight();refreshGuideStrip();return}
+        if (guidedTarget===picked.target && guidedLayer!=null) return
+        clearGuideHighlight()
+        val host=guideHost ?: return
         val target=picked.target
-        target.requestRectangleOnScreen(android.graphics.Rect(0,0,target.width,target.height),true)
+        target.post {
+            if(guidedTarget===target && target.isAttachedToWindow)
+                target.requestRectangleOnScreen(android.graphics.Rect(0,0,target.width,minOf(target.height,dp(140))),true)
+        }
         val layer=FeatureSpotlight(host,{
-            if(!target.isAttachedToWindow || !target.isShown) null else {
+            val visible=android.graphics.Rect()
+            if(!target.isAttachedToWindow || !target.isShown || !target.getLocalVisibleRect(visible)) null else {
                 val position=IntArray(2);target.getLocationInWindow(position)
-                android.graphics.RectF(position[0].toFloat(),position[1].toFloat(),(position[0]+target.width).toFloat(),(position[1]+target.height).toFloat())
+                android.graphics.RectF(visible).apply { offset(position[0].toFloat(),position[1].toFloat()) }
             }
-        },"${guide.number} of ${guide.total} · ${picked.title}",picked.instruction,redSoft,onSkip={guide.skip()}){guide.advance()}
-        guidedTarget=target;guidedLayer=layer;layer.install()
-        if(guide.complete) layer.finishAction()
+        },"Step "+guide.number+" · "+picked.title,picked.instruction,redSoft,passThroughOutsidePanel=true,
+            onHideTip={guideTipHidden=true;clearGuideHighlight();refreshGuideStrip()}){guide.advance()}
+        guidedTarget=target;guidedLayer=layer;layer.install();refreshGuideStrip()
         target.addOnAttachStateChangeListener(object:View.OnAttachStateChangeListener{
             override fun onViewAttachedToWindow(v:View){}
             override fun onViewDetachedFromWindow(v:View){
                 v.removeOnAttachStateChangeListener(this)
-                if(guidedTarget===target){guidedLayer?.remove();guidedLayer=null;guidedTarget=null}
+                if(guidedTarget===target){clearGuideHighlight();v.post{showWalkthroughTarget()};refreshGuideStrip()}
             }
         })
     }
@@ -450,7 +565,7 @@ class MainActivity : Activity() {
 
     private fun signOutStudio() {
         firstRun?.dismiss(); firstRun=null; firstRunIdentity=""; restoredFirstRunSession=false
-        guidedLayer?.remove();guidedLayer=null;guidedTarget=null;guidedSession=null;guidedIdentity="";guideTargets.clear()
+        clearGuideHighlight();guidedSession=null;guidedIdentity="";guideTargets.clear();guideStrip=null;guideHost=null;guideWasActive=false
         thread {
             runCatching { StudioPushSync.unregister(applicationContext) }
             runOnUiThread {
@@ -513,6 +628,7 @@ class MainActivity : Activity() {
             setOnClickListener { action() }
         }
     private fun shell() {
+        clearGuideHighlight();guideStrip=null;guideHost=null;guideStripSignature=""
         root = android.widget.FrameLayout(this).apply {
             setBackgroundColor(bg)
         }
@@ -816,10 +932,19 @@ class MainActivity : Activity() {
         header.addView(bellWrap, LinearLayout.LayoutParams(dp(if (isWideLayout) 48 else 40), dp(if (isWideLayout) 48 else 40)).apply { leftMargin = dp(if (isWideLayout) 8 else 3) })
         workspace.addView(header)
         workspace.addView(View(this).apply { setBackgroundColor(Color.rgb(115, 31, 43)) }, LinearLayout.LayoutParams(-1, dp(1)))
+        val guideBar=column().apply {
+            setPadding(dp(12),dp(6),dp(12),dp(6));setBackgroundColor(Color.rgb(24,19,23))
+            visibility=View.GONE
+        }
+        guideStrip=guideBar;guideStripSignature=""
+        workspace.addView(guideBar,LinearLayout.LayoutParams(-1,-2))
         val scroller = ScrollView(this).apply { clipToPadding = false; isFillViewport = true }
         content = column().apply { setPadding(if (isWideLayout) dp(30) else dp(20), dp(24), if (isWideLayout) dp(30) else dp(20), dp(34)) }
         scroller.addView(content)
-        workspace.addView(scroller, LinearLayout.LayoutParams(-1, 0, 1f))
+        val guideContainer=android.widget.FrameLayout(this)
+        guideContainer.addView(scroller,android.widget.FrameLayout.LayoutParams(-1,-1))
+        guideHost=guideContainer
+        workspace.addView(guideContainer, LinearLayout.LayoutParams(-1, 0, 1f))
         nav = LinearLayout(this).apply {
             orientation = if (useSidebar) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
             gravity = if (useSidebar) Gravity.TOP else Gravity.CENTER
@@ -867,7 +992,7 @@ class MainActivity : Activity() {
         } ?: "Overview"
         restoreSubmissionTab = null
         restoreSubmissionOwner = null
-        guideRoute(guidedSession?.current)?.let { currentTab=it }
+        if(guidedSession?.active==true && guidedSession?.complete!=true) guideRoute(guidedSession?.current)?.let { currentTab=it }
         renderTab(currentTab)
         buildNav()
         refreshTabCounters()
@@ -1965,12 +2090,9 @@ class MainActivity : Activity() {
         persistSubmissionDraft = null
         activeSubmissionDraftKey = null
         metricValueViews.clear()
-        guidedLayer?.remove();guidedLayer=null;guidedTarget=null;guideTargets.clear()
+        clearGuideHighlight();guideTargets.clear()
         content.removeAllViews()
-        if(guidedSession?.current!=null) {
-            guideSkipButton=button("SKIP WALKTHROUGH",{guidedSession?.skip()},false)
-            guideSkipButton?.let{content.addView(it)}
-        }
+        refreshGuideStrip()
         guideCompletions.clear()
         activeGuides.clear()
         featureSpotlight?.remove()
@@ -2130,7 +2252,7 @@ class MainActivity : Activity() {
                 content.addView(button("CHOOSE SERIES BACKDROP", { chooseSubmissionFile(seriesBackdropPickerCode, "image/*") }))
                 content.addView(backdropStatus)
                 content.addView(button("＋  CREATE SERIES", {
-                    createSeriesDraft { _, _ -> openTab("Series") }
+                    createSeriesDraft { _, name -> showSubmissionSuccess(name) }
                 }, true), LinearLayout.LayoutParams(-1, dp(48)).apply { topMargin = dp(8); bottomMargin = dp(14) })
                 sectionLabel("YOUR SERIES")
                 loadCreatorSeries()
@@ -2203,6 +2325,7 @@ class MainActivity : Activity() {
         val head = button("Help: $title", {}, false)
         body.addView(text(detail, 12f, muted))
         body.addView(button("TRY IT", {
+            if(guidedSession?.active==true) guidedSession?.pause()
             featureSpotlight?.remove()
             val host = window.decorView as? android.view.ViewGroup
             if (host != null) {
@@ -2242,7 +2365,13 @@ class MainActivity : Activity() {
     private fun renderHelpCentre() {
         addSubpageBackButton()
         heading("Help Centre", "Browse explanations and open the tools you use. Guidance is optional.")
-        if(guidedSession!=null) content.addView(button("REPLAY INTERACTIVE WALKTHROUGH",{guidedSession?.replay()},true))
+        guidedSession?.let { guide ->
+            content.addView(text("Your guide progress is saved independently of your content.",12f,muted))
+            if(guide.current!=null) content.addView(button(if(guide.paused) "RESUME SAVED GUIDE" else "RETURN TO CURRENT STEP",{
+                if(guide.paused) guide.resume() else findGuideFeature()
+            },true))
+            content.addView(button("GUIDE PROGRESS & OPTIONS",{showGuideOptions()},true))
+        }
         if (isCreator || isSuperAdmin) {
             actionTile("?", "Prepare a submission", "Choose type, metadata, separate poster and backdrop, and your main video. File-picker practice is available inside Upload Content.", "Submit")
             actionTile("?", "Series & episodes", "Create the parent series and its seasons, then upload episodes under the correct parent.", "Series")
@@ -2594,7 +2723,7 @@ class MainActivity : Activity() {
             val confirmType=button("CONFIRM CONTENT TYPE",{persistSubmissionDraft?.invoke();guideRecord("creator.type","type-selected")},true)
             if(guidedSession?.current in creatorWalkthroughSteps.map{it.id}) typeGroup.addView(confirmType)
             form.addView(typeGroup)
-            registerWalkthrough("creator.type",typeGroup,"Content type","Select the intended content type, then confirm it.")
+            registerWalkthrough("creator.type",typeGroup,"Choose content type",walkthroughTip("creator.type").instruction)
         } else form.addView(text("This episode will be attached to the series you selected.", 11f, muted))
         form.addView(parentLabel)
         form.addView(parentTitle, LinearLayout.LayoutParams(-1, dp(52)))
@@ -2776,7 +2905,7 @@ class MainActivity : Activity() {
             guideMetadata.addView(confirmMetadata)
         }
         form.addView(guideMetadata)
-        registerWalkthrough("creator.metadata",guideMetadata,"Metadata","Enter the title, producer, synopsis and genres. Confirm the validated draft information.")
+        registerWalkthrough("creator.metadata",guideMetadata,"Enter title details",walkthroughTip("creator.metadata").instruction)
         syncTypeFields()
         contentType.post { syncTypeFields() }
         posterFileStatus = text("No cover artwork selected · 2:3 portrait · 1000×1500 recommended", 11f, muted)
@@ -2818,9 +2947,9 @@ class MainActivity : Activity() {
         addFeatureGuide(form, "choose-video", "Attach the main video", "Choose your prepared full-length landscape video. Portrait formats are intended for Shorts; Analyst can prepare a separate landscape MP4.", "Select a video with the highlighted picker. Nothing is submitted automatically.", guideVideo)
         form.addView(guideVideo)
         form.addView(videoFileStatus)
-        registerWalkthrough("creator.video",guideVideo,"Video","Choose a video; the native app validates the file before Continue.")
-        registerWalkthrough("creator.banners",guidePoster,"Poster","Choose and validate the portrait poster."){guidedSession?.has("poster-validated")==false}
-        registerWalkthrough("creator.banners",guideBackdrop,"Backdrop","Choose and validate the landscape backdrop."){guidedSession?.has("poster-validated")==true}
+        registerWalkthrough("creator.video",guideVideo,"Attach main video",walkthroughTip("creator.video").instruction)
+        registerWalkthrough("creator.banners",guidePoster,"Artwork 1 of 2 · Poster","Choose a portrait poster with the title. When it validates, the guide will highlight your separate backdrop."){guidedSession?.has("poster-validated")==false}
+        registerWalkthrough("creator.banners",guideBackdrop,"Artwork 2 of 2 · Backdrop","Choose a landscape image without title/text. Once both images are validated, Continue appears in the guide bar."){guidedSession?.has("poster-validated")==true}
         form.addView(text("OPTIONAL TRAILER", 11f, redSoft, true).apply { setPadding(0, dp(12), 0, dp(3)) })
         form.addView(text("Upload your finished promotional trailer. It will be reviewed with this title before viewers can watch it.", 11f, muted))
         val trailerStatus = text("No trailer selected", 11f, muted)
@@ -2960,8 +3089,12 @@ class MainActivity : Activity() {
         form.addView(submissionButtons[0])
         form.addView(submissionButtons[1])
         content.addView(form)
-        registerWalkthrough("creator.create",form.getChildAt(0) ?: form,"Draft form","The editable upload draft is open.")
-        registerWalkthrough("creator.submit",submissionButtons[1],"Submit for review","Use this only for content you intend to send for review. The real upload must be confirmed.")
+        if(guidedSession?.current=="creator.create") {
+            val startDraft=button("SAVE LOCAL GUIDE DRAFT",{persistSubmissionDraft?.invoke();guideRecord("creator.create","draft-created")},true)
+            form.addView(startDraft,0)
+            registerWalkthrough("creator.create",startDraft,"Start a draft","Tap Save local guide draft. Nothing is submitted.")
+        }
+        registerWalkthrough("creator.submit",submissionButtons[1],"Submit for review",walkthroughTip("creator.submit").instruction)
     }
 
     private fun createSeriesDraft(onCreated: (String, String) -> Unit) {
@@ -3056,7 +3189,6 @@ class MainActivity : Activity() {
                             selectedSeriesBackdropUri = null
                             seriesCoverStatus?.text = "No series poster selected."
                             seriesBackdropStatus?.text = "No series backdrop selected."
-                            Toast.makeText(this, "Success! Your series has been submitted for review and is ready for episodes.", Toast.LENGTH_LONG).show()
                             dialog.dismiss()
                             onCreated(id, name)
                         }
@@ -3495,6 +3627,16 @@ class MainActivity : Activity() {
         throw failure ?: Exception("This upload has not been confirmed in the review queue.")
     }
 
+    /** Called only after the server confirms entry into the review workflow. */
+    private fun showSubmissionSuccess(title:String) {
+        if (isDestroyed || isFinishing || userId.isBlank()) return
+        val destination=if(isSuperAdmin) "Reviews" else "My Submissions"
+        openTab(destination)
+        AlertDialog.Builder(this).setTitle("Submission successful")
+            .setMessage(title.trim().ifBlank{"Your content"}+" was submitted successfully. You can now track its review status in "+destination+".")
+            .setPositiveButton("Done",null).show()
+    }
+
     private fun saveNativeSubmission(
         titleInput: EditText, producerInput: EditText, directorInput: EditText,
         runtimeInput: EditText, introStartInput: EditText, introEndInput: EditText, contentWarningsInput: EditText, synopsisInput: EditText, genresInput: EditText,
@@ -3787,9 +3929,9 @@ class MainActivity : Activity() {
                         text = if (upload) "SUBMITTED ✓ · VIEW MY SUBMISSIONS" else "DRAFT SAVED ✓ · VIEW MY SUBMISSIONS"
                         isEnabled = true
                         alpha = 1f
-                        setOnClickListener { openTab(if (isSuperAdmin) "Library" else "My Submissions") }
+                        setOnClickListener { openTab(if (isSuperAdmin) if(upload) "Reviews" else "Library" else "My Submissions") }
                     }
-                    Toast.makeText(this, if (upload) "Submission received. Check My Submissions for review status." else "Draft saved.", Toast.LENGTH_LONG).show()
+                    if (!upload) Toast.makeText(this, "Draft saved.", Toast.LENGTH_LONG).show()
                     status.setTextColor(Color.rgb(110, 220, 150))
                     status.text = if (upload) "Submission received. View My Submissions for its current review status." else "Draft saved. Open My Submissions to continue later."
                     if(upload) guideRecord("creator.submit","submission-confirmed")
@@ -3809,8 +3951,8 @@ class MainActivity : Activity() {
                         posterFileStatus.tag = null; videoFileStatus.tag = null; backdropFileStatus.tag = null
                         posterFileStatus.text = "No cover artwork selected"; videoFileStatus.text = "No video selected"
                         publisherIntroFileStatus?.tag = null; publisherIntroFileStatus?.text = "No creator intro video selected."
-                        // The server has confirmed the saved submission; take the publisher to their list.
-                        openTab(if (isSuperAdmin) "Library" else "My Submissions")
+                        // The server has confirmed review status; navigate before presenting success.
+                        showSubmissionSuccess(titleValue)
                     }
                 }
             } catch (e: Exception) {
@@ -4568,8 +4710,13 @@ class MainActivity : Activity() {
                             rememberGenres(typedGenres); dialog.dismiss()
                             guideRecord("creator.track-edit","edit-saved");guideRecord("admin.edit","edit-saved")
                             val queued = runCatching { !JSONObject(saved.second).isNull("trailer_review_id") }.getOrDefault(false)
-                            Toast.makeText(this, if (submitForReview) "Submission confirmed. It is now in the review queue." else if (queued) "Changes saved. Trailer submitted for approval." else "Changes saved.", Toast.LENGTH_LONG).show()
-                            openTab(returnTab)
+                            if(submitForReview) {
+                                guideRecord("creator.submit","submission-confirmed")
+                                showSubmissionSuccess(title.text.toString())
+                            } else {
+                                Toast.makeText(this, if (queued) "Changes saved. Trailer submitted for approval." else "Changes saved.", Toast.LENGTH_LONG).show()
+                                openTab(returnTab)
+                            }
                         }
                     } catch (e: Exception) {
                         runOnUiThread {
@@ -6620,6 +6767,8 @@ class MainActivity : Activity() {
         super.onDestroy()
     }
     override fun onBackPressed() {
+        if(featureSpotlight!=null) { featureSpotlight?.remove();featureSpotlight=null;activeGuides.clear();return }
+        if(guidedSession?.active==true && guidedLayer!=null) { guidedSession?.pause();return }
         if (::content.isInitialized && tabHistory.isNotEmpty()) openPreviousTab()
         else if (::content.isInitialized && currentTab != "Overview") openTab("Overview")
         else super.onBackPressed()
