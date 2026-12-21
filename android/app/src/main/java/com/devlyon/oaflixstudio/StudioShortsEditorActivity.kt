@@ -707,7 +707,7 @@ class StudioShortsEditorActivity : Activity() {
         ranges = promoField("1: 10-16", 4)
         addView(ranges, params(top = 6))
         addView(label("AUDIO FOR YOUR SHORT", 10f, red, true), params(top = 14))
-        audioMode = RadioGroup(this).apply { orientation = RadioGroup.VERTICAL }
+        audioMode = RadioGroup(this@StudioShortsEditorActivity).apply { orientation = RadioGroup.VERTICAL }
         fun audioChoice(id: Int, title: String, checked: Boolean = false) {
             audioMode.addView(RadioButton(this@StudioShortsEditorActivity).apply {
                 this.id = id; text = title; setTextColor(white); buttonTintList = android.content.res.ColorStateList.valueOf(red); isChecked = checked
