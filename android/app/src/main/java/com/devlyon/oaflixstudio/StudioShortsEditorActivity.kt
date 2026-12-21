@@ -29,6 +29,7 @@ import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.RadioGroup
 import android.widget.RadioButton
+import android.widget.SeekBar
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.VideoView
@@ -67,6 +68,8 @@ class StudioShortsEditorActivity : Activity() {
     private var promoMusicUri: Uri? = null
     private lateinit var audioMode: RadioGroup
     private lateinit var musicStatus: TextView
+    private lateinit var narrationVolumeLabel: TextView
+    private lateinit var narrationVolume: SeekBar
     private var tts: TextToSpeech? = null
     private var ttsReady = false
     private lateinit var generatorPanel: LinearLayout
@@ -720,11 +723,30 @@ class StudioShortsEditorActivity : Activity() {
         narrationScript = promoField("Write or edit your narration…", 4)
         narrationScript.visibility = View.GONE
         addView(narrationScript, params(top = 6))
+        narrationVolumeLabel = label("NARRATION VOLUME · 100%", 11f, muted, true).apply { visibility = View.GONE }
+        addView(narrationVolumeLabel, params(top = 10))
+        narrationVolume = SeekBar(this@StudioShortsEditorActivity).apply {
+            max = 100
+            progress = 100
+            progressTintList = android.content.res.ColorStateList.valueOf(red)
+            thumbTintList = android.content.res.ColorStateList.valueOf(red)
+            visibility = View.GONE
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar?, value: Int, fromUser: Boolean) {
+                    narrationVolumeLabel.text = "NARRATION VOLUME · $value%"
+                }
+                override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+                override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
+            })
+        }
+        addView(narrationVolume, params(top = 2))
         addView(actionButton("CHOOSE MUSIC FILE", false) { choosePromoMusic() }, params(top = 6))
         musicStatus = label("No music selected", 11f, muted, false)
         addView(musicStatus, params(top = 4))
         audioMode.setOnCheckedChangeListener { _, checkedId ->
             narrationScript.visibility = if (checkedId == 2) View.VISIBLE else View.GONE
+            narrationVolumeLabel.visibility = if (checkedId == 2) View.VISIBLE else View.GONE
+            narrationVolume.visibility = if (checkedId == 2) View.VISIBLE else View.GONE
             musicStatus.visibility = if (checkedId == 3) View.VISIBLE else View.GONE
         }
         addView(label("Original audio stays on unless you choose narration or music-only. Voice uses an installed offline English device voice. Nothing changes in your original uploads.", 11f, muted, false), params(top = 6))
@@ -974,7 +996,10 @@ class StudioShortsEditorActivity : Activity() {
                 }
             }
         })
-        if (engine.synthesizeToFile(words, Bundle(), audio, utterance) == TextToSpeech.ERROR) {
+        val narrationParams = Bundle().apply {
+            putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, narrationVolume.progress / 100f)
+        }
+        if (engine.synthesizeToFile(words, narrationParams, audio, utterance) == TextToSpeech.ERROR) {
             busy = false; audio.delete(); status.text = "Narration could not start."
         }
     }
