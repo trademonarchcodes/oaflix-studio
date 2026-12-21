@@ -461,6 +461,9 @@ class MainActivity : Activity() {
     private var selectedBackdropUri: Uri? = null
     private var selectedPublisherIntroUri: Uri? = null
     private var publisherIntroFileStatus: TextView? = null
+    private var selectedRecapUri: Uri? = null
+    private var recapFileStatus: TextView? = null
+    private val recapPickerCode = 4205
     private var selectedBrandIntroUri: Uri? = null
     private var brandIntroFileStatus: TextView? = null
     private val brandIntroPickerCode = 4199
@@ -2688,6 +2691,8 @@ class MainActivity : Activity() {
         runtimeInput.inputType = 2
         val introStartInput = field("Intro start time in seconds (optional)").apply { inputType = 2 }
         val introEndInput = field("Intro end time in seconds (optional)").apply { inputType = 2 }
+        val recapStartInput = field("Recap start time in seconds (optional)").apply { inputType = 2 }
+        val recapEndInput = field("Recap end time in seconds (optional)").apply { inputType = 2 }
         val contentWarningsInput = field("Content advisories (e.g. violence, smoking, faith-based themes)", true)
         val synopsisInput = field("Full synopsis", true)
         val genresInput = genreTextField()
@@ -2702,6 +2707,13 @@ class MainActivity : Activity() {
         var refreshParentsButton: View? = null
         val introAsset = Spinner(this)
         val introAssets = mutableListOf<Pair<String,String>>()
+        val recapAsset = Spinner(this)
+        val recapAssets = mutableListOf<Pair<String,String>>()
+        var preferredIntroId = savedDraft.optString("introAssetId")
+        var preferredRecapId = savedDraft.optString("recapAssetId")
+        var openingLibraryLoaded = false
+        val recapStatus = text("No recap video selected.", 10f, muted)
+        recapFileStatus = recapStatus
         val introAssetStatus = text("Loading intro library…", 10f, muted)
         val publisherIntroStatus = text("No creator intro video selected.", 10f, muted)
         publisherIntroFileStatus = publisherIntroStatus
@@ -2741,14 +2753,31 @@ class MainActivity : Activity() {
         form.addView(seasonLabel)
         form.addView(seasonPicker, LinearLayout.LayoutParams(-1, dp(52)))
         listOf(episodeInput, partInput, episodeTitleInput).forEach { form.addView(it, LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(7) }) }
-        form.addView(text("OPTIONAL PUBLISHER INTRO / RECAP · SKIPPABLE", 9f, redSoft, true).apply { setPadding(0, dp(10), 0, dp(4)) })
-        form.addView(introAsset, LinearLayout.LayoutParams(-1, dp(52)))
+        form.addView(text("OPTIONAL OPENING SEGMENTS", 10f, redSoft, true).apply { setPadding(0, dp(14), 0, dp(5)) })
+        form.addView(text("Add a separate video or mark the start and end seconds within your main video. The official OAFLIX opening is separate.", 11f, muted))
+        fun addOpeningGroup(label: String, help: String, asset: Spinner, fileStatus: TextView, pickerCode: Int,
+                            start: EditText, end: EditText, clear: () -> Unit) {
+            val group = column().apply {
+                setBackground(surface(panelRaised, Color.rgb(78, 43, 46)))
+                setPadding(dp(13), dp(12), dp(13), dp(12))
+            }
+            group.addView(text(label, 15f, white, true))
+            group.addView(text(help, 11f, muted))
+            group.addView(asset, LinearLayout.LayoutParams(-1, dp(52)))
+            group.addView(button("CHOOSE SEPARATE " + label.uppercase(Locale.US) + " VIDEO", { chooseSubmissionFile(pickerCode, "video/*") }))
+            group.addView(fileStatus)
+            group.addView(button("REMOVE SELECTED FILE", { clear(); persistSubmissionDraft?.invoke() }))
+            group.addView(text("TIMING IN MAIN VIDEO · SECONDS", 9f, redSoft, true).apply { setPadding(0, dp(12), 0, 0) })
+            listOf(start, end).forEach { group.addView(it, LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(7) }) }
+            form.addView(group, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+        }
+        addOpeningGroup("Recap", "Previously on… · Skip Recap appears at the top right.", recapAsset, recapStatus, recapPickerCode, recapStartInput, recapEndInput) {
+            selectedRecapUri = null; recapStatus.tag = null; recapStatus.text = "No recap video selected."
+        }
+        addOpeningGroup("Intro", "Opening titles or theme · Skip Intro appears at the bottom left.", introAsset, publisherIntroStatus, publisherIntroPickerCode, introStartInput, introEndInput) {
+            selectedPublisherIntroUri = null; publisherIntroStatus.tag = null; publisherIntroStatus.text = "No creator intro video selected."
+        }
         form.addView(introAssetStatus)
-        form.addView(button("CHOOSE SEPARATE CREATOR INTRO VIDEO", {
-            chooseSubmissionFile(publisherIntroPickerCode, "video/*")
-            publisherIntroStatus.text = "Choose a separate intro or recap video. It will upload independently from the main episode."
-        }))
-        form.addView(publisherIntroStatus)
         fun syncTypeFields() {
             val selectedType = contentType.selectedItem?.toString().orEmpty()
             val isSeriesEpisode = forceEpisode || selectedType == "Add Episode to This Series"
@@ -2880,17 +2909,29 @@ class MainActivity : Activity() {
                     if (introCode !in 200..299) throw Exception("Intro library unavailable")
                     val introRows = JSONArray(introRaw)
                     val introFound = mutableListOf<Pair<String,String>>()
+                    val recapFound = mutableListOf<Pair<String,String>>()
                     for (i in 0 until introRows.length()) {
                         val row = introRows.getJSONObject(i)
                         val id = row.optString("id")
-                        if (id.isNotBlank()) introFound.add(id to (row.optString("title") + " · " + row.optString("intro_kind")))
+                        if (id.isNotBlank()) {
+                            val item = id to row.optString("title")
+                            if (row.optString("intro_kind") == "recap") recapFound.add(item) else introFound.add(item)
+                        }
                     }
                     runOnUiThread {
+                        openingLibraryLoaded = false
                         introAssets.clear()
                         introAssets.addAll(introFound)
+                        recapAssets.clear()
+                        recapAssets.addAll(recapFound)
                         introAsset.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item,
-                            listOf("Use platform default / no custom intro") + introAssets.map { it.second })
-                        introAssetStatus.text = if (introAssets.isEmpty()) "No publisher intros uploaded yet. The official OAFLIX opening plays automatically and cannot be replaced here." else "${introAssets.size} skippable publisher intro(s) available. The OAFLIX opening always plays first."
+                            listOf("No separate intro") + introAssets.map { it.second })
+                        recapAsset.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item,
+                            listOf("No separate recap") + recapAssets.map { it.second })
+                        introAsset.setSelection((introAssets.indexOfFirst { it.first == preferredIntroId } + 1).coerceAtLeast(0))
+                        recapAsset.setSelection((recapAssets.indexOfFirst { it.first == preferredRecapId } + 1).coerceAtLeast(0))
+                        openingLibraryLoaded = true
+                        introAssetStatus.text = "Opening library: ${recapAssets.size} recap(s), ${introAssets.size} intro(s)."
                     }
                 } catch (_: Exception) {
                     runOnUiThread { introAssetStatus.text = "Optional intro library unavailable. You can still submit your title." }
@@ -2903,7 +2944,7 @@ class MainActivity : Activity() {
         form.addView(text("02  /  TITLE DETAILS", 9f, redSoft, true).apply { setPadding(0, dp(16), 0, dp(2)) })
         form.addView(text("Add the information viewers will see on OAFLIX.", 11f, muted).apply { setPadding(0, 0, 0, dp(4)) })
         val guideMetadata=column()
-        listOf(titleInput, producerInput, directorInput, runtimeInput, introStartInput, introEndInput, contentWarningsInput, synopsisInput, genresInput, ratingInput).forEach { input ->
+        listOf(titleInput, producerInput, directorInput, runtimeInput, contentWarningsInput, synopsisInput, genresInput, ratingInput).forEach { input ->
             guideMetadata.addView(input, LinearLayout.LayoutParams(-1, if (input === synopsisInput || input === contentWarningsInput) dp(96) else dp(52)).apply { topMargin = dp(9) })
         }
         if(guidedSession?.current in creatorWalkthroughSteps.map{it.id}) {
@@ -3002,6 +3043,8 @@ class MainActivity : Activity() {
         runtimeInput.setText(savedDraft.optString("runtime"))
         introStartInput.setText(savedDraft.optString("introStart"))
         introEndInput.setText(savedDraft.optString("introEnd"))
+        recapStartInput.setText(savedDraft.optString("recapStart"))
+        recapEndInput.setText(savedDraft.optString("recapEnd"))
         contentWarningsInput.setText(savedDraft.optJSONArray("contentWarnings")?.let { a -> (0 until a.length()).joinToString("\n") { a.optString(it) } } ?: savedDraft.optString("contentWarnings"))
         synopsisInput.setText(savedDraft.optString("synopsis"))
         genresInput.setText(savedDraft.optString("genres"))
@@ -3025,6 +3068,8 @@ class MainActivity : Activity() {
         selectedTrailerUri = restoreUri(savedDraft.optString("trailerUri"))
         selectedTrailerUri?.let { showPickedFile(it, trailerFileStatus, video = true) }
         selectedPublisherIntroUri = restoreUri(savedDraft.optString("publisherIntroUri"))
+        selectedRecapUri = restoreUri(savedDraft.optString("recapUri"))
+        selectedRecapUri?.let { showPickedFile(it, recapStatus, video = true) }
         selectedPosterUri?.let { showPickedFile(it, posterFileStatus) }
         selectedBackdropUri?.let { showPickedFile(it, backdropFileStatus) }
         selectedVideoUri?.let { showPickedFile(it, videoFileStatus, video = true) }
@@ -3042,6 +3087,10 @@ class MainActivity : Activity() {
                 .put("title", titleInput.text.toString()).put("producer", producerInput.text.toString())
                 .put("director", directorInput.text.toString()).put("runtime", runtimeInput.text.toString())
                 .put("introStart", introStartInput.text.toString()).put("introEnd", introEndInput.text.toString())
+                .put("recapStart", recapStartInput.text.toString()).put("recapEnd", recapEndInput.text.toString())
+                .put("introAssetId", if (openingLibraryLoaded) introAssets.getOrNull(introAsset.selectedItemPosition - 1)?.first.orEmpty() else preferredIntroId)
+                .put("recapAssetId", if (openingLibraryLoaded) recapAssets.getOrNull(recapAsset.selectedItemPosition - 1)?.first.orEmpty() else preferredRecapId)
+                .put("recapUri", selectedRecapUri?.toString().orEmpty())
                 .put("contentWarnings", contentWarningsInput.text.toString()).put("synopsis", synopsisInput.text.toString()).put("genres", genresInput.text.toString())
                 .put("rating", ratingInput.text.toString()).put("season", if (parentsLoaded) seasonPicker.selectedItemPosition.coerceAtLeast(0) else preferredSeason)
                 .put("parentKey", (if (parentsLoaded) parentTitles.getOrNull(parentTitle.selectedItemPosition - 1)?.first else preferredParent).orEmpty())
@@ -3057,13 +3106,25 @@ class MainActivity : Activity() {
             workDraftPrefs.edit().putString(draftKey, snapshot.toString()).apply()
         }
         persistSubmissionDraft = { persistDraftNow() }
-        listOf(titleInput, producerInput, directorInput, runtimeInput, introStartInput, introEndInput,
+        listOf(titleInput, producerInput, directorInput, runtimeInput, introStartInput, introEndInput, recapStartInput, recapEndInput,
             contentWarningsInput, synopsisInput, genresInput, ratingInput, episodeInput, partInput, episodeTitleInput).forEach { input ->
             input.addTextChangedListener(object : android.text.TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
                 override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { persistDraftNow() }
                 override fun afterTextChanged(s: android.text.Editable?) {}
             })
+        }
+        listOf(introAsset, recapAsset).forEach { spinner ->
+            spinner.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+                override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
+                override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
+                    if (openingLibraryLoaded) {
+                        preferredIntroId = introAssets.getOrNull(introAsset.selectedItemPosition - 1)?.first.orEmpty()
+                        preferredRecapId = recapAssets.getOrNull(recapAsset.selectedItemPosition - 1)?.first.orEmpty()
+                        persistDraftNow()
+                    }
+                }
+            }
         }
         contentType.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
             override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
@@ -3089,10 +3150,10 @@ class MainActivity : Activity() {
         lateinit var submissionButtons: List<TextView>
         submissionButtons = listOf(
             button("SAVE METADATA DRAFT", {
-                saveNativeSubmission(titleInput, producerInput, directorInput, runtimeInput, introStartInput, introEndInput, contentWarningsInput, synopsisInput, genresInput, ratingInput, status, false, requestedReleaseAt, contentType, parentTitle, parentTitles, introAsset, introAssets, seasonPicker, episodeInput, partInput, episodeTitleInput, submissionButtons, draftKey, forceEpisode)
+                saveNativeSubmission(titleInput, producerInput, directorInput, runtimeInput, introStartInput, introEndInput, recapStartInput, recapEndInput, contentWarningsInput, synopsisInput, genresInput, ratingInput, status, false, requestedReleaseAt, contentType, parentTitle, parentTitles, introAsset, introAssets, recapAsset, recapAssets, seasonPicker, episodeInput, partInput, episodeTitleInput, submissionButtons, draftKey, forceEpisode)
             }),
             button("UPLOAD & SUBMIT FOR REVIEW", {
-                fun submitIntentionally() { saveNativeSubmission(titleInput, producerInput, directorInput, runtimeInput, introStartInput, introEndInput, contentWarningsInput, synopsisInput, genresInput, ratingInput, status, true, requestedReleaseAt, contentType, parentTitle, parentTitles, introAsset, introAssets, seasonPicker, episodeInput, partInput, episodeTitleInput, submissionButtons, draftKey, forceEpisode) }
+                fun submitIntentionally() { saveNativeSubmission(titleInput, producerInput, directorInput, runtimeInput, introStartInput, introEndInput, recapStartInput, recapEndInput, contentWarningsInput, synopsisInput, genresInput, ratingInput, status, true, requestedReleaseAt, contentType, parentTitle, parentTitles, introAsset, introAssets, recapAsset, recapAssets, seasonPicker, episodeInput, partInput, episodeTitleInput, submissionButtons, draftKey, forceEpisode) }
                 if(guidedSession?.current=="creator.submit") AlertDialog.Builder(this).setTitle("Submit this real title?").setMessage("Only continue if you intend to send this content for OAFLIX review.").setNegativeButton("Cancel",null).setPositiveButton("Submit"){_,_->submitIntentionally()}.show() else submitIntentionally()
             }, true)
         )
@@ -3269,6 +3330,7 @@ class MainActivity : Activity() {
             posterPickerCode -> "posterUri"
             backdropPickerCode -> "backdropUri"
             publisherIntroPickerCode -> "publisherIntroUri"
+            recapPickerCode -> "recapUri"
             else -> subtitlePickerCodes.entries.firstOrNull { it.value == requestCode }?.let { "subtitleUri_" + it.key }
         }
         if (targetDraft != null && draftField != null && targetDraft != activeSubmissionDraftKey) {
@@ -3295,6 +3357,9 @@ class MainActivity : Activity() {
             selectedSeriesBackdropUri = uri
             showPickedFile(uri, seriesBackdropStatus)
             return
+        } else if (requestCode == recapPickerCode) {
+            selectedRecapUri = uri
+            showPickedFile(uri, recapFileStatus, video = true)
         } else if (requestCode == publisherIntroPickerCode) {
             selectedPublisherIntroUri = uri
             showPickedFile(uri, publisherIntroFileStatus, video = true)
@@ -3662,8 +3727,8 @@ class MainActivity : Activity() {
 
     private fun saveNativeSubmission(
         titleInput: EditText, producerInput: EditText, directorInput: EditText,
-        runtimeInput: EditText, introStartInput: EditText, introEndInput: EditText, contentWarningsInput: EditText, synopsisInput: EditText, genresInput: EditText,
-        ratingInput: EditText, status: TextView, upload: Boolean, requestedReleaseAt: String?, contentType: Spinner, parentTitle: Spinner, parentTitles: List<Pair<String,String>>, introAsset: Spinner, introAssets: List<Pair<String,String>>, seasonPicker: Spinner, episodeInput: EditText, partInput: EditText, episodeTitleInput: EditText, actionButtons: List<TextView>, draftKey: String, forceEpisode: Boolean
+        runtimeInput: EditText, introStartInput: EditText, introEndInput: EditText, recapStartInput: EditText, recapEndInput: EditText, contentWarningsInput: EditText, synopsisInput: EditText, genresInput: EditText,
+        ratingInput: EditText, status: TextView, upload: Boolean, requestedReleaseAt: String?, contentType: Spinner, parentTitle: Spinner, parentTitles: List<Pair<String,String>>, introAsset: Spinner, introAssets: List<Pair<String,String>>, recapAsset: Spinner, recapAssets: List<Pair<String,String>>, seasonPicker: Spinner, episodeInput: EditText, partInput: EditText, episodeTitleInput: EditText, actionButtons: List<TextView>, draftKey: String, forceEpisode: Boolean
     ) {
         if (submissionInProgress) return
         val titleValue = titleInput.text.toString().trim()
@@ -3686,6 +3751,29 @@ class MainActivity : Activity() {
         val parentSubmissionId = parentKey?.takeIf { it.startsWith("submission:") }?.removePrefix("submission:")
         val introId = introAssets.getOrNull(introAsset.selectedItemPosition - 1)?.first
         val publisherIntro = selectedPublisherIntroUri
+        val recapId = recapAssets.getOrNull(recapAsset.selectedItemPosition - 1)?.first
+        val separateRecap = selectedRecapUri
+        fun parseTiming(start: EditText, end: EditText): Pair<Int, Int>? {
+            val startText = start.text.toString().trim()
+            val endText = end.text.toString().trim()
+            if (startText.isEmpty() && endText.isEmpty()) return null
+            val from = startText.toIntOrNull() ?: if (startText.isEmpty()) 0 else -1
+            val endValue = endText.toIntOrNull() ?: -1
+            require(from >= 0 && endValue > from)
+            return from to endValue
+        }
+        val introTiming: Pair<Int, Int>?
+        val recapTiming: Pair<Int, Int>?
+        try {
+            introTiming = parseTiming(introStartInput, introEndInput)
+            recapTiming = parseTiming(recapStartInput, recapEndInput)
+        } catch (_: IllegalArgumentException) {
+            status.text = "Enter valid whole seconds: each end time must be greater than its start."; return
+        }
+        if (introTiming != null && recapTiming != null &&
+            introTiming.first < recapTiming.second && recapTiming.first < introTiming.second) {
+            status.text = "Recap and intro timings must not overlap."; return
+        }
         val seasonNo = seasonPicker.selectedItemPosition.takeIf { it > 0 }
         val episodeNo = episodeInput.text.toString().toIntOrNull()
         val partNo = partInput.text.toString().toIntOrNull()
@@ -3728,10 +3816,11 @@ class MainActivity : Activity() {
             if (posterType !in listOf("image/jpeg", "image/png", "image/webp")) { status.text = "Poster artwork must be JPG, PNG or WebP."; return }
             if (backdropType !in listOf("image/jpeg", "image/png", "image/webp")) { status.text = "Featured backdrop must be JPG, PNG or WebP."; return }
             if (type != "series" && videoType !in listOf("video/mp4", "video/webm", "video/quicktime")) { status.text = "Video must be MP4, WebM or MOV."; return }
-            if (publisherIntro != null) {
-                val introMime = fileMime(publisherIntro) ?: ""
-                if (introMime !in listOf("video/mp4", "video/webm", "video/quicktime") || fileSize(publisherIntro) > 2L * 1024 * 1024 * 1024) {
-                    status.text = "Creator intro must be MP4, WebM or MOV and no larger than 2 GB."; return
+            for ((label, opening) in listOf("Intro" to publisherIntro, "Recap" to separateRecap)) {
+                if (opening == null) continue
+                val mime = fileMime(opening) ?: ""
+                if (mime !in listOf("video/mp4", "video/webm", "video/quicktime") || fileSize(opening) > 2L * 1024 * 1024 * 1024) {
+                    status.text = "$label must be MP4, WebM or MOV and no larger than 2 GB."; return
                 }
             }
         }
@@ -3788,8 +3877,11 @@ class MainActivity : Activity() {
                     .put("synopsis", synopsisInput.text.toString().trim())
                     .put("director", directorInput.text.toString().trim().ifBlank { JSONObject.NULL })
                     .put("runtime_minutes", runtimeInput.text.toString().trim().toIntOrNull() ?: JSONObject.NULL)
-                    .put("intro_start_seconds", introStartInput.text.toString().trim().toIntOrNull() ?: JSONObject.NULL)
-                    .put("intro_end_seconds", introEndInput.text.toString().trim().toIntOrNull() ?: JSONObject.NULL)
+                    .put("intro_start_seconds", introTiming?.first ?: JSONObject.NULL)
+                    .put("intro_end_seconds", introTiming?.second ?: JSONObject.NULL)
+                    .put("recap_start_seconds", recapTiming?.first ?: JSONObject.NULL)
+                    .put("recap_end_seconds", recapTiming?.second ?: JSONObject.NULL)
+                    .put("recap_id", recapId ?: JSONObject.NULL)
                     .put("genres", JSONArray(typedGenres))
                     .put("content_rating", ratingInput.text.toString().trim().ifBlank { JSONObject.NULL })
                     .put("content_type", type)
@@ -3855,28 +3947,30 @@ class MainActivity : Activity() {
                         saveUploadedSubmissionMedia(submissionId, JSONObject().put("video_path", videoPath)
                             .put("playback_sources", JSONArray().put(originalSource)))
                     }
-                    var uploadedPublisherIntroId: String? = null
-                    if (publisherIntro != null) {
-                        val preparedIntro = compressVideoForUpload(publisherIntro, status)
-                        val compressedIntro = preparedIntro != publisherIntro
-                        val introMime = if (compressedIntro) "video/mp4" else (fileMime(preparedIntro) ?: "video/mp4")
-                        val introExtension = introMime.substringAfter("/").replace("quicktime", "mov")
-                        val introPath = "$basePath/creator-intro-${System.currentTimeMillis()}.$introExtension"
-                        runOnUiThread { status.text = "Uploading your separate creator intro…" }
-                        val introUpload = uploadStudioObject(preparedIntro, introPath, introMime)
-                        if (compressedIntro) preparedIntro.path?.let { File(it).delete() }
-                        if (introUpload.first !in 200..299) throw Exception("Creator intro upload failed: " + introUpload.second.take(160))
-                        val introRecord = JSONObject()
-                            .put("title", "$titleValue · Creator Intro")
-                            .put("intro_kind", "publisher")
-                            .put("storage_path", introPath)
-                            .put("is_active", true)
-                            .put("is_default", false)
-                            .put("created_by", userId)
-                        val (introCode, introRaw) = request("/rest/v1/video_intros?select=id", "POST", introRecord)
-                        if (introCode !in 200..299) throw Exception("Creator intro was uploaded but could not be registered: " + introRaw.take(160))
-                        uploadedPublisherIntroId = JSONArray(introRaw).getJSONObject(0).optString("id")
+                    fun uploadOpening(uri: Uri?, label: String, kind: String, column: String): String? {
+                        if (uri == null) return null
+                        val prepared = compressVideoForUpload(uri, status)
+                        val temporary = prepared != uri
+                        try {
+                            val mime = if (temporary) "video/mp4" else (fileMime(prepared) ?: "video/mp4")
+                            val extension = mime.substringAfter("/").replace("quicktime", "mov")
+                            val path = "$basePath/creator-$label-${System.currentTimeMillis()}.$extension"
+                            runOnUiThread { status.text = "Uploading your separate $label…" }
+                            val uploaded = uploadStudioObject(prepared, path, mime)
+                            if (uploaded.first !in 200..299) throw Exception("$label upload failed: " + uploaded.second.take(160))
+                            val record = JSONObject()
+                                .put("title", "$titleValue · " + label.replaceFirstChar { it.uppercase() })
+                                .put("intro_kind", kind).put("storage_path", path)
+                                .put("is_active", true).put("is_default", false).put("created_by", userId)
+                            val (code, raw) = request("/rest/v1/video_intros?select=id", "POST", record)
+                            if (code !in 200..299) throw Exception("$label was uploaded but could not be registered: " + raw.take(160))
+                            val id = JSONArray(raw).getJSONObject(0).getString("id")
+                            saveUploadedSubmissionMedia(submissionId, JSONObject().put(column, id))
+                            return id
+                        } finally { if (temporary) prepared.path?.let { File(it).delete() } }
                     }
+                    val uploadedPublisherIntroId = uploadOpening(publisherIntro, "intro", "publisher", "intro_id")
+                    val uploadedRecapId = uploadOpening(separateRecap, "recap", "recap", "recap_id")
                     val renditionJson = JSONArray()
                     if (videoName != null) {
                         val dimensions = uploadedVideoDimensions ?: throw Exception("Uploaded video dimensions are unavailable.")
@@ -3930,6 +4024,7 @@ class MainActivity : Activity() {
                         .put("trailer_path", trailerPath ?: JSONObject.NULL)
                         .put("video_path", videoName?.let { "$basePath/$it" } ?: JSONObject.NULL)
                         .put("intro_id", uploadedPublisherIntroId ?: introId ?: JSONObject.NULL)
+                        .put("recap_id", uploadedRecapId ?: recapId ?: JSONObject.NULL)
                         .put("playback_sources", renditionJson)
                         .put("audio_tracks", audioJson)
                     // Commit uploaded media independently of the status transition. If the
@@ -3966,7 +4061,7 @@ class MainActivity : Activity() {
                         view.tag = null; view.text = if (language in selectedSubtitles && type != "series") "$language subtitles: saved to title" else "$language subtitles: not added"
                     }
                     if (upload) {
-                        selectedPosterUri = null; selectedVideoUri = null; selectedPublisherIntroUri = null; selectedBackdropUri = null
+                        selectedPosterUri = null; selectedVideoUri = null; selectedPublisherIntroUri = null; selectedRecapUri = null; selectedBackdropUri = null
                         selectedTrailerUri = null; trailerFileStatus?.tag = null; trailerFileStatus?.text = "No trailer selected"
                         if (::backdropFileStatus.isInitialized) backdropFileStatus.text = "No featured backdrop selected"
                         renditionUris.clear(); subtitleUris.clear(); audioUris.clear()
@@ -3974,6 +4069,7 @@ class MainActivity : Activity() {
                         posterFileStatus.tag = null; videoFileStatus.tag = null; backdropFileStatus.tag = null
                         posterFileStatus.text = "No cover artwork selected"; videoFileStatus.text = "No video selected"
                         publisherIntroFileStatus?.tag = null; publisherIntroFileStatus?.text = "No creator intro video selected."
+                        recapFileStatus?.tag = null; recapFileStatus?.text = "No recap video selected."
                         // The server has confirmed review status; navigate before presenting success.
                         showSubmissionSuccess(titleValue)
                     }
