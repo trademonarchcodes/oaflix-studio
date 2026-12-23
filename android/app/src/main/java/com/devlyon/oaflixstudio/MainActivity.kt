@@ -4524,7 +4524,7 @@ class MainActivity : Activity() {
         thread {
             try {
                 val ownerFilter = if (adminAll && isSuperAdmin) "&movie_id=is.null" else "&publisher_id=eq.$userId"
-                val (code, raw) = request("/rest/v1/movie_submissions?select=id,title,producer,synopsis,genres,content_warnings,status,content_type,created_at,requested_release_at,poster_path,video_path,trailer_path,playback_sources,subtitle_tracks,audio_tracks,publisher_id,archived_at,archive_batch_id$ownerFilter&order=archived_at.desc.nullsfirst,created_at.desc&limit=100")
+                val (code, raw) = request("/rest/v1/movie_submissions?select=id,title,producer,synopsis,genres,content_warnings,status,content_type,created_at,requested_release_at,approved_release_at,poster_path,video_path,trailer_path,playback_sources,subtitle_tracks,audio_tracks,publisher_id,archived_at,archive_batch_id$ownerFilter&order=archived_at.desc.nullsfirst,created_at.desc&limit=100")
                 if (code !in 200..299) throw Exception("Unable to load your submissions.")
                 val rows = JSONArray(raw)
                 val posterUrls = mutableMapOf<String, String>()
@@ -4580,7 +4580,9 @@ class MainActivity : Activity() {
                             background = surface(Color.rgb(39, 29, 32), Color.rgb(75, 53, 58))
                         }.apply { setPadding(dp(7), dp(4), dp(7), dp(4)) })
                         val requestedDate = item.optString("requested_release_at", "")
-                        if (requestedDate.isNotBlank() && requestedDate != "null") details.addView(text("PREFERRED RELEASE: " + requestedDate.replace("T", " ").take(16), 9f, muted))
+                        val approvedDate = item.optString("approved_release_at", "").takeIf { it.isNotBlank() && it != "null" }
+                        val shownDate = approvedDate ?: requestedDate.takeIf { it.isNotBlank() && it != "null" }
+                        if (shownDate != null) details.addView(text((if (approvedDate != null) "APPROVED RELEASE: " else "PREFERRED RELEASE: ") + StudioReleaseDateEditPolicy.display(shownDate), 9f, muted))
                         if (!archived && (isSuperAdmin || item.optString("publisher_id") == userId)) {
                             val isDraft = item.optString("status") == "draft"
                             if (isDraft && item.optString("content_type") != "series" &&
@@ -4618,14 +4620,14 @@ class MainActivity : Activity() {
                 val linked = if (!isMovie) original.optString("movie_id").takeIf { it.isNotBlank() && it != "null" } else null
                 val current = if (linked != null) readRow("movies", linked) else original
                 val parentSubmissionId = if (isMovie) original.optString("submission_id").takeIf { it.isNotBlank() && it != "null" } else id
-                runOnUiThread { showExistingContentEditor(current, id, isMovie, parentSubmissionId ?: id, returnTab) }
+                runOnUiThread { showExistingContentEditor(current, id, isMovie, parentSubmissionId ?: id, returnTab, isMovie || linked != null) }
             } catch (e: Exception) {
                 runOnUiThread { Toast.makeText(this, friendlyErrorMessage(e, "Could not open editor."), Toast.LENGTH_LONG).show() }
             }
         }
     }
 
-    private fun showExistingContentEditor(item: JSONObject, id: String, isMovie: Boolean, folderId: String, returnTab: String) {
+    private fun showExistingContentEditor(item: JSONObject, id: String, isMovie: Boolean, folderId: String, returnTab: String, catalogueMode: Boolean) {
         val wrap = column().apply { setPadding(dp(12), dp(8), dp(12), dp(8)) }
         fun value(key: String) = if (item.isNull(key)) "" else item.optString(key)
         fun listValue(key: String) = item.optJSONArray(key)?.let { a -> (0 until a.length()).joinToString(", ") { a.optString(it) } } ?: ""
@@ -4639,8 +4641,8 @@ class MainActivity : Activity() {
                 wrap.addView(this, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
             }
         }
-        val draftMode = !isMovie && value("status") == "draft" && item.isNull("archived_at")
-        wrap.addView(text(if (draftMode) "Resume this draft. Keep any uploaded artwork, select missing files, then submit for review. No duplicate submission is created." else "Edit this title without creating a new submission. Its existing review status and release schedule stay unchanged.", 12f, muted))
+        val draftMode = !catalogueMode && value("status") == "draft" && item.isNull("archived_at")
+        wrap.addView(text(if (draftMode) "Resume this draft. Keep any uploaded artwork, select missing files, then submit for review. No duplicate submission is created." else "Edit this title without creating a new submission or re-uploading existing media. Its review and publication permissions remain unchanged.", 12f, muted))
         val title = field("Title", value("title"))
         val producer = field("Producer / studio", value("producer"))
         val synopsis = field("Synopsis", value("synopsis"), true)
@@ -4653,25 +4655,39 @@ class MainActivity : Activity() {
         val genres = genreTextField(listValue("genres"))
         wrap.addView(genres, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
         val episodeTitle = if (value("content_type") in listOf("episode", "movie_part")) field("Episode / part title", value("episode_title")) else null
-        var draftReleaseAt = value("requested_release_at")
+        val canEditRelease = !catalogueMode || value("content_type") != "short_clip"
+        val originalReleaseAt = value(if (catalogueMode) "release_date" else "requested_release_at")
+        var editedReleaseAt = originalReleaseAt
+        val minimumReleaseDays = StudioReleaseDateEditPolicy.minimumPickerDays(catalogueMode, isSuperAdmin)
         val chosen = linkedMapOf<String, Uri>()
         val labels = mutableMapOf<String, TextView>()
         val controls = mutableListOf<View>()
-        if (draftMode) {
-            val releaseLabel = text(if (draftReleaseAt.isBlank()) "Choose a preferred release date (at least seven days ahead)." else "Preferred release: " + draftReleaseAt.take(10), 11f, muted)
-            val releaseButton = button("CHOOSE PREFERRED RELEASE DATE", {
-                val today = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, 8) }
+        if (canEditRelease) {
+            wrap.addView(text(if (catalogueMode) "RELEASE DATE" else "PREFERRED RELEASE DATE", 10f, redSoft, true))
+            val releaseLabel = text(StudioReleaseDateEditPolicy.display(editedReleaseAt), 13f, white, true)
+            wrap.addView(releaseLabel)
+            val guide = if (catalogueMode) {
+                val lead = if (isSuperAdmin) "Choose tomorrow or later." else "Choose eight days or later (seven-day scheduling window)."
+                lead + " Changing a released title to a future date makes playback unavailable until that date. Unpublished titles stay unpublished."
+            } else "Choose eight days or later. This is a preferred date; an administrator still approves the release."
+            wrap.addView(text(guide, 11f, muted))
+            val releaseButton = button("CHOOSE RELEASE DATE", {
+                val earliest = java.time.LocalDate.now().plusDays(minimumReleaseDays)
+                val initial = StudioReleaseDateEditPolicy.localDate(editedReleaseAt)?.takeUnless { it.isBefore(earliest) } ?: earliest
                 DatePickerDialog(this, { _, year, month, day ->
-                    val selected = Calendar.getInstance().apply {
-                        set(year, month, day, 12, 0, 0); set(Calendar.MILLISECOND, 0)
-                    }
-                    draftReleaseAt = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssXXX", Locale.US).format(selected.time)
-                    releaseLabel.text = "Preferred release: " + draftReleaseAt.take(10)
-                }, today.get(Calendar.YEAR), today.get(Calendar.MONTH), today.get(Calendar.DAY_OF_MONTH)).apply {
-                    datePicker.minDate = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, 8); set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0) }.timeInMillis
+                    val selected = java.time.LocalDate.of(year, month + 1, day)
+                    editedReleaseAt = StudioReleaseDateEditPolicy.atNoon(selected)
+                    releaseLabel.text = StudioReleaseDateEditPolicy.display(editedReleaseAt)
+                }, initial.year, initial.monthValue - 1, initial.dayOfMonth).apply {
+                    datePicker.minDate = earliest.atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
                 }.show()
             }, true)
-            controls.add(releaseButton); wrap.addView(releaseButton); wrap.addView(releaseLabel)
+            controls.add(releaseButton); wrap.addView(releaseButton)
+            val resetRelease = button("KEEP CURRENT RELEASE DATE", {
+                editedReleaseAt = originalReleaseAt
+                releaseLabel.text = StudioReleaseDateEditPolicy.display(editedReleaseAt)
+            })
+            controls.add(resetRelease); wrap.addView(resetRelease)
         }
         fun picker(key: String, label: String, mime: String) {
             val pick = button(label, { chooseSubmissionFile(editMediaPickerCodes.getValue(key), mime) }, true)
@@ -4741,7 +4757,14 @@ class MainActivity : Activity() {
                     .put("content_warnings", words(warnings)).put("genres", JSONArray(typedGenres))
                 episodeTitle?.let { patch.put("episode_title", it.text.toString().trim().ifBlank { JSONObject.NULL }) }
                 val replacements = chosen.toMap()
-                val release = draftReleaseAt
+                val release = editedReleaseAt
+                if (canEditRelease && StudioReleaseDateEditPolicy.changed(originalReleaseAt, release)) {
+                    if (!StudioReleaseDateEditPolicy.allowed(release, java.time.Instant.now(), catalogueMode, isSuperAdmin)) {
+                        progress.text = if (catalogueMode && isSuperAdmin) "Choose a future release date." else "Choose a release date at least seven days ahead."
+                        return
+                    }
+                    patch.put(if (catalogueMode) "release_date" else "requested_release_at", release)
+                }
                 if (submitForReview) {
                     val missing = StudioDraftReviewPolicy.missingMedia(value("content_type")) { key ->
                         key in replacements || value(key).isNotBlank()
@@ -4750,7 +4773,7 @@ class MainActivity : Activity() {
                         progress.text = "Add the missing " + missing.joinToString(", ") + " before submitting."
                         return
                     }
-                    if (!StudioDraftReviewPolicy.releaseAllowed(release, java.time.Instant.now())) {
+                    if (canEditRelease && !StudioDraftReviewPolicy.releaseAllowed(release, java.time.Instant.now())) {
                         progress.text = "Choose a preferred release date at least seven days ahead."
                         return
                     }
@@ -4822,7 +4845,7 @@ class MainActivity : Activity() {
                                 try { signedStudioObjectUrl(path) }
                                 catch (_: Exception) { throw Exception("$label is not available in storage. Select it again.") }
                             }
-                            finishSubmissionForReview(id, JSONObject().put("requested_release_at", release).put("status", "pending"), draftOnly = true)
+                            finishSubmissionForReview(id, JSONObject().apply { if (canEditRelease) put("requested_release_at", release); put("status", "pending") }, draftOnly = true)
                         }
                         runOnUiThread {
                             if (draftMode) submissionInProgress = false
@@ -5168,7 +5191,7 @@ class MainActivity : Activity() {
         content.addView(loading)
         thread {
             try {
-                val result = request("/rest/v1/movie_submissions?select=id,title,producer,status,content_type,created_at,requested_release_at&archived_at=is.null&status=in.(approved,published)&order=created_at.desc&limit=100")
+                val result = request("/rest/v1/movie_submissions?select=id,title,producer,status,content_type,created_at,requested_release_at,approved_release_at&archived_at=is.null&status=in.(approved,published)&order=created_at.desc&limit=100")
                 val rows = JSONArray(result.second)
                 runOnUiThread {
                     content.removeView(loading)
@@ -5186,8 +5209,12 @@ class MainActivity : Activity() {
                         tile.addView(text(row.optString("title", "Untitled"), 16f, white, true))
                         tile.addView(text("BY  " + row.optString("producer", "Unknown creator"), 10f, muted))
                         tile.addView(text("✓  " + row.optString("status", "approved").uppercase(), 10f, Color.rgb(111,220,166), true).apply { setPadding(0, dp(8), 0, dp(4)) })
-                        val date = row.optString("requested_release_at", "")
-                        if (date.isNotBlank() && date != "null") tile.addView(text("Release: " + date.replace("T"," ").take(16), 10f, muted))
+                        val approvedDate = row.optString("approved_release_at", "").takeIf { it.isNotBlank() && it != "null" }
+                        val date = approvedDate ?: row.optString("requested_release_at", "")
+                        if (date.isNotBlank() && date != "null") tile.addView(text((if (approvedDate != null) "Approved release: " else "Preferred release: ") + StudioReleaseDateEditPolicy.display(date), 10f, muted))
+                        if (isSuperAdmin) tile.addView(button("EDIT DETAILS / RELEASE DATE", {
+                            openExistingContentEditor(row.optString("id"), false, "Approved")
+                        }, true))
                         content.addView(tile, LinearLayout.LayoutParams(-1,-2).apply { bottomMargin = dp(9) })
                     }
                 }
