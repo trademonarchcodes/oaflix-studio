@@ -3584,36 +3584,69 @@ class MainActivity : Activity() {
 
     private fun previewPrivateVideo(objectPath: String, title: String) {
         if (!isSuperAdmin && !isModerator) return
+        if (objectPath.isBlank() || objectPath == "null") {
+            Toast.makeText(this, "No uploaded video is attached to this submission.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val previewOwner = userId
         thread {
             try {
                 val previewUrl = signedReviewVideoUrl(objectPath, 900)
                 runOnUiThread {
-                    if (!isSuperAdmin && !isModerator) return@runOnUiThread
-                    try {
-                        if(guidedSession?.current=="admin.preview" && isSuperAdmin) {
-                            val video=android.widget.VideoView(this)
-                            val controller=android.widget.MediaController(this)
-                            video.setMediaController(controller);controller.setAnchorView(video)
-                            val dialog=AlertDialog.Builder(this).setTitle("Private preview: $title").setView(video).setNegativeButton("Close",null).create()
-                            dialog.setOnDismissListener{video.stopPlayback()}
-                            dialog.show()
-                            dialog.window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
-                            video.setOnPreparedListener {
-                                video.start()
-                                fun verify(){
-                                    if(!dialog.isShowing)return
-                                    if(video.isPlaying && video.currentPosition>0) guideRecord("admin.preview","preview-playing")
-                                    else video.postDelayed({verify()},300)
-                                }
-                                video.postDelayed({verify()},300)
+                    if ((!isSuperAdmin && !isModerator) || userId != previewOwner || isFinishing || isDestroyed) return@runOnUiThread
+                    val playerView = androidx.media3.ui.PlayerView(this)
+                    playerView.useController = true
+                    playerView.setShowBuffering(androidx.media3.ui.PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
+                    playerView.layoutParams = ViewGroup.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        dp(240)
+                    )
+                    val dialog = AlertDialog.Builder(this)
+                        .setTitle("Private preview: $title")
+                        .setView(playerView)
+                        .setNegativeButton("Close", null)
+                        .create()
+                    val player = androidx.media3.exoplayer.ExoPlayer.Builder(this).build()
+                    playerView.player = player
+                    player.addListener(object : androidx.media3.common.Player.Listener {
+                        override fun onPlaybackStateChanged(playbackState: Int) {
+                            if (playbackState == androidx.media3.common.Player.STATE_READY &&
+                                player.playWhenReady && player.currentPosition >= 0 &&
+                                guidedSession?.current == "admin.preview") {
+                                guideRecord("admin.preview", "preview-playing")
                             }
-                            video.setOnErrorListener{_,_,_->Toast.makeText(this,"Preview could not play. Try again.",Toast.LENGTH_LONG).show();true}
-                            video.setVideoURI(Uri.parse(previewUrl))
-                        } else startActivity(Intent.createChooser(Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(previewUrl), "video/*").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), "Preview $title"))
+                        }
+                        override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                            Toast.makeText(
+                                this@MainActivity,
+                                "This uploaded video could not be decoded on this device. Check that it is MP4 with H.264 video and AAC audio.",
+                                Toast.LENGTH_LONG
+                            ).show()
+                        }
+                    })
+                    dialog.setOnShowListener {
+                        dialog.window?.setLayout(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT
+                        )
+                        dialog.window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+                        player.setMediaItem(androidx.media3.common.MediaItem.fromUri(previewUrl))
+                        player.prepare()
+                        player.playWhenReady = true
                     }
-                    catch (_: Exception) { Toast.makeText(this, "No compatible video player is installed.", Toast.LENGTH_LONG).show() }
+                    dialog.setOnDismissListener {
+                        playerView.player = null
+                        player.release()
+                    }
+                    dialog.show()
                 }
-            } catch (e: Exception) { runOnUiThread { Toast.makeText(this, friendlyErrorMessage(e, "Could not open the secure video preview."), Toast.LENGTH_LONG).show() } }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) {
+                        Toast.makeText(this, friendlyErrorMessage(e, "Could not open the secure video preview."), Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
         }
     }
 
