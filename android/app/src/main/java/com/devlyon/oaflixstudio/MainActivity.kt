@@ -1878,6 +1878,12 @@ class MainActivity : Activity() {
                     check(status in 200..299) { "Database service request failed ($status)." }
                     JSONObject(raw)
                 }
+                val managedResult = runCatching {
+                    val (status,raw) = request("/rest/v1/rpc/studio_database_expansion","POST",
+                        JSONObject().put("p_action","list").put("p_payload",JSONObject()))
+                    check(status in 200..299) { "Additional database list unavailable ($status)." }
+                    JSONObject(raw)
+                }
                 runOnUiThread {
                     if (!isSuperAdmin || userId != owner || !card.isAttachedToWindow) return@runOnUiThread
                     card.removeAllViews()
@@ -1906,6 +1912,82 @@ class MainActivity : Activity() {
                         card.addView(text("Media files (separate): ${DatabaseUsage.bytes(data.optLong("media_bytes"))}" + if(data.optLong("media_unknown_objects")>0) " (partial)" else "",13f,white,true))
                         card.addView(text("Database size excludes file contents and is not server disk usage.",11f,muted))
                         card.addView(text("Measured: "+data.optString("measured_at").take(19).replace('T',' ')+" UTC",10f,muted))
+                        managedResult.onSuccess { managed ->
+                            card.addView(text("ADDITIONAL OAFLIX DATABASES",18f,white,true))
+                            card.addView(text("New projects remain pending until their OAFLIX schema is provisioned and verified. Only ready databases can receive live data.",11f,muted))
+                            val databases=managed.optJSONArray("databases") ?: JSONArray()
+                            if(databases.length()==0) card.addView(text("No additional databases registered.",12f,muted))
+                            for(i in 0 until databases.length()) {
+                                val db=databases.getJSONObject(i)
+                                val item=column().apply { setPadding(dp(10),dp(10),dp(10),dp(10));background=surface(panelRaised,Color.rgb(62,62,70)) }
+                                item.addView(text(db.optString("label"),14f,white,true))
+                                item.addView(text(db.optString("project_ref"),10f,muted))
+                                item.addView(text("Status: "+db.optString("status").replace('_',' ')+" · Routing: "+db.optString("routing_mode"),11f,if(db.optString("status")=="ready") Color.rgb(120,210,150) else muted))
+                                if(db.optString("status")!="provisioning") item.addView(button(
+                                    if(db.optString("routing_mode")=="automatic") "USE MANUAL ROUTING" else "USE AUTOMATIC ROUTING",
+                                    {
+                                        val next=if(db.optString("routing_mode")=="automatic") "manual" else "automatic"
+                                        thread {
+                                            val changed=runCatching {
+                                                val (status,raw)=request("/rest/v1/rpc/studio_database_expansion","POST",
+                                                    JSONObject().put("p_action","routing").put("p_payload",JSONObject().put("id",db.optString("id")).put("routing_mode",next)))
+                                                check(status in 200..299) { "Routing update failed ($status)." }
+                                                raw
+                                            }
+                                            runOnUiThread { changed.fold({load()},{Toast.makeText(this,friendlyErrorMessage(it,"Could not change routing mode."),Toast.LENGTH_LONG).show()}) }
+                                        }
+                                    }
+                                ))
+                                card.addView(item,LinearLayout.LayoutParams(-1,-2).apply {topMargin=dp(8)})
+                            }
+                            if(detail) card.addView(button("ADD NEW DATABASE",{
+                                val fields=column().apply { setPadding(dp(18),0,dp(18),0) }
+                                fun entry(hintText:String,secret:Boolean=false):EditText=EditText(this).apply {
+                                    hint=hintText;isSingleLine=true;setTextColor(white);setHintTextColor(muted)
+                                    if(secret) inputType=android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+                                    fields.addView(this,LinearLayout.LayoutParams(-1,dp(52)))
+                                }
+                                val labelField=entry("Database name / label")
+                                val urlField=entry("Supabase Project URL")
+                                val anonField=entry("Public anon key")
+                                val serviceField=entry("Private service-role key",true)
+                                val passwordField=entry("Database password",true)
+                                val automatic=CheckBox(this).apply {text="Enable automatic routing after provisioning";setTextColor(white)}
+                                fields.addView(automatic)
+                                val dialog=AlertDialog.Builder(this).setTitle("Add OAFLIX database")
+                                    .setMessage("Credentials are sent over HTTPS and stored in Supabase Vault. Never share these keys. This project remains pending until schema provisioning and health checks succeed.")
+                                    .setView(fields).setNegativeButton("CANCEL",null).setPositiveButton("SECURELY REGISTER",null).create()
+                                dialog.setOnShowListener {
+                                    dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                                        val projectUrl=urlField.text.toString().trim().trimEnd('/')
+                                        val projectRef=runCatching { Uri.parse(projectUrl).host?.removeSuffix(".supabase.co") ?: "" }.getOrDefault("")
+                                        val valid=projectUrl=="https://$projectRef.supabase.co" &&
+                                            projectRef.matches(Regex("[a-z0-9]{20}")) && labelField.text.toString().trim().isNotBlank() &&
+                                            anonField.text.toString().trim().length>=20 && serviceField.text.toString().trim().length>=20 &&
+                                            passwordField.text.toString().length>=8
+                                        if(!valid) { Toast.makeText(this,"Check the project URL, label, keys and database password.",Toast.LENGTH_LONG).show();return@setOnClickListener }
+                                        val body=JSONObject().put("label",labelField.text.toString().trim()).put("project_ref",projectRef)
+                                            .put("project_url",projectUrl).put("anon_key",anonField.text.toString().trim())
+                                            .put("service_role_key",serviceField.text.toString().trim()).put("database_password",passwordField.text.toString())
+                                            .put("routing_mode",if(automatic.isChecked)"automatic" else "manual")
+                                        dialog.dismiss()
+                                        thread {
+                                            val saved=runCatching {
+                                                val (status,raw)=request("/rest/v1/rpc/studio_database_expansion","POST",
+                                                    JSONObject().put("p_action","register").put("p_payload",body))
+                                                check(status in 200..299) { JSONObject(raw).optString("message","Database registration failed ($status).") }
+                                                raw
+                                            }
+                                            runOnUiThread { saved.fold({
+                                                Toast.makeText(this,"Database credentials securely registered. Provisioning is still required before routing.",Toast.LENGTH_LONG).show()
+                                                load()
+                                            },{Toast.makeText(this,friendlyErrorMessage(it,"Could not securely register this database."),Toast.LENGTH_LONG).show()}) }
+                                        }
+                                    }
+                                }
+                                dialog.show()
+                            },true))
+                        }.onFailure { card.addView(text("Additional database registry could not be loaded. Retry after checking the connection.",11f,redSoft)) }
                         if (!detail) {
                             card.addView(button("DATABASE MANAGEMENT",{openTab("Database Management")},true))
                         } else {
@@ -2104,7 +2186,7 @@ class MainActivity : Activity() {
         when (tab) {
             "Overview" -> renderReferenceOverview()
             "Database Management" -> {
-                if(isSuperAdmin) { addSubpageBackButton(); heading("Database management","Monitor storage and manage independent backup destinations."); databaseManagement(content,true) }
+                if(isSuperAdmin) { addSubpageBackButton(); heading("Database management","Monitor storage, register additional databases and manage routing."); databaseManagement(content,true) }
                 else heading("Restricted section","Super Admin authorization required.")
             }
             "Library" -> {
