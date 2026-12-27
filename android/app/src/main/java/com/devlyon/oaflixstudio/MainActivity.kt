@@ -233,7 +233,7 @@ class MainActivity : Activity() {
         }
         if (guide.skippedCount>0) item("Resume skipped steps"){guide.retrySkipped();findGuideFeature()}
         item("Restart entire walkthrough") { AlertDialog.Builder(this).setTitle("Restart this guide?")
-            .setMessage("This resets the tutorial checklist for this role only. It does not change your OAFLIX content or account.")
+            .setMessage("This resets the tutorial checklist for this role only. It does not change your MANIFEST content or account.")
             .setNegativeButton("Keep progress",null).setPositiveButton("Restart"){_,_->guide.replay();findGuideFeature()}.show() }
         panel.addView(text("ALL STEPS",12f,redSoft,true).apply{setPadding(0,dp(14),0,dp(5))})
         guide.stepIds().forEachIndexed { index,id ->
@@ -340,13 +340,13 @@ class MainActivity : Activity() {
                 when (state) {
                     DownloadManager.STATUS_FAILED -> {
                         analystDownloadProgressHandler.removeCallbacks(this)
-                        postStudioUpdateNotification("Analyst APK download failed", null, false, "OAFLIX Analyst", 5211)
+                        postStudioUpdateNotification("Analyst APK download failed", null, false, "Manifest Ai", 5211)
                         return
                     }
                     DownloadManager.STATUS_SUCCESSFUL -> { analystDownloadProgressHandler.removeCallbacks(this); return }
                     else -> {
                         val percent = if (total > 0L) ((done * 100L) / total).toInt().coerceIn(0, 99) else 0
-                        postStudioUpdateNotification("Downloading OAFLIX Analyst… $percent%", percent, true, "OAFLIX Analyst", 5211)
+                        postStudioUpdateNotification("Downloading Manifest Ai… $percent%", percent, true, "Manifest Ai", 5211)
                     }
                 }
             }
@@ -383,7 +383,7 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun postStudioUpdateNotification(message: String, progress: Int?, ongoing: Boolean, appTitle: String = "OAFLIX Studio", notificationId: Int = 5210) {
+    private fun postStudioUpdateNotification(message: String, progress: Int?, ongoing: Boolean, appTitle: String = "Manifest Studio", notificationId: Int = 5210) {
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) ensureStudioNotificationChannel()
         val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) android.app.Notification.Builder(this, "oaflix_studio_updates") else android.app.Notification.Builder(this)
@@ -428,10 +428,10 @@ class MainActivity : Activity() {
                 analystDownloadProgressHandler.removeCallbacks(analystDownloadProgressRunnable)
                 val analystUri = studioDownloadManager?.getUriForDownloadedFile(analystDownloadId)
                 if (analystUri == null) {
-                    postStudioUpdateNotification("Analyst APK download failed", null, false, "OAFLIX Analyst", 5211)
+                    postStudioUpdateNotification("Analyst APK download failed", null, false, "Manifest Ai", 5211)
                     return
                 }
-                postStudioUpdateNotification("APK downloaded. Ready to install.", 100, false, "OAFLIX Analyst", 5211)
+                postStudioUpdateNotification("APK downloaded. Ready to install.", 100, false, "Manifest Ai", 5211)
                 pendingAnalystInstallUri = analystUri
                 runOnUiThread { installAnalystApkIfAllowed() }
                 return
@@ -486,7 +486,7 @@ class MainActivity : Activity() {
     private val renditionPickerCodes = mapOf("1080p" to 4103, "720p" to 4104, "480p" to 4105, "360p" to 4106)
     private val subtitlePickerCodes = mapOf("English" to 4110, "French" to 4111, "Yoruba" to 4112, "Spanish" to 4113)
     private val audioPickerCodes = mapOf("English" to 4120, "French" to 4121, "Yoruba" to 4122)
-    // OAFLIX Studio design tokens: charcoal foundations, signal red and cool neutral typography.
+    // Manifest Studio design tokens: charcoal foundations, signal red and cool neutral typography.
     private val bg = Color.rgb(8, 8, 9)
     private val panel = Color.rgb(24, 24, 28)
     private val panelRaised = Color.rgb(31, 31, 36)
@@ -648,7 +648,7 @@ class MainActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
         }
-        "OAFLIX".forEachIndexed { index, letter ->
+        "MANIFEST".forEachIndexed { index, letter ->
             val glyph = text(letter.toString(), 49f, red, true).apply {
                 gravity = Gravity.CENTER
                 alpha = 0f
@@ -709,7 +709,7 @@ class MainActivity : Activity() {
             listOf("401", "unauthorized", "jwt", "token expired").any { lower.contains(it) } ->
                 "Your session may have expired. Please sign in again."
             listOf("403", "permission denied", "row-level security", "rls", "not allowed").any { lower.contains(it) } ->
-                "You don't have permission to complete this action. Please contact the OAFLIX team if you need help."
+                "You don't have permission to complete this action. Please contact the MANIFEST team if you need help."
             listOf("413", "payload too large", "file too large", "quota").any { lower.contains(it) } ->
                 "The file is too large to upload. Choose a smaller file and try again."
             listOf("duplicate key", "unique constraint", "already exists").any { lower.contains(it) } ->
@@ -727,7 +727,7 @@ class MainActivity : Activity() {
         firstRun?.dismiss(); firstRun=null; firstRunIdentity=""; restoredFirstRunSession=false
         shell()
         val wrap = column().apply { setPadding(dp(26), dp(44), dp(26), dp(24)) }
-        wrap.addView(text("OAFLIX  /  STUDIO", 12f, red, true))
+        wrap.addView(text("MANIFEST  /  STUDIO", 12f, red, true))
         wrap.addView(text("Welcome back.", 32f, white, true).apply { setPadding(0, dp(36), 0, dp(4)) })
         wrap.addView(text("Sign in to your secure creator workspace.", 15f, muted))
         val email = EditText(this).apply {
@@ -871,7 +871,7 @@ class MainActivity : Activity() {
         val brand = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         brand.addView(OaflixBrandMark.image(this, if (isWideLayout) 48 else 36), LinearLayout.LayoutParams(dp(if (isWideLayout) 48 else 36), dp(if (isWideLayout) 48 else 36)))
         val brandCaption = column().apply { setPadding(dp(8), 0, 0, 0) }
-        brandCaption.addView(text("OAFLIX", if (isWideLayout) 18f else 15f, white, true).apply { letterSpacing = .04f })
+        brandCaption.addView(text("MANIFEST", if (isWideLayout) 18f else 15f, white, true).apply { letterSpacing = .04f })
         brandCaption.addView(text("STUDIO  /  " + when { isSuperAdmin -> "ADMIN"; isModerator -> "MODERATION"; else -> "CREATOR" }, 7f, redSoft, true).apply { letterSpacing = .06f })
         brand.addView(brandCaption)
         if (useSidebar) {
@@ -1030,7 +1030,7 @@ class MainActivity : Activity() {
                 LinearLayout.LayoutParams(dp(if (sidebarExpanded) 42 else 36), dp(if (sidebarExpanded) 42 else 36)))
             if (sidebarExpanded) {
                 val caption = column().apply { setPadding(dp(7), 0, 0, 0) }
-                caption.addView(text("OAFLIX", 16f, white, true))
+                caption.addView(text("MANIFEST", 16f, white, true))
                 caption.addView(text("STUDIO", 8f, redSoft, true).apply { letterSpacing = .2f })
                 brand.addView(caption)
             }
@@ -1047,7 +1047,7 @@ class MainActivity : Activity() {
             nav.addView(View(this).apply { setBackgroundColor(Color.rgb(86, 34, 41)) }, LinearLayout.LayoutParams(-1, dp(1)).apply { bottomMargin = dp(14) })
         } else if (isWideLayout) {
             val brand = column().apply { setPadding(dp(12), dp(8), dp(8), dp(24)) }
-            brand.addView(text("OAFLIX", 22f, white, true).apply { letterSpacing = .1f })
+            brand.addView(text("MANIFEST", 22f, white, true).apply { letterSpacing = .1f })
             brand.addView(text("STUDIO", 9f, redSoft, true).apply { letterSpacing = .28f })
             nav.addView(brand, LinearLayout.LayoutParams(-1, -2))
             nav.addView(View(this).apply { setBackgroundColor(Color.rgb(86, 34, 41)) },
@@ -1087,11 +1087,11 @@ class MainActivity : Activity() {
                 }
                 isClickable = true
                 isFocusable = true
-                contentDescription = "Sign out of OAFLIX Studio"
+                contentDescription = "Sign out of Manifest Studio"
                 setOnClickListener {
                     AlertDialog.Builder(this@MainActivity)
                         .setTitle("Sign out?")
-                        .setMessage("Are you sure you want to sign out of OAFLIX Studio?")
+                        .setMessage("Are you sure you want to sign out of Manifest Studio?")
                         .setNegativeButton("Cancel", null)
                         .setPositiveButton("Sign out") { _, _ -> signOutStudio() }
                         .show()
@@ -1141,7 +1141,7 @@ class MainActivity : Activity() {
                 Triple("Trailer AI", "▶", "Trailer AI"),
                 Triple("My Profile", "♙", "Profile"),
                 Triple("Settings", "⚙", "Settings"),
-                Triple("OAFLIX Analyst", "◈", "Analyst"),
+                Triple("Manifest Ai", "◈", "Analyst"),
                 Triple("App Updates", "↻", "Update")
             )
             isModerator -> listOf(
@@ -1150,7 +1150,7 @@ class MainActivity : Activity() {
                 Triple("Notifications", "✉", "Notifications"),
                 Triple("My Profile", "♙", "Profile"),
                 Triple("Settings", "⚙", "Settings"),
-                Triple("OAFLIX Analyst", "◈", "Analyst"),
+                Triple("Manifest Ai", "◈", "Analyst"),
                 Triple("App Updates", "↻", "Update")
             )
             else -> listOf(
@@ -1166,7 +1166,7 @@ class MainActivity : Activity() {
                 Triple("Notifications", "✉", "Notifications"),
                 Triple("My Profile", "♙", "Profile"),
                 Triple("Settings", "⚙", "Settings"),
-                Triple("OAFLIX Analyst", "◈", "Analyst"),
+                Triple("Manifest Ai", "◈", "Analyst"),
                 Triple("App Updates", "↻", "Update")
             )
         }
@@ -1316,7 +1316,7 @@ class MainActivity : Activity() {
         wrap.addView(query, LinearLayout.LayoutParams(-1, dp(50)))
         wrap.addView(status)
         wrap.addView(results)
-        val dialog = AlertDialog.Builder(this).setTitle("OAFLIX Studio search")
+        val dialog = AlertDialog.Builder(this).setTitle("Manifest Studio search")
             .setView(wrap).setNegativeButton("CLOSE", null).create()
         val searchButton = button("SEARCH", {
             val term = query.text.toString().trim()
@@ -1365,7 +1365,7 @@ class MainActivity : Activity() {
     }
 
     /**
-     * Cinematic dashboard layout matching the supplied OAFLIX Studio reference.
+     * Cinematic dashboard layout matching the supplied Manifest Studio reference.
      * Existing loaders remain the source of truth for every displayed metric and list.
      */
     private fun referencePanel(title: String, subtitle: String = ""): LinearLayout {
@@ -2109,7 +2109,7 @@ class MainActivity : Activity() {
             }
             "Library" -> {
                 if (isSuperAdmin) {
-                    heading("The catalogue", "The complete OAFLIX content library, including Trash")
+                    heading("The catalogue", "The complete MANIFEST content library, including Trash")
                     loadPublishedMovies()
                     sectionLabel("DRAFTS & UNAPPROVED SUBMISSIONS")
                     loadCreatorSubmissions(adminAll = true)
@@ -2134,12 +2134,12 @@ class MainActivity : Activity() {
                 loadReviewQueue()
             }
             "Approved" -> {
-                heading("Approved titles", "Submissions that have passed review and are approved for the OAFLIX catalogue.")
+                heading("Approved titles", "Submissions that have passed review and are approved for the MANIFEST catalogue.")
                 loadApprovedQueue()
             }
             "Notifications" -> {
                 addSubpageBackButton()
-                heading("Notifications", "Your OAFLIX Studio updates, review decisions and account alerts.")
+                heading("Notifications", "Your Manifest Studio updates, review decisions and account alerts.")
                 loadNotifications()
             }
             "Profile" -> {
@@ -2157,7 +2157,7 @@ class MainActivity : Activity() {
             }
             "Account Profile" -> {
                 addSubpageBackButton()
-                heading("Profile", "Your OAFLIX Studio account information.")
+                heading("Profile", "Your Manifest Studio account information.")
                 card("Account email", userEmail, "Signed-in account")
                 card("Studio role", role.replace('_',' ').uppercase(), "Access level")
                 card("Account ID", userId.take(8) + "…", "Your secure account identifier")
@@ -2172,23 +2172,23 @@ class MainActivity : Activity() {
             "Help Centre" -> renderHelpCentre()
             "Analyst" -> {
                 addSubpageBackButton()
-                heading("OAFLIX Analyst", "Your dedicated video intelligence workspace.")
+                heading("Manifest Ai", "Your dedicated video intelligence workspace.")
                 val analystApp = column().apply {
                     setPadding(dp(18), dp(18), dp(18), dp(18))
                     background = surface(panel, Color.rgb(67, 48, 53))
                 }
-                analystApp.addView(text("OAFLIX ANALYST", 11f, redSoft, true))
+                analystApp.addView(text("MANIFEST ANALYST", 11f, redSoft, true))
                 analystApp.addView(text("VIDEO INTELLIGENCE. BUILT FOR CREATORS.", 19f, white, true).apply { setPadding(0, dp(8), 0, dp(6)) })
                 analystApp.addView(text("Download the companion app for transcription, scene analysis, subtitle editing, content insights and Shorts recommendations.", 12f, muted).apply { setPadding(0, 0, 0, dp(16)) })
-                analystApp.addView(button("DOWNLOAD OAFLIX ANALYST APK", { downloadAnalystApk() }, true), LinearLayout.LayoutParams(-1, dp(50)))
+                analystApp.addView(button("DOWNLOAD MANIFEST ANALYST APK", { downloadAnalystApk() }, true), LinearLayout.LayoutParams(-1, dp(50)))
                 analystApp.addView(text("The latest signed Analyst APK will download to your device. Android will ask you to approve installation if needed.", 10f, muted).apply { setPadding(0, dp(10), 0, 0) })
                 content.addView(analystApp, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(14) })
             }
             "Update" -> {
                 addSubpageBackButton()
-                heading("Studio updates", "Keep OAFLIX Studio current and secure.")
+                heading("Studio updates", "Keep Manifest Studio current and secure.")
                 val updateCard = column().apply { setPadding(dp(16), dp(16), dp(16), dp(16)); background = surface(panel, Color.rgb(93, 38, 43)) }
-                updateCard.addView(text("OAFLIX STUDIO", 10f, redSoft, true))
+                updateCard.addView(text("MANIFEST STUDIO", 10f, redSoft, true))
                 updateCard.addView(text("Version ${BuildConfig.VERSION_NAME}", 20f, white, true).apply { setPadding(0, dp(5), 0, dp(3)) })
                 updateCard.addView(text("Installed build ${BuildConfig.VERSION_CODE}", 10f, muted))
                 updateStatusText = text("Check for the latest Studio release.", 11f, muted).apply { setPadding(0, dp(10), 0, dp(8)) }
@@ -2201,19 +2201,19 @@ class MainActivity : Activity() {
                 if (isSuperAdmin) loadCreators() else content.addView(text("Only Super Admins can manage creator access.", 12f, muted))
             }
             "Brand Intro" -> {
-                heading("Official OAFLIX opening", "Manage the branded intro that plays before films in OAFLIX Viewer.")
-                if (isSuperAdmin) loadBrandIntroManager() else content.addView(text("Only Super Admins can manage the official OAFLIX intro.", 12f, muted))
+                heading("Official MANIFEST opening", "Manage the branded intro that plays before films in Manifest Cinema.")
+                if (isSuperAdmin) loadBrandIntroManager() else content.addView(text("Only Super Admins can manage the official MANIFEST intro.", 12f, muted))
             }
             "Applications" -> {
-                heading("Creator applications", "Review viewer requests to join the OAFLIX creator community")
+                heading("Creator applications", "Review viewer requests to join the MANIFEST creator community")
                 if (isSuperAdmin) loadAdminQueue("creator_applications") else content.addView(text("Only Super Admins can review applications.", 12f, muted))
             }
             "Feedback" -> {
-                heading("Viewer feedback", "Suggestions, reports and feedback submitted from OAFLIX Viewer")
+                heading("Viewer feedback", "Suggestions, reports and feedback submitted from Manifest Cinema")
                 if (isSuperAdmin) loadAdminQueue("viewer_feedback") else content.addView(text("Only Super Admins can review viewer feedback.", 12f, muted))
             }
             "Analytics" -> {
-                heading("Audience intelligence", "Understand unique viewers, total plays and repeat engagement across OAFLIX.")
+                heading("Audience intelligence", "Understand unique viewers, total plays and repeat engagement across MANIFEST.")
                 if (isSuperAdmin) loadAudienceAnalytics()
                 else content.addView(text("Audience analytics are reserved for Super Admins.", 12f, muted))
             }
@@ -2263,7 +2263,7 @@ class MainActivity : Activity() {
                 loadCreatorSeries()
             }
             "Shorts Editor" -> {
-                heading("OAFLIX Shorts", "Upload a finished Short or make a narrated promo from your existing movies, series episodes and movie parts.")
+                heading("MANIFEST Shorts", "Upload a finished Short or make a narrated promo from your existing movies, series episodes and movie parts.")
                 if (isSuperAdmin || isCreator) {
                     content.addView(button("↑  UPLOAD SHORT", { launchShorts("upload") }, true))
                     content.addView(text("Choose a ready-made vertical MP4 and submit it for review.", 12f, muted))
@@ -2273,11 +2273,11 @@ class MainActivity : Activity() {
                 } else content.addView(text("Shorts creation is available to Creators and Super Admins.", 12f, muted))
             }
             "Trailer AI" -> {
-                heading("OAFLIX Trailer AI", "Import an Analyst plan, generate and review your trailer, then submit it for approval.")
+                heading("MANIFEST Trailer AI", "Import an Analyst plan, generate and review your trailer, then submit it for approval.")
                 startActivityForResult(Intent(this, TrailerAiActivity::class.java), generatedTrailerCode)
             }
             "Learn" -> {
-                heading("OAFLIX LEARN", "Courses and creative development")
+                heading("MANIFEST LEARN", "Courses and creative development")
                 if (role == "creator" || role == "super_admin") {
                     content.addView(button("＋  CREATE COURSE", { showCreateCourse() }, true), LinearLayout.LayoutParams(-1, dp(50)).apply { bottomMargin = dp(14) })
                 }
@@ -2302,19 +2302,19 @@ class MainActivity : Activity() {
                     sectionLabel("Creator toolkit")
                     actionTile("▣", "My films", "Track drafts, submissions and published work", "Library")
                     actionTile("▤", "My series", "Create series titles separately from episode uploads", "Series")
-                    actionTile("＋", "Submit a film", "Prepare your next project for OAFLIX", "Submit")
+                    actionTile("＋", "Submit a film", "Prepare your next project for MANIFEST", "Submit")
                     actionTile("✂", "Upload or generate a Short", "Upload a vertical MP4 or generate a narrated promo", "Shorts Editor")
-                    actionTile("✦", "OAFLIX Learn", "Explore courses and creative development", "Learn")
+                    actionTile("✦", "MANIFEST Learn", "Explore courses and creative development", "Learn")
                 }
                 sectionLabel("Your account")
                 actionTile("♙", "My profile", "Edit your creator profile and contact information", "Profile")
                 actionTile("◈", "My Studio", "Track views, plays, downloads, likes and watch progress", "My Studio")
                 actionTile("⚙", "Settings", "Account and notification preferences", "Settings")
-                actionTile("↻", "App updates", "Check for the latest OAFLIX Studio version", "Updates")
+                actionTile("↻", "App updates", "Check for the latest Manifest Studio version", "Updates")
                 content.addView(button("SIGN OUT", {
                     token = ""; prefs.edit().clear().apply(); showLogin()
                 }))
-                content.addView(text("OAFLIX Studio • Designed for the people behind the stories.", 10f, muted).apply { setPadding(0, dp(16), 0, 0) })
+                content.addView(text("Manifest Studio • Designed for the people behind the stories.", 10f, muted).apply { setPadding(0, dp(16), 0, 0) })
             }
         }
     }
@@ -2407,8 +2407,8 @@ class MainActivity : Activity() {
             actionTile("✉", "Viewer feedback", "Read reports, suggestions and viewer messages", "Feedback")
             actionTile("≡", "Genres", "Manage content categories", "Genres")
             actionTile("▤", "Audit logs", "Review administrative actions and security events", "Audit Logs")
-            actionTile("✦", "Featured titles", "Manage titles promoted on OAFLIX Viewer", "Library")
-            actionTile("▶", "Brand intro", "Manage the official OAFLIX opening video", "Brand Intro")
+            actionTile("✦", "Featured titles", "Manage titles promoted on Manifest Cinema", "Library")
+            actionTile("▶", "Brand intro", "Manage the official MANIFEST opening video", "Brand Intro")
             actionTile("▥", "Analytics", "Audience reach and content performance", "Analytics")
         } else if (isModerator) {
             sectionLabel("MODERATION")
@@ -2417,7 +2417,7 @@ class MainActivity : Activity() {
             sectionLabel("CREATOR WORKSPACE")
             actionTile("▤", "My series", "Create and manage your series and episodes", "Series")
             actionTile("✂", "Upload or generate a Short", "Upload a vertical MP4 or generate a narrated promo", "Shorts Editor")
-            actionTile("✦", "OAFLIX Learn", "Courses and creative development", "Learn")
+            actionTile("✦", "MANIFEST Learn", "Courses and creative development", "Learn")
             actionTile("◷", "My Studio", "Views, plays, downloads and engagement", "My Studio")
         }
         sectionLabel("ACCOUNT & PREFERENCES")
@@ -2440,7 +2440,7 @@ class MainActivity : Activity() {
             background = surface(panel, Color.rgb(67, 48, 53))
         }
         security.addView(text("PASSWORD & SIGN-IN", 9f, redSoft, true))
-        security.addView(text("Change your OAFLIX Studio password securely through your active Supabase session.", 11f, muted).apply {
+        security.addView(text("Change your Manifest Studio password securely through your active Supabase session.", 11f, muted).apply {
             setPadding(0, dp(6), 0, dp(12))
         })
         security.addView(button("CHANGE PASSWORD", { showPasswordChangeDialog() }, true), LinearLayout.LayoutParams(-1, dp(46)))
@@ -2471,7 +2471,7 @@ class MainActivity : Activity() {
         content.addView(notifications, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
 
         sectionLabel("APPEARANCE")
-        card("Studio appearance", "Cinematic dark", "OAFLIX Studio currently uses its consistent dark interface across all roles and screens.")
+        card("Studio appearance", "Cinematic dark", "Manifest Studio currently uses its consistent dark interface across all roles and screens.")
         sectionLabel("STORAGE")
         val storage = column().apply {
             setPadding(dp(16), dp(15), dp(16), dp(15))
@@ -2508,7 +2508,7 @@ class MainActivity : Activity() {
             actionTile("✦", "Creator applications", "Review requests to join the creator community", "Applications")
             actionTile("✉", "Viewer feedback", "Review viewer reports and suggestions", "Feedback")
             actionTile("≡", "Genres", "Manage the catalogue genre list", "Genres")
-            actionTile("▶", "Brand intro", "Manage the official OAFLIX opening video", "Brand Intro")
+            actionTile("▶", "Brand intro", "Manage the official MANIFEST opening video", "Brand Intro")
             actionTile("▥", "Audience analytics", "View real audience and content performance", "Analytics")
         } else if (isModerator) {
             sectionLabel("MODERATION ACCESS")
@@ -2516,7 +2516,7 @@ class MainActivity : Activity() {
         }
 
         sectionLabel("SESSION")
-        content.addView(button("SIGN OUT OF OAFLIX STUDIO", { signOutStudio() }, true),
+        content.addView(button("SIGN OUT OF MANIFEST STUDIO", { signOutStudio() }, true),
             LinearLayout.LayoutParams(-1, dp(50)).apply { topMargin = dp(2) })
         content.addView(text("Your role and access are verified against your active Studio membership when you sign in.", 10f, muted).apply {
             setPadding(0, dp(12), 0, 0)
@@ -2754,7 +2754,7 @@ class MainActivity : Activity() {
         form.addView(seasonPicker, LinearLayout.LayoutParams(-1, dp(52)))
         listOf(episodeInput, partInput, episodeTitleInput).forEach { form.addView(it, LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(7) }) }
         form.addView(text("OPTIONAL OPENING SEGMENTS", 10f, redSoft, true).apply { setPadding(0, dp(14), 0, dp(5)) })
-        form.addView(text("Add a separate video or mark the start and end seconds within your main video. The official OAFLIX opening is separate.", 11f, muted))
+        form.addView(text("Add a separate video or mark the start and end seconds within your main video. The official MANIFEST opening is separate.", 11f, muted))
         fun addOpeningGroup(label: String, help: String, asset: Spinner, fileStatus: TextView, pickerCode: Int,
                             start: EditText, end: EditText, clear: () -> Unit) {
             val group = column().apply {
@@ -2942,7 +2942,7 @@ class MainActivity : Activity() {
         form.addView(refreshParentsButton)
         loadParentTitles()
         form.addView(text("02  /  TITLE DETAILS", 9f, redSoft, true).apply { setPadding(0, dp(16), 0, dp(2)) })
-        form.addView(text("Add the information viewers will see on OAFLIX.", 11f, muted).apply { setPadding(0, 0, 0, dp(4)) })
+        form.addView(text("Add the information viewers will see on MANIFEST.", 11f, muted).apply { setPadding(0, 0, 0, dp(4)) })
         val guideMetadata=column()
         listOf(titleInput, producerInput, directorInput, runtimeInput, contentWarningsInput, synopsisInput, genresInput, ratingInput).forEach { input ->
             guideMetadata.addView(input, LinearLayout.LayoutParams(-1, if (input === synopsisInput || input === contentWarningsInput) dp(96) else dp(52)).apply { topMargin = dp(9) })
@@ -2963,7 +2963,7 @@ class MainActivity : Activity() {
         backdropFileStatus = text("No featured backdrop selected · 16:9 landscape · 1920×1080 recommended", 11f, muted)
         videoFileStatus = text("No video selected", 11f, muted)
         form.addView(text("03  /  RELEASE & MEDIA", 9f, redSoft, true).apply { setPadding(0, dp(16), 0, dp(7)) })
-        form.addView(text("OAFLIX is landscape-first for full-length titles. Portrait or square uploads for films and episodes are automatically converted to 16:9 landscape with padding as needed to keep the complete original picture visible. Shorts stay portrait.", 11f, muted).apply { setPadding(0, 0, 0, dp(5)) })
+        form.addView(text("MANIFEST is landscape-first for full-length titles. Portrait or square uploads for films and episodes are automatically converted to 16:9 landscape with padding as needed to keep the complete original picture visible. Shorts stay portrait.", 11f, muted).apply { setPadding(0, 0, 0, dp(5)) })
         form.addView(text("PREFERRED RELEASE DATE · AT LEAST 7 DAYS AHEAD", 9f, muted, true).apply { setPadding(0, dp(10), 0, dp(3)) })
         form.addView(text("Choose eight days or later so there is enough time to finish uploading before the seven-day review window.", 11f, muted))
         form.addView(button("CHOOSE PREFERRED RELEASE DATE", {
@@ -3154,7 +3154,7 @@ class MainActivity : Activity() {
             }),
             button("UPLOAD & SUBMIT FOR REVIEW", {
                 fun submitIntentionally() { saveNativeSubmission(titleInput, producerInput, directorInput, runtimeInput, introStartInput, introEndInput, recapStartInput, recapEndInput, contentWarningsInput, synopsisInput, genresInput, ratingInput, status, true, requestedReleaseAt, contentType, parentTitle, parentTitles, introAsset, introAssets, recapAsset, recapAssets, seasonPicker, episodeInput, partInput, episodeTitleInput, submissionButtons, draftKey, forceEpisode) }
-                if(guidedSession?.current=="creator.submit") AlertDialog.Builder(this).setTitle("Submit this real title?").setMessage("Only continue if you intend to send this content for OAFLIX review.").setNegativeButton("Cancel",null).setPositiveButton("Submit"){_,_->submitIntentionally()}.show() else submitIntentionally()
+                if(guidedSession?.current=="creator.submit") AlertDialog.Builder(this).setTitle("Submit this real title?").setMessage("Only continue if you intend to send this content for MANIFEST review.").setNegativeButton("Cancel",null).setPositiveButton("Submit"){_,_->submitIntentionally()}.show() else submitIntentionally()
             }, true)
         )
         form.addView(submissionButtons[0])
@@ -3673,9 +3673,9 @@ class MainActivity : Activity() {
                                     else -> "video/mp4"
                                 }
                                 val safeTitle = title.replace(Regex("[^A-Za-z0-9._-]"), "_").take(64).trim('_', '.').ifBlank { "submission" }
-                                val fileName = "OAFLIX-review-$safeTitle-${System.currentTimeMillis()}.$ext"
+                                val fileName = "MANIFEST-review-$safeTitle-${System.currentTimeMillis()}.$ext"
                                 val request = DownloadManager.Request(Uri.parse(url))
-                                    .setTitle("OAFLIX private review")
+                                    .setTitle("MANIFEST private review")
                                     .setDescription("Downloading authorized review copy")
                                     .setMimeType(mime)
                                     .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
@@ -3868,7 +3868,7 @@ class MainActivity : Activity() {
             actionButton.text = if (upload && index == 1) "SUBMITTING…" else if (!upload && index == 0) "SAVING…" else actionButton.text.toString()
         }
         status.setTextColor(muted)
-        status.text = if (upload) "Submitting your submission… Please keep OAFLIX Studio open." else "Saving your draft…"
+        status.text = if (upload) "Submitting your submission… Please keep Manifest Studio open." else "Saving your draft…"
         thread {
             // Check video metadata only when submitting, off the UI thread and
             // before creating any server-side draft. Validation failure is retryable.
@@ -4228,8 +4228,8 @@ class MainActivity : Activity() {
                                     val title = row.optString("title", "this title")
                                     val explanation = when {
                                         publish -> "Make this approved title available now. Episodes and parts require their parent title to be released first."
-                                        row.optString("content_type") == "series" -> "Hide this series from OAFLIX and prevent playback of its episodes until the series is published again. Your videos, artwork and approvals will be kept."
-                                        else -> "Hide this title from OAFLIX without deleting any videos, artwork or approval details. You can publish it again anytime."
+                                        row.optString("content_type") == "series" -> "Hide this series from MANIFEST and prevent playback of its episodes until the series is published again. Your videos, artwork and approvals will be kept."
+                                        else -> "Hide this title from MANIFEST without deleting any videos, artwork or approval details. You can publish it again anytime."
                                     }
                                     AlertDialog.Builder(this)
                                         .setTitle(if (publish) "Publish $title now?" else "Unpublish $title?")
@@ -4282,7 +4282,7 @@ class MainActivity : Activity() {
                             }
                             if (!archived && isSuperAdmin) {
                                 val featuredNow = row.optBoolean("is_featured", false)
-                                tile.addView(button(if (featuredNow) "REMOVE FROM FEATURED" else "FEATURE ON OAFLIX", {
+                                tile.addView(button(if (featuredNow) "REMOVE FROM FEATURED" else "FEATURE ON MANIFEST", {
                                     thread {
                                         try {
                                             val (featureCode, featureRaw) = request("/rest/v1/movies?id=eq.$id", "PATCH",
@@ -5022,7 +5022,7 @@ class MainActivity : Activity() {
                             } catch (_: Exception) { failures++ }
                         }
                         runOnUiThread {
-                            val message = if (failures == 0) "Content permanently deleted." else "Content removed from OAFLIX. $failures media file(s) still need cleanup."
+                            val message = if (failures == 0) "Content permanently deleted." else "Content removed from MANIFEST. $failures media file(s) still need cleanup."
                             Toast.makeText(this, message, Toast.LENGTH_LONG).show()
                             openTab(returnTab)
                         }
@@ -5034,9 +5034,9 @@ class MainActivity : Activity() {
     private fun loadBrandIntroManager() {
         val panel=column().apply{setPadding(dp(16),dp(15),dp(16),dp(15));background=surface(panel,Color.rgb(75,38,44))}
         panel.addView(text("PLATFORM BRAND ASSET",9f,redSoft,true))
-        panel.addView(text("The official OAFLIX opening is separate from optional publisher intros. Only Super Admins can replace it.",12f,muted))
+        panel.addView(text("The official MANIFEST opening is separate from optional publisher intros. Only Super Admins can replace it.",12f,muted))
         content.addView(panel,LinearLayout.LayoutParams(-1,-2).apply{bottomMargin=dp(12)})
-        val title=EditText(this).apply{hint="Official intro title";setText("OAFLIX Official Opening");setTextColor(white);setHintTextColor(muted);setPadding(dp(12),dp(12),dp(12),dp(12));setBackground(surface(panelRaised))}
+        val title=EditText(this).apply{hint="Official intro title";setText("MANIFEST Official Opening");setTextColor(white);setHintTextColor(muted);setPadding(dp(12),dp(12),dp(12),dp(12));setBackground(surface(panelRaised))}
         val selected=text("No official intro video selected.",11f,muted);brandIntroFileStatus=selected
         content.addView(title,LinearLayout.LayoutParams(-1,dp(52)).apply{bottomMargin=dp(8)})
         content.addView(button("CHOOSE OFFICIAL INTRO VIDEO",{chooseSubmissionFile(brandIntroPickerCode,"video/*")},true))
@@ -5044,12 +5044,12 @@ class MainActivity : Activity() {
         content.addView(button("▶  PREVIEW SELECTED INTRO", {
             val chosen = selectedBrandIntroUri
             if (chosen == null) Toast.makeText(this, "Choose an intro video first.", Toast.LENGTH_SHORT).show()
-            else try { startActivity(Intent.createChooser(Intent(Intent.ACTION_VIEW).setDataAndType(chosen, "video/*").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Preview OAFLIX opening")) }
+            else try { startActivity(Intent.createChooser(Intent(Intent.ACTION_VIEW).setDataAndType(chosen, "video/*").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Preview MANIFEST opening")) }
             catch (_: Exception) { Toast.makeText(this, "No compatible video player is installed.", Toast.LENGTH_LONG).show() }
         }))
         content.addView(text("MP4, WebM or MOV · maximum source size 2 GB · large videos are compressed for upload.",10f,muted))
         val progress=text("",11f,muted);content.addView(progress)
-        content.addView(button("REPLACE OFFICIAL OAFLIX INTRO",{
+        content.addView(button("REPLACE OFFICIAL MANIFEST INTRO",{
             val uri=selectedBrandIntroUri;val label=title.text.toString().trim()
             if(uri==null||label.isBlank()){Toast.makeText(this,"Choose a video and enter its title.",Toast.LENGTH_LONG).show();return@button}
             val mime=fileMime(uri)?: ""
@@ -5070,7 +5070,7 @@ class MainActivity : Activity() {
                     val body=JSONObject().put("title",label).put("intro_kind","brand").put("storage_path",path).put("is_active",true).put("is_default",true).put("created_by",userId)
                     val saved=request("/rest/v1/video_intros","POST",body)
                     if(saved.first !in 200..299){if(old.length()>0)request("/rest/v1/video_intros?id=eq."+old.getJSONObject(0).optString("id"),"PATCH",JSONObject().put("is_default",true));throw Exception("Could not save official intro: "+saved.second.take(140))}
-                    runOnUiThread{Toast.makeText(this,"Official OAFLIX opening updated.",Toast.LENGTH_LONG).show();openTab("Brand Intro")}
+                    runOnUiThread{Toast.makeText(this,"Official MANIFEST opening updated.",Toast.LENGTH_LONG).show();openTab("Brand Intro")}
                 }catch(e:Exception){runOnUiThread{progress.text=friendlyErrorMessage(e, "Intro upload failed.")}}
             }
         },true))
@@ -5086,13 +5086,13 @@ class MainActivity : Activity() {
                         val entry = column().apply { setPadding(dp(13), dp(11), dp(13), dp(11)); background = surface(this@MainActivity.panel, Color.rgb(65,42,46)) }
                         val isCurrent = row.optBoolean("is_default") && row.optBoolean("is_active")
                         entry.addView(text((if (isCurrent) "● CURRENT OFFICIAL OPENING  " else "○ SAVED VERSION  ") + row.optString("title"), 12f, white, true))
-                        entry.addView(text(if (isCurrent) "LIVE IN OAFLIX VIEWER" else if (row.optBoolean("is_active")) "AVAILABLE TO RESTORE" else "INACTIVE ARCHIVE", 9f, if (isCurrent) Color.rgb(111,220,166) else muted, true))
+                        entry.addView(text(if (isCurrent) "LIVE IN MANIFEST VIEWER" else if (row.optBoolean("is_active")) "AVAILABLE TO RESTORE" else "INACTIVE ARCHIVE", 9f, if (isCurrent) Color.rgb(111,220,166) else muted, true))
                         val path = row.optString("storage_path")
                         if (path.isNotBlank() && path != "null") {
-                            entry.addView(button(if (isCurrent) "▶  PREVIEW CURRENT OPENING" else "▶  PREVIEW SAVED VERSION", { previewPrivateVideo(path, row.optString("title", "OAFLIX intro")) }))
+                            entry.addView(button(if (isCurrent) "▶  PREVIEW CURRENT OPENING" else "▶  PREVIEW SAVED VERSION", { previewPrivateVideo(path, row.optString("title", "MANIFEST intro")) }))
                             if (!isCurrent) entry.addView(button("RESTORE THIS AS OFFICIAL OPENING", {
                                 AlertDialog.Builder(this@MainActivity)
-                                    .setTitle("Restore this OAFLIX opening?")
+                                    .setTitle("Restore this MANIFEST opening?")
                                     .setMessage("This saved version will become the official opening for viewers. The current version will remain in the library and can be restored later.")
                                     .setNegativeButton("Cancel", null)
                                     .setPositiveButton("RESTORE") { _, _ -> activateBrandIntroVersion(row.optString("id")) }
@@ -5140,12 +5140,12 @@ class MainActivity : Activity() {
                     throw Exception("The saved version could not be activated. The previous official opening was restored.")
                 }
                 runOnUiThread {
-                    Toast.makeText(this, "OAFLIX opening restored successfully.", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this, "MANIFEST opening restored successfully.", Toast.LENGTH_LONG).show()
                     openTab("Brand Intro")
                 }
             } catch (e: Exception) {
                 runOnUiThread {
-                    Toast.makeText(this, friendlyErrorMessage(e, "Could not restore this OAFLIX opening."), Toast.LENGTH_LONG).show()
+                    Toast.makeText(this, friendlyErrorMessage(e, "Could not restore this MANIFEST opening."), Toast.LENGTH_LONG).show()
                 }
             }
         }
@@ -5293,7 +5293,7 @@ class MainActivity : Activity() {
 
     private fun reviewTrailer(reviewId: String, decision: String, title: String) {
         AlertDialog.Builder(this).setTitle(if (decision == "approved") "Approve trailer?" else "Reject trailer?")
-            .setMessage(if (decision == "approved") "Approve $title's trailer for its existing OAFLIX title. This does not release the main film or series early." else "Reject this trailer. The current approved trailer, if any, remains unchanged.")
+            .setMessage(if (decision == "approved") "Approve $title's trailer for its existing MANIFEST title. This does not release the main film or series early." else "Reject this trailer. The current approved trailer, if any, remains unchanged.")
             .setNegativeButton("Cancel", null).setPositiveButton("Confirm") { _, _ ->
                 thread {
                     try {
@@ -5596,7 +5596,7 @@ class MainActivity : Activity() {
 
 
     private fun loadCourses() {
-        val loading = text("Loading OAFLIX LEARN courses…", 13f, muted)
+        val loading = text("Loading MANIFEST LEARN courses…", 13f, muted)
         content.addView(loading)
         thread {
             try {
@@ -5803,7 +5803,7 @@ class MainActivity : Activity() {
             content.addView(text("Creator membership management is reserved for Super Admins.", 13f, muted))
             return
         }
-        content.addView(button("＋  ADD EXISTING OAFLIX ACCOUNT", { showAddCreator() }, true),
+        content.addView(button("＋  ADD EXISTING MANIFEST ACCOUNT", { showAddCreator() }, true),
             LinearLayout.LayoutParams(-1, dp(50)).apply { bottomMargin = dp(14) })
         val loading = text("Loading creator access…", 13f, muted)
         content.addView(loading)
@@ -5879,7 +5879,7 @@ class MainActivity : Activity() {
     private fun showAddCreator() {
         if (role != "super_admin") return
         val field = EditText(this).apply {
-            hint = "Existing OAFLIX user UUID"
+            hint = "Existing MANIFEST user UUID"
             setTextColor(white); setHintTextColor(muted)
             setPadding(dp(12), dp(10), dp(12), dp(10))
         }
@@ -5892,7 +5892,7 @@ class MainActivity : Activity() {
             addView(field, LinearLayout.LayoutParams(-1, dp(54)))
             addView(text("Studio role", 10f, muted, true))
             addView(rolePicker)
-            addView(text("This adds an existing authenticated OAFLIX account. It does not create an account or send an email invitation.", 11f, muted))
+            addView(text("This adds an existing authenticated MANIFEST account. It does not create an account or send an email invitation.", 11f, muted))
         }
         android.app.AlertDialog.Builder(this)
             .setTitle("Add Studio member")
@@ -6009,7 +6009,7 @@ class MainActivity : Activity() {
                             setStroke(dp(1), Color.rgb(104, 45, 55))
                         }
                     }
-                    intro.addView(text("OAFLIX VIEWER  /  REAL ACTIVITY", 9f, redSoft, true).apply { letterSpacing = .15f })
+                    intro.addView(text("MANIFEST VIEWER  /  REAL ACTIVITY", 9f, redSoft, true).apply { letterSpacing = .15f })
                     intro.addView(text("Audience, not just plays.", 23f, white, true).apply { setPadding(0, dp(8), 0, dp(4)) })
                     intro.addView(text("Audience counts distinct signed-in Viewer accounts. Views counts recorded movie-view events, including additional plays by returning viewers.", 11f, Color.rgb(218, 202, 207)))
                     content.addView(intro, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
@@ -6081,7 +6081,7 @@ class MainActivity : Activity() {
                             content.addView(row, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
                         }
                     }
-                    content.addView(text("Data source: movie_views recorded by OAFLIX Viewer. This screen reports available event data; it does not estimate untracked or anonymous viewing.", 10f, muted))
+                    content.addView(text("Data source: movie_views recorded by Manifest Cinema. This screen reports available event data; it does not estimate untracked or anonymous viewing.", 10f, muted))
                     content.addView(button("REFRESH ANALYTICS", { refreshCurrentTab() }, true), LinearLayout.LayoutParams(-1, dp(48)).apply { topMargin = dp(14) })
                 }
             } catch (e: Exception) {
@@ -6095,7 +6095,7 @@ class MainActivity : Activity() {
     }
 
     private fun heading(title: String, subtitle: String) {
-        content.addView(text("OAFLIX  /  STUDIO", 9f, redSoft, true).apply {
+        content.addView(text("MANIFEST  /  STUDIO", 9f, redSoft, true).apply {
             letterSpacing = .22f; setPadding(0, 0, 0, dp(3))
         })
         content.addView(text(title, if (isWideLayout) 34f else 29f, white, true).apply {
@@ -6477,11 +6477,11 @@ class MainActivity : Activity() {
                     metricRow(Triple("Total views", totalViews.toString(), "Viewer reach across your titles"), Triple("Plays", totalPlays.toString(), "Recorded play events"))
                     metricRow(Triple("Downloads", totalDownloads.toString(), "Offline downloads"), Triple("Likes", totalLikes.toString(), "Audience appreciation"))
                     sectionLabel("CREATOR PROGRESS")
-                    metricRow(Triple("Published", publishedCount.toString(), "Live in OAFLIX Viewer"), Triple("Approved", approvedCount.toString(), "Passed review, not necessarily live"))
+                    metricRow(Triple("Published", publishedCount.toString(), "Live in Manifest Cinema"), Triple("Approved", approvedCount.toString(), "Passed review, not necessarily live"))
                     metricRow(Triple("In review", pendingCount.toString(), "Awaiting moderation"), Triple("Drafts", draftCount.toString(), "Still in progress"))
                     metricRow(Triple("Submissions", submissions.length().toString(), "All your projects"), Triple("Watch progress", activeWatchProgress.toString(), "Viewer progress records"))
                     card("Average completion", "$averageCompletion%", "Average across saved viewing sessions")
-                    content.addView(text("Performance and viewing progress are calculated securely from OAFLIX Viewer activity for your published titles.", 10f, muted).apply { setPadding(0, dp(10), 0, 0) })
+                    content.addView(text("Performance and viewing progress are calculated securely from Manifest Cinema activity for your published titles.", 10f, muted).apply { setPadding(0, dp(10), 0, 0) })
                 }
             } catch (e: Exception) {
                 runOnUiThread { content.removeView(loading); content.addView(text(friendlyErrorMessage(e, "Your Studio performance could not be loaded."), 12f, red)) }
@@ -6655,7 +6655,7 @@ class MainActivity : Activity() {
                     return@setPositiveButton
                 }
                 val name = application.optString("applicant_name", "there")
-                val message = "Hello $name! We have reviewed and verified your OAFLIX Creator application. Please create your separate Creator Studio account using this link: $link. After registration, download the OAFLIX Creator Studio app from the download page and sign in with that new Creator account. Your Studio access will be activated after our team confirms your registration."
+                val message = "Hello $name! We have reviewed and verified your MANIFEST Creator application. Please create your separate Creator Studio account using this link: $link. After registration, download the MANIFEST Creator Studio app from the download page and sign in with that new Creator account. Your Studio access will be activated after our team confirms your registration."
                 val whatsapp = application.optString("whatsapp_number")
                 val email = application.optString("email")
                 val sent = try {
@@ -6666,7 +6666,7 @@ class MainActivity : Activity() {
                             true
                         }
                         email.isNotBlank() -> {
-                            startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:" + Uri.encode(email) + "?subject=" + Uri.encode("Your OAFLIX Creator invitation") + "&body=" + Uri.encode(message))))
+                            startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:" + Uri.encode(email) + "?subject=" + Uri.encode("Your MANIFEST Creator invitation") + "&body=" + Uri.encode(message))))
                             true
                         }
                         application.optString("phone_number").isNotBlank() -> {
@@ -6752,13 +6752,13 @@ class MainActivity : Activity() {
                 }
             return
         }
-        if (!silent) Toast.makeText(this, "Checking for OAFLIX Studio updates…", Toast.LENGTH_SHORT).show()
+        if (!silent) Toast.makeText(this, "Checking for Manifest Studio updates…", Toast.LENGTH_SHORT).show()
         thread {
             try {
                 val connection = (URL(BuildConfig.UPDATE_MANIFEST_URL).openConnection() as HttpURLConnection)
                 connection.connectTimeout = 15000; connection.readTimeout = 20000
                 connection.setRequestProperty("Accept", "application/json")
-                connection.setRequestProperty("User-Agent", "OAFLIX-Studio-Android")
+                connection.setRequestProperty("User-Agent", "MANIFEST-Studio-Android")
                 connection.setRequestProperty("Cache-Control", "no-cache")
                 val status = connection.responseCode
                 val raw = (if (status in 200..299) connection.inputStream else connection.errorStream)?.bufferedReader()?.use { it.readText() } ?: ""
@@ -6773,7 +6773,7 @@ class MainActivity : Activity() {
                 val parsed = Uri.parse(url)
                 if (parsed.scheme != "https" || parsed.host != "github.com" ||
                     !parsed.path.orEmpty().contains("/releases/download/") ||
-                    !parsed.path.orEmpty().endsWith("/OAFLIX-Studio-Android.apk")) {
+                    !parsed.path.orEmpty().endsWith("/MANIFEST-Studio-Android.apk")) {
                     throw Exception("The Studio APK link did not pass the security check.")
                 }
                 latestStudioApkUrl = url
@@ -6821,7 +6821,7 @@ class MainActivity : Activity() {
         val installed = BuildConfig.VERSION_CODE
         val available = latestBuild > installed
         val builder = AlertDialog.Builder(this)
-            .setTitle(if (mandatory) "OAFLIX Studio update required" else if (available) "OAFLIX Studio update available" else "OAFLIX Studio is up to date")
+            .setTitle(if (mandatory) "Manifest Studio update required" else if (available) "Manifest Studio update available" else "Manifest Studio is up to date")
             .setMessage("Installed build: $installed\\nLatest build: $latestBuild\\n\\n" +
                 if (mandatory) "This update is required after repeated postponements or because the release was marked mandatory. Studio remains locked until it is installed. Tap below to download it; Android will ask you to confirm installation." else if (available) "Download the latest Studio APK. Android will ask you to confirm installation." else "You already have the latest published Studio build.")
             .setPositiveButton(if (available) if (mandatory) "DOWNLOAD REQUIRED UPDATE" else "DOWNLOAD UPDATE" else "CHECK AGAIN") { _, _ ->
@@ -6849,12 +6849,12 @@ class MainActivity : Activity() {
         try {
             if (latestStudioApkUrl.isBlank()) { checkForUpdate(); return }
             val request = DownloadManager.Request(Uri.parse(latestStudioApkUrl))
-                .setTitle("OAFLIX Studio update")
+                .setTitle("Manifest Studio update")
                 .setDescription("Downloading $latestStudioTag")
                 .setMimeType("application/vnd.android.package-archive")
                 .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
                 .setAllowedOverMetered(true).setAllowedOverRoaming(false)
-                .setDestinationInExternalFilesDir(this, Environment.DIRECTORY_DOWNLOADS, "OAFLIX-Studio-update.apk")
+                .setDestinationInExternalFilesDir(this, Environment.DIRECTORY_DOWNLOADS, "MANIFEST-Studio-update.apk")
             studioDownloadId = studioDownloadManager?.enqueue(request) ?: -1L
             if (studioDownloadId < 0) throw Exception("Android could not start the APK download.")
             updateStatusText?.text = "Downloading $latestStudioTag… 0%"
@@ -6878,28 +6878,28 @@ class MainActivity : Activity() {
         try {
             val manager = studioDownloadManager ?: (getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager).also { studioDownloadManager = it }
             if (analystDownloadId >= 0L) manager.remove(analystDownloadId)
-            val request = DownloadManager.Request(Uri.parse("https://github.com/trademonarchcodes/oaflix-analyst/releases/latest/download/OAFLIX-Analyst-release.apk"))
-                .setTitle("OAFLIX Analyst APK")
+            val request = DownloadManager.Request(Uri.parse("https://github.com/trademonarchcodes/oaflix-analyst/releases/latest/download/MANIFEST-Analyst-release.apk"))
+                .setTitle("Manifest Ai APK")
                 .setDescription("Downloading the latest signed Analyst app")
                 .setMimeType("application/vnd.android.package-archive")
                 .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
                 .setAllowedOverMetered(true).setAllowedOverRoaming(false)
-                .setDestinationInExternalFilesDir(this, Environment.DIRECTORY_DOWNLOADS, "OAFLIX-Analyst.apk")
+                .setDestinationInExternalFilesDir(this, Environment.DIRECTORY_DOWNLOADS, "MANIFEST-Analyst.apk")
             analystDownloadId = manager.enqueue(request)
             if (analystDownloadId < 0L) throw Exception("Android could not start the Analyst download.")
-            postStudioUpdateNotification("Downloading OAFLIX Analyst… 0%", 0, true, "OAFLIX Analyst", 5211)
+            postStudioUpdateNotification("Downloading Manifest Ai… 0%", 0, true, "Manifest Ai", 5211)
             analystDownloadProgressHandler.removeCallbacks(analystDownloadProgressRunnable)
             analystDownloadProgressHandler.post(analystDownloadProgressRunnable)
-            Toast.makeText(this, "OAFLIX Analyst download started.", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Manifest Ai download started.", Toast.LENGTH_LONG).show()
         } catch (e: Exception) {
-            Toast.makeText(this, friendlyErrorMessage(e, "Could not download OAFLIX Analyst."), Toast.LENGTH_LONG).show()
+            Toast.makeText(this, friendlyErrorMessage(e, "Could not download Manifest Ai."), Toast.LENGTH_LONG).show()
         }
     }
 
     private fun installAnalystApkIfAllowed() {
         val uri = pendingAnalystInstallUri ?: return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !packageManager.canRequestPackageInstalls()) {
-            Toast.makeText(this, "Allow OAFLIX Studio to install apps, then return here.", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Allow Manifest Studio to install apps, then return here.", Toast.LENGTH_LONG).show()
             startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
             return
         }
@@ -6912,7 +6912,7 @@ class MainActivity : Activity() {
     private fun installStudioUpdateIfAllowed() {
         val uri = pendingStudioInstallUri ?: return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !packageManager.canRequestPackageInstalls()) {
-            Toast.makeText(this, "Allow OAFLIX Studio to install updates, then return here.", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Allow Manifest Studio to install updates, then return here.", Toast.LENGTH_LONG).show()
             startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
             return
         }
