@@ -199,7 +199,7 @@ class StudioShortsEditorActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(20), dp(20), dp(28))
         }
-        body.addView(label("OAFLIX STUDIO", 11f, red, true))
+        body.addView(label("MANIFEST STUDIO", 11f, red, true))
         body.addView(label("SHORTS EDITOR", 28f, white, true).apply { setPadding(0, dp(4), 0, dp(5)) })
         body.addView(label("Upload a finished Short, or create one from your catalogue with original audio, optional narration or music.", 13f, muted, false))
         homePanel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -257,7 +257,7 @@ class StudioShortsEditorActivity : Activity() {
             visibility = View.GONE
         }
         publishPanel.addView(label("SUBMIT YOUR SELECTED / RENDERED SHORT", 16f, white, true))
-        publishPanel.addView(label("Your selected or generated Short goes to the admin review queue. It appears in OAFLIX Shorts only after approval.", 11f, muted, false), params(top = 5, bottom = 10))
+        publishPanel.addView(label("Your selected or generated Short goes to the admin review queue. It appears in MANIFEST Shorts only after approval.", 11f, muted, false), params(top = 5, bottom = 10))
         shortTitleInput = EditText(this).apply {
             hint = "Short title"; setTextColor(white); setHintTextColor(muted); setSingleLine(true)
             setPadding(dp(12), dp(10), dp(12), dp(10)); background = GradientDrawable().apply { cornerRadius = dp(10).toFloat(); setColor(bg); setStroke(dp(1), Color.rgb(74,74,82)) }
@@ -313,7 +313,7 @@ class StudioShortsEditorActivity : Activity() {
             addCategory(Intent.CATEGORY_OPENABLE)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
             type = "video/mp4"
-            putExtra(Intent.EXTRA_TITLE, "OAFLIX-Short.mp4")
+            putExtra(Intent.EXTRA_TITLE, "MANIFEST-Short.mp4")
         }
         startActivityForResult(save, saveRequest)
     }
@@ -678,7 +678,7 @@ class StudioShortsEditorActivity : Activity() {
                 var row = submissionRow(id)
                 if (row == null) {
                     val submission = JSONObject().put("id", id).put("publisher_id", userId)
-                        .put("title", title).put("producer", "OAFLIX Shorts").put("synopsis", description).put("description", description)
+                        .put("title", title).put("producer", "MANIFEST Shorts").put("synopsis", description).put("description", description)
                         .put("content_type", "short_clip").put("status", "draft")
                         .put("runtime_minutes", kotlin.math.ceil(duration / 60000.0).toInt().coerceAtLeast(1))
                         .put("genres", JSONArray()).put("content_warnings", JSONArray())
@@ -772,7 +772,7 @@ class StudioShortsEditorActivity : Activity() {
             val manager = getSystemService(NotificationManager::class.java)
             manager.createNotificationChannel(NotificationChannel(
                 shortUploadChannelId, "Short upload progress", NotificationManager.IMPORTANCE_LOW
-            ).apply { description = "Progress and results for Shorts submitted from OAFLIX Studio." })
+            ).apply { description = "Progress and results for Shorts submitted from Manifest Studio." })
         }
     }
 
@@ -786,7 +786,7 @@ class StudioShortsEditorActivity : Activity() {
         ensureShortUploadNotificationChannel()
         val builder = NotificationCompat.Builder(this, shortUploadChannelId)
             .setSmallIcon(if (failed) android.R.drawable.stat_notify_error else android.R.drawable.stat_sys_upload)
-            .setContentTitle(if (completed) "OAFLIX Studio" else "OAFLIX Short upload")
+            .setContentTitle(if (completed) "Manifest Studio" else "MANIFEST Short upload")
             .setContentText(message)
             .setOnlyAlertOnce(true)
             .setOngoing(!completed && !failed)
@@ -870,7 +870,7 @@ class StudioShortsEditorActivity : Activity() {
             if (!working()) {
                 if (renderedFile?.isFile != true) toast("Render your Short first.")
                 else startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
-                    addCategory(Intent.CATEGORY_OPENABLE); type = "video/mp4"; putExtra(Intent.EXTRA_TITLE, "OAFLIX-Narrated-Short.mp4")
+                    addCategory(Intent.CATEGORY_OPENABLE); type = "video/mp4"; putExtra(Intent.EXTRA_TITLE, "MANIFEST-Narrated-Short.mp4")
                 }, saveRenderedRequest)
             }
         }, params(top = 8))
@@ -991,7 +991,7 @@ class StudioShortsEditorActivity : Activity() {
                     AlertDialog.Builder(this).setTitle("Choose a movie or series")
                         .setItems(labels) { _, index ->
                             val entry = displayGroups[index]
-                            val meta = groupTitles[entry.key] ?: ("OAFLIX" to "")
+                            val meta = groupTitles[entry.key] ?: ("MANIFEST" to "")
                             choosePromoVideos(entry.value.sortedWith(compareBy<PromoSource>({ it.season }, { it.episode }, { it.part }, { it.title })), meta.first, meta.second)
                         }.setNegativeButton("Cancel", null).show()
                 }
