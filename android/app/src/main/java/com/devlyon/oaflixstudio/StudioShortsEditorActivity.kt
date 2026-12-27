@@ -708,7 +708,7 @@ class StudioShortsEditorActivity : Activity() {
                         val (code, raw) = uploadShortObject(Uri.fromFile(thumbnail), posterPath, "image/jpeg") { sent, total ->
                             val percent = if (total > 0L) (sent * 100L / total).toInt() else 0
                             showShortUploadNotification("Uploading Short cover", percent, total <= 0L)
-                            runOnUiThread { status.text = if (total > 0L) "Uploading Short cover… $percent%" else "Uploading Short cover…" }
+                            runOnUiThread { progress.visibility = View.VISIBLE; progress.progress = percent; status.text = if (total > 0L) "Uploading Short cover… $percent%" else "Uploading Short cover…" }
                         }
                         if (code !in 200..299) throw IOException("Cover upload failed: " + raw.take(180))
                         current = updateDraft(id, JSONObject().put("poster_path", posterPath).put("backdrop_path", posterPath))
@@ -720,7 +720,7 @@ class StudioShortsEditorActivity : Activity() {
                             val percent = if (total > 0L) (sent * 100L / total).toInt() else 0
                             val overall = if (total > 0L) 10 + (percent * 85 / 100) else 0
                             showShortUploadNotification("Uploading Short video", overall, total <= 0L)
-                            runOnUiThread { status.text = if (total > 0L) "Uploading Short video… $percent%" else "Uploading Short video…" }
+                            runOnUiThread { progress.visibility = View.VISIBLE; progress.progress = overall; status.text = if (total > 0L) "Uploading Short video… $percent%" else "Uploading Short video…" }
                         }
                         if (code !in 200..299) throw IOException("Short upload failed: " + raw.take(180))
                         val rendition = JSONArray().put(JSONObject().put("label", "Original").put("height", JSONObject.NULL)
