@@ -665,6 +665,7 @@ class StudioShortsEditorActivity : Activity() {
 
     private fun uploadForReview(videoUri: Uri, title: String, description: String) {
         if (working()) return
+        requestShortUploadNotificationPermission()
         submitting = true
         publishShortButton.isEnabled = false
         publishShortButton.text = "UPLOADING SHORT…"
