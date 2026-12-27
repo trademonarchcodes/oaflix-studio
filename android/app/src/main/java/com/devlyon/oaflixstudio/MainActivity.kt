@@ -862,11 +862,19 @@ class MainActivity : Activity() {
         
         val workspace = column().apply { setBackgroundColor(bg) }
         val header = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(if (isWideLayout) dp(22) else dp(10), if (isWideLayout) dp(16) else dp(9), if (isWideLayout) dp(22) else dp(10), if (isWideLayout) dp(13) else dp(9))
+            orientation = if (isWideLayout) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+            gravity = if (isWideLayout) Gravity.CENTER_VERTICAL else Gravity.CENTER_HORIZONTAL
+            setPadding(if (isWideLayout) dp(22) else dp(12), if (isWideLayout) dp(16) else dp(9), if (isWideLayout) dp(22) else dp(12), if (isWideLayout) dp(13) else dp(8))
             background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
                 intArrayOf(Color.rgb(25, 13, 17), Color.rgb(12, 10, 12)))
+        }
+        val headerTop = if (isWideLayout) header else LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val headerActions = if (isWideLayout) header else LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.END or Gravity.CENTER_VERTICAL
         }
         val brand = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         brand.addView(OaflixBrandMark.wordmark(this, if (isWideLayout) 150 else 120, if (isWideLayout) 30 else 24), LinearLayout.LayoutParams(dp(if (isWideLayout) 150 else 120), dp(if (isWideLayout) 30 else 24)))
@@ -882,9 +890,9 @@ class MainActivity : Activity() {
                 isClickable = true; isFocusable = true
                 setOnClickListener { if (isWideLayout) toggleAdminDrawer(!sidebarExpanded) else toggleAdminDrawer(true) }
             }
-            header.addView(menu, LinearLayout.LayoutParams(dp(if (isWideLayout) 52 else 40), dp(44)))
+            headerTop.addView(menu, LinearLayout.LayoutParams(dp(if (isWideLayout) 52 else 40), dp(44)))
         }
-        header.addView(brand, LinearLayout.LayoutParams(0, -2, 1f))
+        headerTop.addView(brand, LinearLayout.LayoutParams(0, -2, 1f))
         val rolePill = TextView(this).apply {
             text = "●  " + role.replace('_',' ').uppercase()
             textSize = 9f; setTextColor(redSoft); gravity = Gravity.CENTER
@@ -895,25 +903,25 @@ class MainActivity : Activity() {
         rolePill.isClickable = true
         rolePill.isFocusable = true
         rolePill.setOnClickListener { showProfileMenu(rolePill) }
-        header.addView(rolePill)
+        if (isWideLayout) headerTop.addView(rolePill)
         if (isWideLayout) {
-            header.addView(button("⌕  Search", { showGlobalSearchDialog() }), LinearLayout.LayoutParams(dp(142), dp(42)).apply { leftMargin = dp(10) })
+            headerActions.addView(button("⌕  Search", { showGlobalSearchDialog() }), LinearLayout.LayoutParams(dp(142), dp(42)).apply { leftMargin = dp(10) })
         } else {
-            header.addView(button("⌕", { showGlobalSearchDialog() }), LinearLayout.LayoutParams(dp(36), dp(38)).apply { leftMargin = dp(3) })
+            headerActions.addView(button("⌕", { showGlobalSearchDialog() }), LinearLayout.LayoutParams(dp(36), dp(38)).apply { leftMargin = dp(3) })
             val profileButton = TextView(this).apply {
                 text = "♙"; textSize = 18f; gravity = Gravity.CENTER
                 setTextColor(white); background = surface(panelRaised, Color.rgb(60, 60, 68))
                 isClickable = true; isFocusable = true
                 setOnClickListener { showProfileMenu(this) }
             }
-            header.addView(profileButton, LinearLayout.LayoutParams(dp(36), dp(38)).apply { leftMargin = dp(3) })
+            headerActions.addView(profileButton, LinearLayout.LayoutParams(dp(36), dp(38)).apply { leftMargin = dp(3) })
         }
         refreshActionButton = button("↻", { refreshCurrentTab() }).apply {
             contentDescription = "Refresh current section"
             textSize = 21f
             setPadding(0, 0, 0, 0)
         }
-        header.addView(refreshActionButton, LinearLayout.LayoutParams(dp(44), dp(44)).apply { leftMargin = dp(4) })
+        headerActions.addView(refreshActionButton, LinearLayout.LayoutParams(dp(44), dp(44)).apply { leftMargin = dp(4) })
         val bellWrap = android.widget.FrameLayout(this).apply {
             isClickable = true; isFocusable = true
             contentDescription = "Open notifications"
@@ -932,8 +940,12 @@ class MainActivity : Activity() {
         }
         notificationBellBadge = bellBadge
         bellWrap.addView(bellBadge, android.widget.FrameLayout.LayoutParams(dp(19), dp(19), Gravity.TOP or Gravity.END))
-        header.addView(bellWrap, LinearLayout.LayoutParams(dp(if (isWideLayout) 48 else 40), dp(if (isWideLayout) 48 else 40)).apply { leftMargin = dp(if (isWideLayout) 8 else 3) })
-        workspace.addView(header)
+        headerActions.addView(bellWrap, LinearLayout.LayoutParams(dp(if (isWideLayout) 48 else 40), dp(if (isWideLayout) 48 else 40)).apply { leftMargin = dp(if (isWideLayout) 8 else 3) })
+        if (isWideLayout) workspace.addView(header) else {
+            header.addView(headerTop, LinearLayout.LayoutParams(-1, dp(42)))
+            header.addView(headerActions, LinearLayout.LayoutParams(-1, dp(44)))
+            workspace.addView(header)
+        }
         workspace.addView(View(this).apply { setBackgroundColor(Color.rgb(115, 31, 43)) }, LinearLayout.LayoutParams(-1, dp(1)))
         val guideBar=column().apply {
             setPadding(dp(12),dp(6),dp(12),dp(6));setBackgroundColor(Color.rgb(24,19,23))
