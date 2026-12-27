@@ -160,7 +160,7 @@ class StudioShortsEditorActivity : Activity() {
             status.text = "Short restored. Review and submit when ready."
         }
         if (savedInstanceState == null) when (intent.getStringExtra("shorts_mode")) {
-            "upload" -> { showUploadPage(); requestShortUploadNotificationPermission(); handler.post { if (!isFinishing && !isDestroyed) pickReadyShort() } }
+            "upload" -> { showUploadPage(); handler.post { if (!isFinishing && !isDestroyed) pickReadyShort() } }
             "generate" -> { showGeneratePage(); status.text = "Choose uploaded content to begin." }
             "trim" -> showTrimPage()
         }
@@ -665,7 +665,6 @@ class StudioShortsEditorActivity : Activity() {
 
     private fun uploadForReview(videoUri: Uri, title: String, description: String) {
         if (working()) return
-        requestShortUploadNotificationPermission()
         submitting = true
         publishShortButton.isEnabled = false
         publishShortButton.text = "UPLOADING SHORT…"
@@ -889,6 +888,7 @@ class StudioShortsEditorActivity : Activity() {
 
     private fun showUploadPage() {
         if (working()) return
+        requestShortUploadNotificationPermission()
         homePanel.visibility = View.GONE
         uploadPagePanel.visibility = View.VISIBLE
         generatorPanel.visibility = View.GONE
