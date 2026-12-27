@@ -942,7 +942,7 @@ class MainActivity : Activity() {
         bellWrap.addView(bellBadge, android.widget.FrameLayout.LayoutParams(dp(19), dp(19), Gravity.TOP or Gravity.END))
         headerActions.addView(bellWrap, LinearLayout.LayoutParams(dp(if (isWideLayout) 48 else 40), dp(if (isWideLayout) 48 else 40)).apply { leftMargin = dp(if (isWideLayout) 8 else 3) })
         if (isWideLayout) workspace.addView(header) else {
-            header.addView(headerTop, LinearLayout.LayoutParams(-1, dp(42)))
+            header.addView(headerTop, LinearLayout.LayoutParams(-1, -2))
             header.addView(headerActions, LinearLayout.LayoutParams(-1, dp(44)))
             workspace.addView(header)
         }
