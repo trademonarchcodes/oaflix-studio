@@ -1,7 +1,7 @@
 {
   "id": "/",
-  "name": "OAFLIX Studio",
-  "short_name": "OAFLIX Studio",
+  "name": "Manifest Studio",
+  "short_name": "Manifest",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
