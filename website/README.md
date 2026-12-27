@@ -1,4 +1,4 @@
-# OAFLIX Creator Studio website and Android releases
+# Manifest Studio website and Android releases
 
 ## Website
 
@@ -18,11 +18,11 @@ The website uses only the Supabase publishable key. Never place a service-role k
 
 ## Creator account flow
 
-1. The applicant first submits a Creator application from OAFLIX Viewer.
+1. The applicant first submits a Creator application from MANIFEST Viewer.
 2. A Super Admin reviews the portfolio and contacts the applicant.
 3. After verification, the Admin sends the website's registration URL.
 4. The applicant creates a new, separate Creator Auth account.
-5. The success page displays the new Creator account UUID. The applicant shares this UUID with the OAFLIX team.
+5. The success page displays the new Creator account UUID. The applicant shares this UUID with the MANIFEST team.
 6. The Super Admin manually adds that UUID under Studio → Creators. Only then does the Creator account have Studio membership.
 7. The Creator installs the APK and signs in with the new Creator account.
 
@@ -30,7 +30,7 @@ Application status changes do not create or activate memberships.
 
 ## Production Android release signing
 
-The Studio app has its own signing identity. Do not reuse the OAFLIX Viewer keystore.
+The Studio app has its own signing identity. Do not reuse the MANIFEST Viewer keystore.
 
 Create a permanent Android upload/release keystore on a secure computer and keep an offline backup. Never commit the keystore or passwords to GitHub. Add these repository Actions secrets in Settings → Secrets and variables → Actions:
 
