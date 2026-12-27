@@ -869,9 +869,8 @@ class MainActivity : Activity() {
                 intArrayOf(Color.rgb(25, 13, 17), Color.rgb(12, 10, 12)))
         }
         val brand = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        brand.addView(OaflixBrandMark.image(this, if (isWideLayout) 48 else 36), LinearLayout.LayoutParams(dp(if (isWideLayout) 48 else 36), dp(if (isWideLayout) 48 else 36)))
+        brand.addView(OaflixBrandMark.wordmark(this, if (isWideLayout) 150 else 120, if (isWideLayout) 30 else 24), LinearLayout.LayoutParams(dp(if (isWideLayout) 150 else 120), dp(if (isWideLayout) 30 else 24)))
         val brandCaption = column().apply { setPadding(dp(8), 0, 0, 0) }
-        brandCaption.addView(text("MANIFEST", if (isWideLayout) 18f else 15f, white, true).apply { letterSpacing = .04f })
         brandCaption.addView(text("STUDIO  /  " + when { isSuperAdmin -> "ADMIN"; isModerator -> "MODERATION"; else -> "CREATOR" }, 7f, redSoft, true).apply { letterSpacing = .06f })
         brand.addView(brandCaption)
         if (useSidebar) {
