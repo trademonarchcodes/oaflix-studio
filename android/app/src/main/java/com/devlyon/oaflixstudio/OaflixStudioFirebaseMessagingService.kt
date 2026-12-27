@@ -20,7 +20,7 @@ class OaflixStudioFirebaseMessagingService : FirebaseMessagingService() {
         if (data["app_id"] != "studio") return
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) return
         if (!NotificationManagerCompat.from(this).areNotificationsEnabled()) return
-        val title = data["title"] ?: message.notification?.title ?: "OAFLIX Studio update"
+        val title = data["title"] ?: message.notification?.title ?: "Manifest Studio update"
         val body = data["body"] ?: message.notification?.body ?: "You have a new Studio update."
         val channelId = "oaflix_studio_updates_v2"
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
