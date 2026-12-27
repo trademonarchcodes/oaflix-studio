@@ -1,7 +1,16 @@
 package com.devlyon.oaflixstudio
 
+import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.PlayerView
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import androidx.media3.transformer.Composition
@@ -92,6 +101,9 @@ class StudioShortsEditorActivity : Activity() {
         }
     }
     private val handler = Handler(Looper.getMainLooper())
+    private val shortUploadChannelId = "oaflix_studio_short_uploads"
+    private val shortUploadNotificationId = 73110
+    private val shortUploadPermissionRequest = 73111
     private var sourceUri: Uri? = null
     private var destinationUri: Uri? = null
     private var durationMs = 0L
@@ -486,13 +498,13 @@ class StudioShortsEditorActivity : Activity() {
         return code to raw
     }
 
-    private fun uploadShortObject(uri: Uri, objectPath: String, mime: String): Pair<Int, String> {
+    private fun uploadShortObject(uri: Uri, objectPath: String, mime: String, onProgress: (Long, Long) -> Unit = { _, _ -> }): Pair<Int, String> {
         val encoded = objectPath.split("/").joinToString("/") { java.net.URLEncoder.encode(it, "UTF-8").replace("+", "%20") }
         val connection = (URL("$base/storage/v1/object/oaflix-media/$encoded").openConnection() as HttpURLConnection)
         connection.instanceFollowRedirects = false
         connection.requestMethod = "POST"
-        connection.connectTimeout = 20000
-        connection.readTimeout = 120000
+        connection.connectTimeout = 30000
+        connection.readTimeout = 300000
         connection.doOutput = true
         connection.setRequestProperty("apikey", key)
         connection.setRequestProperty("Authorization", "Bearer $accessToken")
@@ -506,7 +518,18 @@ class StudioShortsEditorActivity : Activity() {
         if (bytes > 0L) connection.setFixedLengthStreamingMode(bytes) else connection.setChunkedStreamingMode(64 * 1024)
         contentResolver.openInputStream(uri).use { input ->
             if (input == null) throw IOException("The exported Short could not be opened.")
-            connection.outputStream.use { output -> input.copyTo(output, 64 * 1024) }
+            connection.outputStream.use { output ->
+                val buffer = ByteArray(64 * 1024)
+                var sent = 0L
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    output.write(buffer, 0, count)
+                    sent += count
+                    onProgress(sent, bytes)
+                }
+                output.flush()
+            }
         }
         val code = connection.responseCode
         val raw = (if (code in 200..299) connection.inputStream else connection.errorStream)?.bufferedReader()?.use { it.readText() }.orEmpty()
@@ -586,13 +609,33 @@ class StudioShortsEditorActivity : Activity() {
 
     private fun previewReadyShort() {
         val uri = exportedUri ?: return
-        val player = VideoView(this).apply { setBackgroundColor(Color.BLACK); layoutParams = LinearLayout.LayoutParams(-1, dp(360)) }
-        val container = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; addView(player) }
-        val dialog = AlertDialog.Builder(this).setTitle("Preview Short").setView(container).setPositiveButton("Close", null).create()
-        dialog.setOnDismissListener { player.stopPlayback() }
+        val playerView = PlayerView(this).apply {
+            setBackgroundColor(Color.BLACK)
+            useController = true
+            resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
+            setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
+            layoutParams = LinearLayout.LayoutParams(-1, dp(360))
+        }
+        val dialog = AlertDialog.Builder(this).setTitle("Preview Short").setView(playerView)
+            .setPositiveButton("Close", null).create()
+        var player: ExoPlayer? = null
+        dialog.setOnDismissListener {
+            playerView.player = null
+            player?.release()
+            player = null
+        }
         dialog.show()
-        player.setMediaController(MediaController(this).apply { setAnchorView(player) })
-        player.setVideoURI(uri); player.start()
+        runCatching {
+            player = ExoPlayer.Builder(this).build().also { exo ->
+                playerView.player = exo
+                exo.setMediaItem(androidx.media3.common.MediaItem.fromUri(uri))
+                exo.prepare()
+                exo.playWhenReady = true
+            }
+        }.onFailure {
+            status.text = "Preview could not start: ${it.message ?: "unsupported or unreadable video"}"
+            dialog.dismiss()
+        }
     }
 
     private fun submitShortForApproval() {
@@ -626,6 +669,7 @@ class StudioShortsEditorActivity : Activity() {
         publishShortButton.isEnabled = false
         publishShortButton.text = "UPLOADING SHORT…"
         status.text = "Preparing your Short for admin review…"
+        showShortUploadNotification("Preparing Short upload", 0, true)
         val id = draftId ?: UUID.randomUUID().toString().also { draftId = it }
         thread {
             var thumbnail: File? = null
@@ -661,14 +705,23 @@ class StudioShortsEditorActivity : Activity() {
                             FileOutputStream(thumbnail).use { out -> require(frame.compress(Bitmap.CompressFormat.JPEG, 85, out)) { "Could not prepare cover." } }
                         } finally { frame.recycle() }
                         val posterPath = "$prefix/short-poster-${UUID.randomUUID()}.jpg"
-                        val (code, raw) = uploadShortObject(Uri.fromFile(thumbnail), posterPath, "image/jpeg")
+                        val (code, raw) = uploadShortObject(Uri.fromFile(thumbnail), posterPath, "image/jpeg") { sent, total ->
+                            val percent = if (total > 0L) (sent * 100L / total).toInt() else 0
+                            showShortUploadNotification("Uploading Short cover", percent, total <= 0L)
+                            runOnUiThread { progress.visibility = View.VISIBLE; progress.progress = percent; status.text = if (total > 0L) "Uploading Short cover… $percent%" else "Uploading Short cover…" }
+                        }
                         if (code !in 200..299) throw IOException("Cover upload failed: " + raw.take(180))
                         current = updateDraft(id, JSONObject().put("poster_path", posterPath).put("backdrop_path", posterPath))
                     }
                     if (current.optString("video_path").isBlank() || current.isNull("video_path")) {
                         runOnUiThread { status.text = "Uploading Short video… keep Studio open." }
                         val videoPath = "$prefix/short-video-${UUID.randomUUID()}.mp4"
-                        val (code, raw) = uploadShortObject(videoUri, videoPath, "video/mp4")
+                        val (code, raw) = uploadShortObject(videoUri, videoPath, "video/mp4") { sent, total ->
+                            val percent = if (total > 0L) (sent * 100L / total).toInt() else 0
+                            val overall = if (total > 0L) 10 + (percent * 85 / 100) else 0
+                            showShortUploadNotification("Uploading Short video", overall, total <= 0L)
+                            runOnUiThread { progress.visibility = View.VISIBLE; progress.progress = overall; status.text = if (total > 0L) "Uploading Short video… $percent%" else "Uploading Short video…" }
+                        }
                         if (code !in 200..299) throw IOException("Short upload failed: " + raw.take(180))
                         val rendition = JSONArray().put(JSONObject().put("label", "Original").put("height", JSONObject.NULL)
                             .put("path", videoPath).put("default", true).put("width", width).put("height_pixels", height)
@@ -687,6 +740,7 @@ class StudioShortsEditorActivity : Activity() {
                     submitting = false
                     publishShortButton.text = "SUBMITTED FOR REVIEW ✓"
                     status.text = "Submission successful."
+                    showShortUploadNotification("Short submitted for review", 100, false, completed = true)
                     setResult(RESULT_OK, Intent().putExtra("short_submission_title", title))
                     finish()
                 }
@@ -697,10 +751,50 @@ class StudioShortsEditorActivity : Activity() {
                     publishShortButton.isEnabled = true
                     publishShortButton.text = "RETRY SHORT SUBMISSION"
                     status.text = failure.message ?: "Short submission failed. Please retry."
+                    showShortUploadNotification("Short upload failed", 0, false, failed = true)
                     toast(status.text.toString())
                 }
             } finally { thumbnail?.delete() }
         }
+    }
+
+
+    private fun requestShortUploadNotificationPermission() {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), shortUploadPermissionRequest)
+        }
+        ensureShortUploadNotificationChannel()
+    }
+
+    private fun ensureShortUploadNotificationChannel() {
+        if (Build.VERSION.SDK_INT >= 26) {
+            val manager = getSystemService(NotificationManager::class.java)
+            manager.createNotificationChannel(NotificationChannel(
+                shortUploadChannelId, "Short upload progress", NotificationManager.IMPORTANCE_LOW
+            ).apply { description = "Progress and results for Shorts submitted from OAFLIX Studio." })
+        }
+    }
+
+    private fun showShortUploadNotification(
+        message: String,
+        progressPercent: Int,
+        indeterminate: Boolean,
+        completed: Boolean = false,
+        failed: Boolean = false
+    ) {
+        ensureShortUploadNotificationChannel()
+        val builder = NotificationCompat.Builder(this, shortUploadChannelId)
+            .setSmallIcon(if (failed) android.R.drawable.stat_notify_error else android.R.drawable.stat_sys_upload)
+            .setContentTitle(if (completed) "OAFLIX Studio" else "OAFLIX Short upload")
+            .setContentText(message)
+            .setOnlyAlertOnce(true)
+            .setOngoing(!completed && !failed)
+            .setAutoCancel(completed || failed)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+        if (!completed && !failed) builder.setProgress(100, progressPercent.coerceIn(0, 100), indeterminate)
+        else if (completed) builder.setProgress(0, 0, false)
+        runCatching { NotificationManagerCompat.from(this).notify(shortUploadNotificationId, builder.build()) }
     }
 
     private fun promoField(hintText: String, lines: Int) = EditText(this).apply {
@@ -794,6 +888,7 @@ class StudioShortsEditorActivity : Activity() {
 
     private fun showUploadPage() {
         if (working()) return
+        requestShortUploadNotificationPermission()
         homePanel.visibility = View.GONE
         uploadPagePanel.visibility = View.VISIBLE
         generatorPanel.visibility = View.GONE
