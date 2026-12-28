@@ -75,7 +75,7 @@
   const downloadButton = byId("download-button");
   if (releaseStatus && downloadButton) {
     // The link is always a working latest-release redirect, even if metadata is unavailable.
-    const latest = "https://github.com/trademonarchcodes/oaflix-studio/releases/latest/download/OAFLIX-Studio-Android.apk";
+    const latest = "https://github.com/trademonarchcodes/oaflix-studio/releases/latest/download/MANIFEST-Studio-Android.apk";
     downloadButton.href = latest;
     downloadButton.classList.remove("disabled");
     downloadButton.removeAttribute("aria-disabled");
