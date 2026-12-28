@@ -27,6 +27,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Apply canonical Manifest M launcher icon
+        run: |
+          python3 -m pip install --quiet pillow
+          python3 scripts/apply_manifest_icon.py android
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
