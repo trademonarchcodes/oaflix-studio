@@ -95,7 +95,7 @@ class TrailerAiActivity : Activity(), TextToSpeech.OnInitListener {
             gravity = Gravity.TOP or Gravity.START; minLines = lines
             setPadding(dp(12), dp(10), dp(12), dp(10)); setBackgroundColor(Color.rgb(28,34,48))
         }
-        page.addView(label("OAFLIX TRAILER AI", 23f).apply { setTextColor(Color.WHITE); setTypeface(null, android.graphics.Typeface.BOLD) })
+        page.addView(label("MANIFEST TRAILER AI", 23f).apply { setTextColor(Color.WHITE); setTypeface(null, android.graphics.Typeface.BOLD) })
         page.addView(label("Analyze your film in Analyst, copy its trailer plan, and review the suggested clips and narration here. Nothing is published automatically."))
         page.addView(actionButton("IMPORT ANALYST PLAN") { importPlan() })
         sourceStatus = label("No original film selected")
@@ -139,7 +139,7 @@ class TrailerAiActivity : Activity(), TextToSpeech.OnInitListener {
             val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
             val raw = clipboard.primaryClip?.getItemAt(0)?.coerceToText(this)?.toString() ?: error("Copy a trailer plan from Analyst first.")
             val plan = JSONObject(raw)
-            require(plan.optString("format") == "oaflix-trailer-plan-1") { "Copy a valid OAFLIX trailer plan from Analyst." }
+            require(plan.optString("format") == "oaflix-trailer-plan-1") { "Copy a valid Manifest trailer plan from Analyst." }
             val list = plan.getJSONArray("ranges")
             require(list.length() in 1..12) { "The plan must include 1–12 clips." }
             val converted = (0 until list.length()).map { index ->
@@ -304,7 +304,7 @@ class TrailerAiActivity : Activity(), TextToSpeech.OnInitListener {
         if (file == null || !file.isFile || file.length() == 0L) { toast("Generate the file first."); return }
         startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE); type = if (audio) "audio/wav" else "video/mp4"
-            putExtra(Intent.EXTRA_TITLE, if (audio) "OAFLIX-Trailer-Narration.wav" else "OAFLIX-Trailer.mp4")
+            putExtra(Intent.EXTRA_TITLE, if (audio) "Manifest-Trailer-Narration.wav" else "Manifest-Trailer.mp4")
         }, if (audio) CREATE_AUDIO_FILE else CREATE_TRAILER_FILE)
     }
     @Deprecated("Uses the platform document picker for broad Android compatibility")
