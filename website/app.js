@@ -1,4 +1,4 @@
-/* OAFLIX Creator Studio web auth. Only the public publishable key is used here. */
+/* Manifest Studio web auth. Only the public publishable key is used here. */
 (() => {
   const SUPABASE_URL = "https://ucmjkynbsuwvaqtfzrcq.supabase.co";
   const SUPABASE_KEY = "sb_publishable_M-YFR6WlHVbmPQiq6GY3Yg_-6ec8GOP";
@@ -52,7 +52,7 @@
       .from("studio_memberships").select("role,status").eq("user_id", userId).eq("status", "active").limit(1);
     if (membershipError || !memberships?.length) {
       await supabase.auth.signOut();
-      message("Your Creator account is registered, but Studio access has not been activated yet. Send your Creator account ID to the OAFLIX team after verification.");
+      message("Your Creator account is registered, but Studio access has not been activated yet. Send your Creator account ID to the Manifest team after verification.");
       submit.disabled = false; submit.innerHTML = 'Sign in to Studio <span>↗</span>'; return;
     }
     window.location.href = "download.html";
