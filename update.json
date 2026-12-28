@@ -1,6 +1,6 @@
 {
-  "version": "Manifest Studio 1.0.301",
-  "versionCode": 301,
+  "version": "Manifest Studio 1.0.305",
+  "versionCode": 305,
   "mandatory": false,
-  "apkUrl": "https://github.com/trademonarchcodes/oaflix-studio/releases/download/studio-android-build-301/MANIFEST-Studio-Android.apk"
+  "apkUrl": "https://github.com/trademonarchcodes/oaflix-studio/releases/download/studio-android-build-305/MANIFEST-Studio-Android.apk"
 }
