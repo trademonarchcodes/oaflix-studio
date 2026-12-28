@@ -158,7 +158,7 @@ internal class FirstRunOnboarding(
         progress.xUnavailable = false
         save()
         try {
-            activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://x.com/watchOAFLIX")))
+            activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://manifestcinema.com")))
         } catch (_: Exception) {
             progress.xOpened = oldValue
             progress.xUnavailable = !oldValue
@@ -196,11 +196,11 @@ internal class FirstRunOnboarding(
     private fun profile(): View {
         val box = FrameLayout(activity)
         val image = ImageView(activity).apply {
-            setImageResource(R.drawable.oaflix_x_profile)
+            setImageResource(R.drawable.manifest_wordmark)
             scaleType = ImageView.ScaleType.CENTER_CROP
             background = rounded(Color.BLACK, 80)
             clipToOutline = true
-            contentDescription = "OAFLIX X account profile picture"
+            contentDescription = "Manifest brand mark"
         }
         box.addView(image, FrameLayout.LayoutParams(dp(132), dp(132), Gravity.CENTER))
         box.addView(RingView(activity), FrameLayout.LayoutParams(dp(150), dp(150), Gravity.CENTER))
@@ -237,9 +237,9 @@ internal class FirstRunOnboarding(
         when (stage) {
             1 -> {
                 body.add(profile(), width = dp(150), height = dp(150))
-                heading("Welcome to OAFLIX", "Your next world of AI movies awaits. Join our community and stay connected.")
+                heading("Welcome to Manifest Studio", "Your next world of AI movies awaits. Join our community and stay connected.")
                 body.add(pill(if (progress.xOpened) "✓  Opened X profile" else "X  Follow us on X") { openX() }, 24)
-                body.add(text("Follow @watchOAFLIX", 13f, muted), 10)
+                body.add(text("Discover Manifest Cinema", 13f, muted), 10)
                 if (progress.xOpened) {
                     body.add(text("✓ Profile opened", 13f, success), 10)
                     next()
@@ -250,7 +250,7 @@ internal class FirstRunOnboarding(
             }
             2 -> {
                 body.add(text("◉", 44f, Color.WHITE, true))
-                heading("Make it yours", "Choose which notifications OAFLIX may send. Files are accessed only when you select them; sound uses your device controls.")
+                heading("Make it yours", "Choose which notifications Manifest Studio may send. Files are accessed only when you select them; sound uses your device controls.")
                 notificationStatus = text("", 14f, muted)
                 body.add(notificationStatus!!, 20)
                 refreshNotificationStatus()
@@ -266,7 +266,7 @@ internal class FirstRunOnboarding(
             3 -> {
                 body.add(text("⚙", 44f, Color.WHITE))
                 heading("Review your settings", when {
-                    role == "viewer" -> "Review device app settings. Playback quality, subtitles, volume and downloads are available inside OAFLIX."
+                    role == "viewer" -> "Review device app settings. Playback quality, subtitles, volume and downloads are available inside Manifest Cinema."
                     role.startsWith("studio") -> "Review device app settings. You can select and upload media with the system picker; broad storage access is not required."
                     else -> "Review device app settings. Your video is processed in a temporary workspace; select files with the system picker."
                 })
@@ -294,7 +294,7 @@ internal class FirstRunOnboarding(
             5 -> {
                 body.add(text("✓", 52f, success, true))
                 heading("You're ready!", "Your setup is saved. You can revisit feature guidance in the app whenever you need it.")
-                next("Enter OAFLIX")
+                next("Enter Manifest Studio")
             }
         }
         val tracker = LinearLayout(activity).apply { gravity = Gravity.CENTER; orientation = LinearLayout.HORIZONTAL }
