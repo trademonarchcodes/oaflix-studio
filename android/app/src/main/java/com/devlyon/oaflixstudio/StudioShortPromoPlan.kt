@@ -49,7 +49,7 @@ object StudioShortPromoPlan {
         val name = title.trim().ifBlank { "this story" }
         val clean = synopsis.trim().replace(Regex("""\s+"""), " ")
         val wordBudget = (clipMs / 500).toInt().coerceIn(4, 90)
-        val opening = "Discover $name on OAFLIX."
+        val opening = "Discover $name on Manifest Cinema."
         val remaining = (wordBudget - opening.split(' ').size).coerceAtLeast(0)
         // Use only a complete first synopsis sentence, no invented story facts.
         val first = clean.split(Regex("""(?<=[.!?])\s+"""), limit = 2).firstOrNull().orEmpty()
