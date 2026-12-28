@@ -97,8 +97,8 @@ jobs:
           prerelease: false
           generate_release_notes: true
           files: |
-            OAFLIX-Studio-Android.apk
-            OAFLIX-Studio-Play-Store.aab
+            MANIFEST-Studio-Android.apk
+            MANIFEST-Studio-Play-Store.aab
           body: |
             Official production-signed Manifest Studio Android release.
             Updates are delivered through the in-app updater. Keep the Studio signing key private.
@@ -117,7 +117,7 @@ jobs:
             "version": "Manifest Studio ${STUDIO_VERSION}",
             "versionCode": ${STUDIO_BUILD},
             "mandatory": ${STUDIO_MANDATORY},
-            "apkUrl": "https://github.com/trademonarchcodes/oaflix-studio/releases/download/studio-android-build-${STUDIO_BUILD}/OAFLIX-Studio-Android.apk"
+            "apkUrl": "https://github.com/trademonarchcodes/oaflix-studio/releases/download/studio-android-build-${STUDIO_BUILD}/MANIFEST-Studio-Android.apk"
           }
           EOF
           CONTENT="$(base64 -w0 update.json)"
