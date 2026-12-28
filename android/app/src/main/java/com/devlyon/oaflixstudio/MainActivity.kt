@@ -6889,7 +6889,7 @@ class MainActivity : Activity() {
         try {
             val manager = studioDownloadManager ?: (getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager).also { studioDownloadManager = it }
             if (analystDownloadId >= 0L) manager.remove(analystDownloadId)
-            val request = DownloadManager.Request(Uri.parse("https://github.com/trademonarchcodes/oaflix-analyst/releases/latest/download/MANIFEST-Analyst-release.apk"))
+            val request = DownloadManager.Request(Uri.parse("https://github.com/trademonarchcodes/oaflix-analyst/releases/latest/download/OAFLIX-Analyst-release.apk"))
                 .setTitle("Manifest Ai APK")
                 .setDescription("Downloading the latest signed Analyst app")
                 .setMimeType("application/vnd.android.package-archive")
