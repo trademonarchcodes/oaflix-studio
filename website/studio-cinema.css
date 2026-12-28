@@ -1,4 +1,4 @@
-/* OAFLIX Studio cinematic refresh — presentation-only overrides. */
+/* Manifest Studio cinematic refresh — presentation-only overrides. */
 :root{color-scheme:dark;--studio-red:#f33146;--studio-red-deep:#a90e27;--studio-line:rgba(255,255,255,.09);--studio-panel:#151318;--studio-muted:#a49da6}
 html{scroll-padding-top:90px}
 body{background:#08080b;color:#f8f6f6;font-feature-settings:"ss01" on,"cv11" on}
