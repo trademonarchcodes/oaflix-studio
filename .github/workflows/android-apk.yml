@@ -16,6 +16,7 @@ on:
     branches: [main]
     paths:
       - "android/**"
+      - "scripts/apply_manifest_icon.py"
       - ".github/workflows/android-apk.yml"
 permissions:
   contents: write
