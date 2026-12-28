@@ -238,15 +238,8 @@ internal class FirstRunOnboarding(
             1 -> {
                 body.add(profile(), width = dp(150), height = dp(150))
                 heading("Welcome to Manifest Studio", "Your next world of AI movies awaits. Join our community and stay connected.")
-                body.add(pill(if (progress.xOpened) "✓  Opened X profile" else "X  Follow us on X") { openX() }, 24)
                 body.add(text("Discover Manifest Cinema", 13f, muted), 10)
-                if (progress.xOpened) {
-                    body.add(text("✓ Profile opened", 13f, success), 10)
-                    next()
-                } else if (progress.xUnavailable) {
-                    body.add(text("X could not be opened on this device.", 13f, muted), 10)
-                    next("Continue without opening")
-                }
+                next()
             }
             2 -> {
                 body.add(text("◉", 44f, Color.WHITE, true))
