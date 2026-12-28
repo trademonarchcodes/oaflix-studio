@@ -87,7 +87,7 @@
     })
       .then(r => { if (!r.ok) throw new Error("Release metadata unavailable"); return r.json(); })
       .then(release => {
-        const apk = release.assets?.find(a => a.name === "OAFLIX-Studio-Android.apk");
+        const apk = release.assets?.find(a => a.name === "MANIFEST-Studio-Android.apk");
         if (!apk || release.draft || release.prerelease || !/^studio-android-build-\d+$/.test(release.tag_name)) return;
         releaseStatus.textContent = (release.name || "Studio build " + release.tag_name.split("-").pop()) + " · " + (apk.size / 1000000).toFixed(1) + " MB";
       })
