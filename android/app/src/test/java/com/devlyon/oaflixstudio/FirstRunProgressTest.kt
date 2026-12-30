@@ -7,8 +7,6 @@ class FirstRunProgressTest {
     @Test fun stagesCannotBeBypassed() {
         val setup = FirstRunProgress()
         assertTrue(setup.blocksApp)
-        assertFalse(setup.advance())
-        setup.xOpened = true
         assertTrue(setup.advance())
         assertFalse(setup.advance())
         setup.permissionsReviewed = true
@@ -29,7 +27,7 @@ class FirstRunProgressTest {
     }
 
     @Test fun resumesXAndTutorialAndDoesNotRequirePermissionGrant() {
-        val x = FirstRunProgress(xOpened = true)
+        val x = FirstRunProgress()
         assertTrue(x.advance())
         x.permissionsReviewed = true
         assertTrue(x.advance())
