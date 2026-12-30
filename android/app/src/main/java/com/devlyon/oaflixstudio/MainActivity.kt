@@ -6644,7 +6644,7 @@ class MainActivity : Activity() {
                             if (creatorType.isNotBlank()) item.addView(text("CREATES  •  " + creatorType.replace('_',' ').uppercase(), 10f, redSoft, true))
                             if (whatsapp.isNotBlank()) item.addView(button("OPEN WHATSAPP CHAT  •  $whatsapp", {
                                 openCreatorWhatsApp(whatsapp, "Hello $title, thank you for your interest in becoming a MANIFEST Creator.")
-                            }))
+                            })) else item.addView(button("ADD WHATSAPP NUMBER", { editCreatorWhatsApp(id, phone) }))
                             if (phone.isNotBlank()) item.addView(button("CALL  •  $phone", {
                                 startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + Uri.encode(phone))))
                             }))
@@ -6721,6 +6721,41 @@ class MainActivity : Activity() {
                 runOnUiThread { Toast.makeText(this, friendlyErrorMessage(e, "Could not update this record."), Toast.LENGTH_LONG).show() }
             }
         }
+    }
+
+    private fun editCreatorWhatsApp(applicationId: String, currentPhone: String = "") {
+        if (!isSuperAdmin || applicationId.isBlank()) return
+        val field = EditText(this).apply {
+            hint = "+234 801 234 5678"
+            inputType = android.text.InputType.TYPE_CLASS_PHONE
+            setSingleLine(true)
+            setText(currentPhone)
+            setTextColor(white)
+            setHintTextColor(muted)
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Add applicant WhatsApp number")
+            .setMessage("Enter the applicant's full international number, including country code. This updates only their contact details.")
+            .setView(field)
+            .setNegativeButton("CANCEL", null)
+            .setPositiveButton("SAVE NUMBER") { _, _ ->
+                val raw = field.text.toString().trim()
+                val digits = normalizeCreatorWhatsAppNumber(raw)
+                if (digits.length !in 8..15) {
+                    Toast.makeText(this, "Enter a valid international number.", Toast.LENGTH_LONG).show()
+                    return@setPositiveButton
+                }
+                thread {
+                    val result = request("/rest/v1/creator_applications?id=eq.$applicationId", "PATCH",
+                        JSONObject().put("whatsapp_number", raw).put("phone_number", raw))
+                    runOnUiThread {
+                        if (result.first in 200..299) {
+                            Toast.makeText(this, "WhatsApp number saved.", Toast.LENGTH_SHORT).show()
+                            renderTab(currentTab)
+                        } else Toast.makeText(this, "Could not save the number. Check admin permissions.", Toast.LENGTH_LONG).show()
+                    }
+                }
+            }.show()
     }
 
     private fun normalizeCreatorWhatsAppNumber(raw: String): String {
