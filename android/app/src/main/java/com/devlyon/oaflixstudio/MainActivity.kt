@@ -5834,6 +5834,22 @@ class MainActivity : Activity() {
             try {
                 val result = request("/rest/v1/studio_memberships?select=user_id,role,status,created_at&order=created_at.desc&limit=100")
                 val rows = JSONArray(result.second)
+                val memberIds = (0 until rows.length()).mapNotNull { index ->
+                    rows.optJSONObject(index)?.optString("user_id")?.takeIf { it.isNotBlank() && it != "null" }
+                }.distinct()
+                val namesById = mutableMapOf<String, String>()
+                if (memberIds.isNotEmpty()) {
+                    val profileResult = request("/rest/v1/profiles?select=user_id,display_name&user_id=in.(" + memberIds.joinToString(",") + ")")
+                    if (profileResult.first in 200..299) {
+                        val profiles = JSONArray(profileResult.second)
+                        for (p in 0 until profiles.length()) {
+                            val profile = profiles.optJSONObject(p) ?: continue
+                            val profileId = profile.optString("user_id")
+                            val displayName = profile.optString("display_name").trim()
+                            if (profileId.isNotBlank() && displayName.isNotBlank()) namesById[profileId] = displayName
+                        }
+                    }
+                }
                 runOnUiThread {
                     content.removeView(loading)
                     if (result.first !in 200..299) {
@@ -5851,8 +5867,16 @@ class MainActivity : Activity() {
                             setPadding(dp(14), dp(13), dp(14), dp(13))
                             background = surface(panel, Color.rgb(65, 36, 38))
                         }
+                        val memberName = namesById[id]?.takeIf { it.isNotBlank() } ?: if (id == userId) userEmail.ifBlank { "Administrator" } else "Name not set"
                         tile.addView(text(if (id == userId) "YOUR ADMIN ACCOUNT" else "STUDIO MEMBER", 9f, redSoft, true))
-                        tile.addView(text(id, 11f, white, true).apply { setPadding(0, dp(5), 0, dp(8)) })
+                        tile.addView(text(memberName, 16f, white, true).apply { setPadding(0, dp(5), 0, dp(3)) })
+                        tile.addView(text("ACCOUNT ID", 9f, muted, true).apply { setPadding(0, dp(5), 0, dp(2)) })
+                        tile.addView(text(id, 11f, white, true))
+                        tile.addView(button("COPY ACCOUNT ID", {
+                            val clipboard = getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                            clipboard.setPrimaryClip(android.content.ClipData.newPlainText("MANIFEST Creator Account ID", id))
+                            Toast.makeText(this, "Creator account ID copied.", Toast.LENGTH_SHORT).show()
+                        }, false), LinearLayout.LayoutParams(-1, dp(42)).apply { topMargin = dp(7); bottomMargin = dp(7) })
                         val rolePicker = Spinner(this).apply {
                             adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item,
                                 listOf("creator", "moderator", "super_admin"))
