@@ -73,3 +73,31 @@ footer{border-color:var(--studio-line)}
 }
 @media(hover:none){.steps article:hover{transform:none;box-shadow:none}}
 @media(prefers-reduced-motion:reduce){.steps article,.button,.topbar nav a,.text-link,footer a{transition:none!important}}
+
+
+/* Bold, lively finishing pass */
+:root{font-family:"DM Sans",sans-serif}
+h1,h2,h3,.brand,.poster-title{font-family:"Space Grotesk","Manrope",sans-serif}
+.hero-copy{animation:manifest-rise .85s cubic-bezier(.2,.75,.25,1) both}
+.hero-art{animation:manifest-float-in 1.05s cubic-bezier(.2,.75,.25,1) .12s both}
+.eyebrow i{animation:manifest-pulse 2s ease-in-out infinite}
+.poster-front{animation:manifest-poster 8s ease-in-out infinite}
+.poster-back{animation:manifest-poster-back 9s ease-in-out infinite}
+.floating-tag{animation:manifest-tag 6s ease-in-out infinite}
+.tag-bottom{animation-delay:-2.5s}
+.button.primary{position:relative;overflow:hidden}
+.button.primary:after{content:"";position:absolute;inset:-50% auto -50% -45%;width:35%;transform:skewX(-22deg);background:linear-gradient(90deg,transparent,rgba(255,255,255,.22),transparent);transition:left .65s ease}
+.button.primary:hover:after{left:120%}
+.topbar{backdrop-filter:blur(18px)}
+.brand-mark{filter:drop-shadow(0 0 14px rgba(243,49,70,.28))}
+.workflow .steps article{animation:manifest-rise .7s ease both}
+.workflow .steps article:nth-child(2){animation-delay:.12s}
+.workflow .steps article:nth-child(3){animation-delay:.24s}
+@keyframes manifest-rise{from{opacity:0;transform:translateY(22px)}to{opacity:1;transform:translateY(0)}}
+@keyframes manifest-float-in{from{opacity:0;transform:translateY(18px) scale(.96)}to{opacity:1;transform:translateY(0) scale(1)}}
+@keyframes manifest-pulse{0%,100%{box-shadow:0 0 8px #f42a3e;opacity:1}50%{box-shadow:0 0 20px #ff5365;opacity:.65}}
+@keyframes manifest-poster{0%,100%{translate:0 0}50%{translate:0 -9px}}
+@keyframes manifest-poster-back{0%,100%{translate:0 0}50%{translate:0 8px}}
+@keyframes manifest-tag{0%,100%{translate:0 0}50%{translate:0 -6px}}
+@media(max-width:760px){.hero-copy,.hero-art{animation:none}.poster-front,.poster-back,.floating-tag{animation:none}}
+@media(prefers-reduced-motion:reduce){.hero-copy,.hero-art,.eyebrow i,.poster-front,.poster-back,.floating-tag,.workflow .steps article{animation:none!important}.button.primary:after{display:none}}
