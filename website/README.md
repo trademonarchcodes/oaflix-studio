@@ -66,3 +66,6 @@ The release workflow uses the GitHub Actions run number as the Android version c
 
 
 Cloudflare Pages deployment is configured to publish repository updates to this website project; the latest APK is served by the Pages Function route without exposing a GitHub redirect.
+
+
+The public Studio website has three primary destinations: `/` (home), `/register.html` (Creator sign-up), and `/login.html` (download the app and sign in inside the app). The APK download button uses `/downloads/manifest-studio.apk` on this website.
