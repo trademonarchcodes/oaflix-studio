@@ -14,8 +14,11 @@
     const data = new FormData(register);
     const name = String(data.get("name") || "").trim();
     const email = String(data.get("email") || "").trim().toLowerCase();
+    const whatsapp = String(data.get("whatsapp") || "").trim();
+    const whatsappDigits = whatsapp.replace(/\\D/g, "");
     const password = String(data.get("password") || "");
     const confirm = String(data.get("confirm") || "");
+    if (whatsappDigits.length < 8 || whatsappDigits.length > 15) return message("Enter a valid WhatsApp number with its country code.");
     if (password.length < 8) return message("Use a password with at least 8 characters.");
     if (password !== confirm) return message("Your passwords do not match.");
     const submit = register.querySelector("button[type=submit]");
@@ -23,7 +26,7 @@
     const { data: result, error } = await supabase.auth.signUp({
       email, password,
       options: {
-        data: { full_name: name, account_type: "creator" },
+        data: { full_name: name, account_type: "creator", whatsapp_number: whatsapp, phone_number: whatsapp },
         emailRedirectTo: window.location.origin + "/success.html"
       }
     });
