@@ -101,3 +101,24 @@ h1,h2,h3,.brand,.poster-title{font-family:"Space Grotesk","Manrope",sans-serif}
 @keyframes manifest-tag{0%,100%{translate:0 0}50%{translate:0 -6px}}
 @media(max-width:760px){.hero-copy,.hero-art{animation:none}.poster-front,.poster-back,.floating-tag{animation:none}}
 @media(prefers-reduced-motion:reduce){.hero-copy,.hero-art,.eyebrow i,.poster-front,.poster-back,.floating-tag,.workflow .steps article{animation:none!important}.button.primary:after{display:none}}
+
+
+/* Center-stage interactive master M */
+.hero-art{min-height:500px;display:grid;place-items:center;position:relative;isolation:isolate}
+.hero-logo-orb{position:relative;z-index:2;width:clamp(270px,34vw,410px);aspect-ratio:1;border-radius:50%;display:grid;place-items:center;overflow:hidden;background:#030303;border:1px solid rgba(255,255,255,.16);box-shadow:0 0 0 12px rgba(255,255,255,.018),0 0 0 1px rgba(243,49,70,.24),0 25px 95px rgba(0,0,0,.65),0 0 85px rgba(218,16,43,.17);transition:transform .35s ease,box-shadow .35s ease,border-color .35s ease;cursor:pointer}
+.hero-logo-orb img{width:100%;height:100%;object-fit:cover;object-position:center;display:block;transition:transform .65s cubic-bezier(.2,.7,.2,1),filter .35s ease}
+.hero-logo-orb:before{content:"";position:absolute;inset:0;z-index:1;border-radius:inherit;background:radial-gradient(circle at 50% 50%,transparent 42%,rgba(0,0,0,.12) 72%,rgba(0,0,0,.65) 100%);pointer-events:none}
+.hero-logo-orb:after{content:"";position:absolute;z-index:2;inset:-45%;background:conic-gradient(from 0deg,transparent 0 68%,rgba(255,62,83,.72) 76%,transparent 83% 100%);animation:manifest-orbit-spin 7s linear infinite;opacity:.65;pointer-events:none}
+.logo-orb-ring{position:absolute;z-index:3;inset:10px;border:1px solid rgba(255,255,255,.14);border-radius:50%;pointer-events:none}
+.logo-orb-label{position:absolute;z-index:4;bottom:22px;left:50%;transform:translateX(-50%);white-space:nowrap;padding:10px 15px;border:1px solid rgba(255,255,255,.2);border-radius:999px;background:rgba(10,8,10,.78);backdrop-filter:blur(12px);font:700 9px "DM Sans",sans-serif;letter-spacing:2px;color:#fff;box-shadow:0 8px 30px rgba(0,0,0,.4)}
+.logo-orb-label b{color:#ff4358;margin-left:8px}
+.hero-logo-orb:hover{transform:translateY(-7px) scale(1.025);border-color:rgba(255,65,88,.7);box-shadow:0 0 0 14px rgba(243,49,70,.04),0 30px 110px rgba(0,0,0,.7),0 0 110px rgba(218,16,43,.3)}
+.hero-logo-orb:hover img{transform:scale(1.045);filter:brightness(1.1)}
+.logo-halo{position:absolute;z-index:0;border:1px solid rgba(243,49,70,.18);border-radius:50%;pointer-events:none}
+.halo-one{width:clamp(330px,42vw,500px);aspect-ratio:1;animation:manifest-halo 8s ease-in-out infinite}
+.halo-two{width:clamp(390px,49vw,580px);aspect-ratio:1;border-color:rgba(255,255,255,.07);animation:manifest-halo 11s ease-in-out -3s infinite}
+.hero-art .tag-top{top:6%;right:-2%}.hero-art .tag-bottom{bottom:7%;left:-3%}
+@keyframes manifest-orbit-spin{to{transform:rotate(360deg)}}
+@keyframes manifest-halo{0%,100%{transform:scale(.96);opacity:.55}50%{transform:scale(1.04);opacity:1}}
+@media(max-width:760px){.hero-art{min-height:390px;height:390px;margin:5px -10px 0}.hero-logo-orb{width:min(74vw,320px)}.halo-one{width:88vw}.halo-two{width:98vw}.hero-art .tag-top{right:0;top:0}.hero-art .tag-bottom{left:0;bottom:0}.logo-orb-label{bottom:17px}}
+@media(prefers-reduced-motion:reduce){.hero-logo-orb,.hero-logo-orb img{transition:none}.hero-logo-orb:after,.logo-halo{animation:none!important}}
