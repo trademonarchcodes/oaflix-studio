@@ -588,7 +588,7 @@ class MainActivity : Activity() {
         if (firstRun?.stage?.let { it < 6 } == true) return
         val target = pendingPushTargetTab
         val allowed = when {
-            isSuperAdmin -> setOf("Overview", "Library", "Reviews", "Approved", "Creators", "Analytics", "Database Management", "Applications", "Feedback", "Genres", "Audit Logs", "Brand Intro", "Submit", "Series", "Upload Content", "Add Episode", "Learn", "Notifications", "Profile", "Account Profile", "My Studio", "Settings", "Analyst", "Update", "Shorts Editor", "Trailer AI")
+            isSuperAdmin -> setOf("Overview", "Library", "Reviews", "Approved", "Creators", "Creator Access", "Analytics", "Database Management", "Applications", "Feedback", "Genres", "Audit Logs", "Brand Intro", "Submit", "Series", "Upload Content", "Add Episode", "Learn", "Notifications", "Profile", "Account Profile", "My Studio", "Settings", "Analyst", "Update", "Shorts Editor", "Trailer AI")
             isModerator -> setOf("Overview", "Reviews", "Notifications", "Profile", "Account Profile", "My Studio", "Settings", "Analyst", "Update", "Shorts Editor", "Trailer AI")
             else -> setOf("Overview", "Library", "Submit", "Series", "Upload Content", "Add Episode", "My Submissions", "Learn", "Notifications", "Profile", "Account Profile", "My Studio", "Settings", "Analyst", "Update", "Shorts Editor", "Trailer AI")
         }
@@ -1141,6 +1141,7 @@ class MainActivity : Activity() {
                 Triple("Content Library", "▣", "Library"),
                 Triple("Approved Titles", "◉", "Approved"),
                 Triple("Creators", "♙", "Creators"),
+                Triple("Creator Access", "🔑", "Creator Access"),
                 Triple("Applications", "✦", "Applications"),
                 Triple("Feedback", "✉", "Feedback"),
                 Triple("Platform Analytics", "▥", "Analytics"),
@@ -2216,8 +2217,16 @@ class MainActivity : Activity() {
                 if (isSuperAdmin) loadBrandIntroManager() else content.addView(text("Only Super Admins can manage the official MANIFEST intro.", 12f, muted))
             }
             "Applications" -> {
-                heading("Creator applications", "Review viewer requests to join the MANIFEST creator community")
+                heading("Creator applications", "Review, contact and verify people applying to join MANIFEST.")
                 if (isSuperAdmin) loadAdminQueue("creator_applications") else content.addView(text("Only Super Admins can review applications.", 12f, muted))
+            }
+            "Creator Access" -> {
+                heading("Creator access", "A dedicated workspace to grant or manage Creator membership.")
+                if (isSuperAdmin) {
+                    content.addView(text("Review applications separately, then grant approved applicants access here. Granting access activates their existing Studio account; it does not create an Admin account.", 12f, muted).apply { setPadding(0, 0, 0, dp(12)) })
+                    content.addView(button("OPEN APPLICATION REVIEW", { openTab("Applications") }, false), LinearLayout.LayoutParams(-1, dp(46)).apply { bottomMargin = dp(10) })
+                    loadAdminQueue("creator_applications", "", true)
+                } else content.addView(text("Only Super Admins can grant Creator access.", 12f, muted))
             }
             "Feedback" -> {
                 heading("Viewer feedback", "Suggestions, reports and feedback submitted from Manifest Cinema")
@@ -2303,6 +2312,7 @@ class MainActivity : Activity() {
                     actionTile("✂", "Upload or generate a Short", "Upload a vertical MP4 or generate a narrated promo", "Shorts Editor")
                     actionTile("✓", "Review centre", "Process submissions and publishing decisions", "Reviews")
                     actionTile("♙", "Creator network", "Manage active memberships and Studio access", "Creators")
+                    actionTile("🔑", "Creator access", "Grant access to verified applicants in its own workspace", "Creator Access")
                     actionTile("✦", "Creator applications", "Review, verify and invite applicants", "Applications")
                     actionTile("✉", "Viewer feedback", "Read suggestions, reports and viewer messages", "Feedback")
                     actionTile("≡", "Genre management", "Maintain the catalogue's active genre list", "Genres")
@@ -2413,7 +2423,8 @@ class MainActivity : Activity() {
             sectionLabel("PLATFORM MANAGEMENT")
             actionTile("✓", "Approved content", "View titles approved for the catalogue", "Approved")
             actionTile("✂", "Upload or generate a Short", "Upload a vertical MP4 or generate a narrated promo", "Shorts Editor")
-            actionTile("♙", "Creator management", "Manage creator memberships and access", "Creators")
+            actionTile("♙", "Creator management", "Manage active creator memberships and roles", "Creators")
+            actionTile("🔑", "Creator access", "Grant access to verified applicants in a dedicated workspace", "Creator Access")
             actionTile("✦", "Creator applications", "Review creator access requests", "Applications")
             actionTile("✉", "Viewer feedback", "Read reports, suggestions and viewer messages", "Feedback")
             actionTile("≡", "Genres", "Manage content categories", "Genres")
@@ -2515,7 +2526,8 @@ class MainActivity : Activity() {
 
         if (isSuperAdmin) {
             sectionLabel("ADMINISTRATION")
-            actionTile("♙", "Creator access", "Manage active Studio memberships and roles", "Creators")
+            actionTile("♙", "Creator management", "Manage active Studio memberships and roles", "Creators")
+            actionTile("🔑", "Grant Creator access", "Approve verified applications from a dedicated access page", "Creator Access")
             actionTile("✦", "Creator applications", "Review requests to join the creator community", "Applications")
             actionTile("✉", "Viewer feedback", "Review viewer reports and suggestions", "Feedback")
             actionTile("≡", "Genres", "Manage the catalogue genre list", "Genres")
@@ -6559,9 +6571,9 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun loadAdminQueue(table: String, searchTerm: String = "") {
+    private fun loadAdminQueue(table: String, searchTerm: String = "", accessWorkspace: Boolean = false) {
         val isApplications = table == "creator_applications"
-        val loading = text(if (isApplications) "Loading creator applications…" else "Loading viewer feedback…", 13f, muted)
+        val loading = text(if (isApplications) if (accessWorkspace) "Loading Creator access requests…" else "Loading creator applications…" else "Loading viewer feedback…", 13f, muted)
         content.addView(loading)
         if (isApplications) {
             val searchPanel = column().apply {
@@ -6630,9 +6642,8 @@ class MainActivity : Activity() {
                             val creatorType = row.optString("creator_type")
                             val portfolio = row.optString("portfolio_url")
                             if (creatorType.isNotBlank()) item.addView(text("CREATES  •  " + creatorType.replace('_',' ').uppercase(), 10f, redSoft, true))
-                            if (whatsapp.isNotBlank()) item.addView(button("OPEN WHATSAPP  •  $whatsapp", {
-                                val digits = whatsapp.filter { it.isDigit() }.let { if (it.startsWith("0")) "234" + it.drop(1) else it }
-                                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$digits")))
+                            if (whatsapp.isNotBlank()) item.addView(button("OPEN WHATSAPP CHAT  •  $whatsapp", {
+                                openCreatorWhatsApp(whatsapp, "Hello $title, thank you for your interest in becoming a MANIFEST Creator.")
                             }))
                             if (phone.isNotBlank()) item.addView(button("CALL  •  $phone", {
                                 startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + Uri.encode(phone))))
@@ -6643,8 +6654,12 @@ class MainActivity : Activity() {
                             if (portfolio.isNotBlank()) item.addView(button("VIEW PORTFOLIO / SAMPLE WORK", { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(portfolio))) }))
                             val intro = row.optString("introduction")
                             if (intro.isNotBlank()) item.addView(text(intro, 12f, white))
-                            if (status != "declined") item.addView(button("GRANT CREATOR ACCESS", { grantCreatorAccess(id) }, true))
-                            if (status == "verified") item.addView(button("SEND CREATOR REGISTRATION INVITATION", { sendCreatorInvitation(row) }, false))
+                            if (status == "verified") {
+                                item.addView(button("SEND CREATOR REGISTRATION LINK", { sendCreatorInvitation(row) }, false))
+                                item.addView(button("GRANT CREATOR ACCESS", { grantCreatorAccess(id) }, true))
+                            } else if (accessWorkspace && status != "declined") {
+                                item.addView(button("OPEN APPLICATION FOR REVIEW", { openTab("Applications") }, false))
+                            }
                         } else {
                             item.addView(text("CATEGORY  •  " + row.optString("category").uppercase(), 9f, muted, true))
                             item.addView(text(row.optString("message"), 12f, white))
@@ -6708,57 +6723,52 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun normalizeCreatorWhatsAppNumber(raw: String): String {
+        var digits = raw.trim().filter { it.isDigit() }
+        if (digits.startsWith("00")) digits = digits.drop(2)
+        if (digits.startsWith("0")) digits = "234" + digits.drop(1)
+        return digits
+    }
+
+    private fun openCreatorWhatsApp(rawNumber: String, message: String) {
+        val digits = normalizeCreatorWhatsAppNumber(rawNumber)
+        if (digits.length !in 8..15) {
+            Toast.makeText(this, "This WhatsApp number is incomplete. Include its country code, then try again.", Toast.LENGTH_LONG).show()
+            return
+        }
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$digits?text=" + Uri.encode(message))))
+        } catch (_: Exception) {
+            try {
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://api.whatsapp.com/send?phone=$digits&text=" + Uri.encode(message))))
+            } catch (_: Exception) {
+                Toast.makeText(this, "WhatsApp could not be opened. Check that WhatsApp is installed and the number is valid.", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
     private fun sendCreatorInvitation(application: JSONObject) {
         if (!isSuperAdmin || application.optString("status") != "verified") return
-        val linkField = EditText(this).apply {
-            hint = "Paste the deployed Creator registration URL"
-            setTextColor(white); setHintTextColor(muted)
-            setSingleLine(true)
-            setPadding(dp(12), dp(10), dp(12), dp(10))
-        }
+        val name = application.optString("applicant_name", "there").ifBlank { "there" }
+        val link = "https://oaflixstudio.pages.dev/register.html"
+        val message = "Hello $name! Your MANIFEST Creator application has been reviewed and verified. Please create your separate MANIFEST Studio Creator account using this official link: $link. Once registered, download MANIFEST Studio from https://oaflixstudio.pages.dev/download.html and sign in with the new account. Admin will then grant Creator access. Welcome to MANIFEST!"
+        val whatsapp = application.optString("whatsapp_number")
+        val phone = application.optString("phone_number")
+        val email = application.optString("email")
         AlertDialog.Builder(this)
-            .setTitle("Invite verified Creator")
-            .setMessage("Paste the real, deployed Creator Studio registration link. This does not grant membership; the applicant must register a separate Creator account first.")
-            .setView(linkField)
+            .setTitle("Send Creator registration link")
+            .setMessage("The official registration link is ready. Choose how to contact $name. The message opens prefilled; you must still press Send.")
             .setNegativeButton("CANCEL", null)
-            .setPositiveButton("CONTINUE") { _, _ ->
-                val link = linkField.text.toString().trim()
-                if (!link.startsWith("https://")) {
-                    Toast.makeText(this, "Enter a valid HTTPS registration link.", Toast.LENGTH_LONG).show()
-                    return@setPositiveButton
-                }
-                val name = application.optString("applicant_name", "there")
-                val message = "Hello $name! We have reviewed and verified your MANIFEST Creator application. Please create your separate Creator Studio account using this link: $link. After registration, download the MANIFEST Creator Studio app from the download page and sign in with that new Creator account. Your Studio access will be activated after our team confirms your registration."
-                val whatsapp = application.optString("whatsapp_number")
-                val email = application.optString("email")
-                val sent = try {
+            .setPositiveButton(if (whatsapp.isNotBlank()) "OPEN WHATSAPP" else if (email.isNotBlank()) "OPEN EMAIL" else "OPEN SMS") { _, _ ->
+                try {
                     when {
-                        whatsapp.isNotBlank() -> {
-                            val digits = whatsapp.filter { it.isDigit() }.let { if (it.startsWith("0")) "234" + it.drop(1) else it }
-                            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$digits?text=" + Uri.encode(message))))
-                            true
-                        }
-                        email.isNotBlank() -> {
-                            startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:" + Uri.encode(email) + "?subject=" + Uri.encode("Your MANIFEST Creator invitation") + "&body=" + Uri.encode(message))))
-                            true
-                        }
-                        application.optString("phone_number").isNotBlank() -> {
-                            startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:" + Uri.encode(application.optString("phone_number")))).putExtra("sms_body", message))
-                            true
-                        }
-                        else -> {
-                            Toast.makeText(this, "No WhatsApp, phone or email contact is available for this applicant.", Toast.LENGTH_LONG).show()
-                            false
-                        }
+                        whatsapp.isNotBlank() -> openCreatorWhatsApp(whatsapp, message)
+                        email.isNotBlank() -> startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:" + Uri.encode(email) + "?subject=" + Uri.encode("Your MANIFEST Creator invitation") + "&body=" + Uri.encode(message))))
+                        phone.isNotBlank() -> startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:" + Uri.encode(phone))).putExtra("sms_body", message))
+                        else -> Toast.makeText(this, "No contact details are saved for this applicant.", Toast.LENGTH_LONG).show()
                     }
                 } catch (_: Exception) {
-                    Toast.makeText(this, "No app is available to send this invitation.", Toast.LENGTH_LONG).show()
-                    false
-                }
-                if (sent) thread {
-                    val changed = request("/rest/v1/creator_applications?id=eq." + application.optString("id"), "PATCH",
-                        JSONObject().put("status", "invited").put("reviewed_at", java.time.Instant.now().toString()).put("reviewed_by", userId))
-                    runOnUiThread { if (changed.first in 200..299) renderTab("Applications") }
+                    Toast.makeText(this, "No messaging app could open this invitation. Check the applicant's contact details.", Toast.LENGTH_LONG).show()
                 }
             }.show()
     }
