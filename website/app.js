@@ -52,7 +52,7 @@
       .from("studio_memberships").select("role,status").eq("user_id", userId).eq("status", "active").limit(1);
     if (membershipError || !memberships?.length) {
       await supabase.auth.signOut();
-      message("Your Creator account is registered, but Studio access has not been activated yet. Send your Creator account ID to the Manifest team after verification.");
+      message("Your Creator application is awaiting Admin approval. You can sign in after your access has been granted.");
       submit.disabled = false; submit.innerHTML = 'Sign in to Studio <span>↗</span>'; return;
     }
     window.location.href = "download.html";

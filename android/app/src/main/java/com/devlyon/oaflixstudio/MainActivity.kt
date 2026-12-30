@@ -6604,7 +6604,8 @@ class MainActivity : Activity() {
                             if (portfolio.isNotBlank()) item.addView(button("VIEW PORTFOLIO / SAMPLE WORK", { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(portfolio))) }))
                             val intro = row.optString("introduction")
                             if (intro.isNotBlank()) item.addView(text(intro, 12f, white))
-                            if (status == "verified") item.addView(button("SEND CREATOR REGISTRATION INVITATION", { sendCreatorInvitation(row) }, true))
+                            if (status != "declined") item.addView(button("GRANT CREATOR ACCESS", { grantCreatorAccess(id) }, true))
+                            if (status == "verified") item.addView(button("SEND CREATOR REGISTRATION INVITATION", { sendCreatorInvitation(row) }, false))
                         } else {
                             item.addView(text("CATEGORY  •  " + row.optString("category").uppercase(), 9f, muted, true))
                             item.addView(text(row.optString("message"), 12f, white))
@@ -6623,6 +6624,28 @@ class MainActivity : Activity() {
                 runOnUiThread { content.removeView(loading); content.addView(text("Connection error while loading this queue.", 12f, red)) }
             }
         }
+    }
+
+    private fun grantCreatorAccess(applicationId: String) {
+        if (!isSuperAdmin || applicationId.isBlank()) return
+        AlertDialog.Builder(this)
+            .setTitle("Grant Creator access?")
+            .setMessage("This activates the applicant's existing account as a Creator. It does not grant admin or moderator privileges.")
+            .setNegativeButton("CANCEL", null)
+            .setPositiveButton("GRANT ACCESS") { _, _ ->
+                thread {
+                    val result = runCatching {
+                        val (code, body) = request("/rest/v1/rpc/studio_grant_creator_access", "POST", JSONObject().put("p_application_id", applicationId))
+                        if (code !in 200..299) throw Exception(runCatching { JSONObject(body).optString("message", "Access could not be granted.") }.getOrDefault("Access could not be granted."))
+                    }
+                    runOnUiThread {
+                        if (result.isSuccess) {
+                            Toast.makeText(this, "Creator access granted. They can now sign in.", Toast.LENGTH_LONG).show()
+                            renderTab("Applications")
+                        } else Toast.makeText(this, friendlyErrorMessage(result.exceptionOrNull()?.message.orEmpty(), "Could not grant Creator access."), Toast.LENGTH_LONG).show()
+                    }
+                }
+            }.show()
     }
 
     private fun updateAdminQueueStatus(table: String, id: String, status: String) {
