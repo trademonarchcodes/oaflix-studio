@@ -6681,7 +6681,7 @@ class MainActivity : Activity() {
                         if (result.isSuccess) {
                             Toast.makeText(this, "Creator access granted. They can now sign in.", Toast.LENGTH_LONG).show()
                             renderTab("Applications")
-                        } else Toast.makeText(this, friendlyErrorMessage(result.exceptionOrNull()?.message.orEmpty(), "Could not grant Creator access."), Toast.LENGTH_LONG).show()
+                        } else Toast.makeText(this, friendlyErrorMessage(result.exceptionOrNull() ?: Exception("Creator access could not be granted."), "Could not grant Creator access."), Toast.LENGTH_LONG).show()
                     }
                 }
             }.show()
