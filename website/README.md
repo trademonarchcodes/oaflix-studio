@@ -10,7 +10,7 @@ Deploy it with Cloudflare Pages after the final public domain is chosen:
 - Build command: leave empty
 - Build output directory: `.`
 
-Pages includes the landing page, separate Creator registration, registration success, and APK download page. Website sign-in is intentionally not offered; creators sign in only inside the Android app. The download page reads the latest non-prerelease GitHub release from this repository.
+Pages includes the landing page, separate Creator registration, registration success, and APK download page. Website sign-in is intentionally not offered; creators sign in only inside the Android app. The Android download button points to `/downloads/manifest-studio.apk`. A Cloudflare Pages Function at `website/functions/downloads/manifest-studio.apk.js` streams the latest official signed APK release through the Studio website, so visitors stay on `oaflixstudio.pages.dev` and do not get sent to GitHub.
 
 After the final Pages URL exists, add that exact URL and its `/success.html` path to Supabase Authentication → URL Configuration → Redirect URLs. The registration page sends the email confirmation redirect to the deployed `/success.html` page.
 
