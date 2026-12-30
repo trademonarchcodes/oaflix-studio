@@ -63,3 +63,6 @@ Copy the single-line Base64 output into the `STUDIO_ANDROID_KEYSTORE_BASE64` Act
 ```
 
 The release workflow uses the GitHub Actions run number as the Android version code so each published build has a higher version than the previous build.
+
+
+Cloudflare Pages deployment is configured to publish repository updates to this website project; the latest APK is served by the Pages Function route without exposing a GitHub redirect.
