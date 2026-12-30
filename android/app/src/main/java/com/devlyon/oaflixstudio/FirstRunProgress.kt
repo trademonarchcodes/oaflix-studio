@@ -14,7 +14,7 @@ internal data class FirstRunProgress(
 
     fun advance(): Boolean {
         val eligible = when (stage) {
-            1 -> xOpened || xUnavailable
+            1 -> true
             2 -> permissionsReviewed
             3 -> settingsReviewed
             5 -> true
