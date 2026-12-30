@@ -6559,14 +6559,48 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun loadAdminQueue(table: String) {
+    private fun loadAdminQueue(table: String, searchTerm: String = "") {
         val isApplications = table == "creator_applications"
         val loading = text(if (isApplications) "Loading creator applications…" else "Loading viewer feedback…", 13f, muted)
         content.addView(loading)
+        if (isApplications) {
+            val searchPanel = column().apply {
+                setPadding(dp(12), dp(12), dp(12), dp(12))
+                background = surface(panel, Color.rgb(57, 42, 46))
+            }
+            searchPanel.addView(text("FIND A CREATOR", 10f, redSoft, true))
+            val searchInput = EditText(this).apply {
+                hint = "Enter creator name or exact account ID"
+                setSingleLine(true)
+                setTextColor(white)
+                setHintTextColor(muted)
+                textSize = 13f
+                setPadding(dp(12), dp(10), dp(12), dp(10))
+                setText(searchTerm)
+            }
+            searchPanel.addView(searchInput, LinearLayout.LayoutParams(-1, dp(48)).apply { topMargin = dp(8) })
+            val searchActions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            searchActions.addView(button("SEARCH", {
+                val term = searchInput.text.toString().trim()
+                content.removeAllViews()
+                loadAdminQueue(table, term)
+            }, true), LinearLayout.LayoutParams(0, dp(44), 1f).apply { rightMargin = dp(6) })
+            searchActions.addView(button("SHOW ALL", {
+                content.removeAllViews()
+                loadAdminQueue(table)
+            }), LinearLayout.LayoutParams(0, dp(44), 1f))
+            searchPanel.addView(searchActions)
+            content.addView(searchPanel, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
+        }
         thread {
             try {
                 val fields = if (isApplications) "id,user_id,applicant_name,whatsapp_number,phone_number,email,introduction,creator_type,portfolio_url,status,created_at" else "id,category,subject,message,status,created_at"
-                val result = request("/rest/v1/$table?select=$fields&order=created_at.desc&limit=100")
+                val filter = if (isApplications && searchTerm.isNotBlank()) {
+                    val uuid = searchTerm.matches(Regex("(?i)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"))
+                    if (uuid) "&user_id=eq.${Uri.encode(searchTerm)}"
+                    else "&applicant_name=ilike.*${Uri.encode(searchTerm)}*"
+                } else ""
+                val result = request("/rest/v1/$table?select=$fields&order=created_at.desc&limit=100$filter")
                 val rows = JSONArray(result.second)
                 runOnUiThread {
                     content.removeView(loading)
@@ -6575,16 +6609,21 @@ class MainActivity : Activity() {
                         return@runOnUiThread
                     }
                     content.addView(text(rows.length().toString() + " TOTAL  •  " + (if (isApplications) "CREATOR REQUESTS" else "VIEWER MESSAGES"), 10f, redSoft, true))
-                    if (rows.length() == 0) content.addView(text(if (isApplications) "No creator applications yet." else "No viewer feedback yet.", 13f, muted))
+                    if (rows.length() == 0) content.addView(text(if (searchTerm.isNotBlank()) "No matching creator found. Check the name or account ID." else if (isApplications) "No creator applications yet." else "No viewer feedback yet.", 13f, muted))
                     for (i in 0 until rows.length()) {
                         val row = rows.getJSONObject(i)
                         val id = row.optString("id")
+                        val userAccountId = row.optString("user_id")
                         val status = row.optString("status", if (isApplications) "pending" else "new")
                         val item = column().apply { setPadding(dp(15), dp(14), dp(15), dp(14)); background = surface(panel, Color.rgb(57, 42, 46)) }
                         val title = if (isApplications) row.optString("applicant_name", "Creator applicant") else row.optString("subject", "Viewer feedback")
                         item.addView(text(title, 15f, white, true))
                         item.addView(text(status.replace('_',' ').uppercase() + "  •  " + row.optString("created_at").take(10), 9f, redSoft, true))
                         if (isApplications) {
+                            item.addView(text("ACCOUNT USER ID", 9f, muted, true))
+                            item.addView(text(if (userAccountId.isBlank()) "Not linked to an account" else userAccountId, 10f, white))
+                            item.addView(text("APPLICATION ID", 9f, muted, true))
+                            item.addView(text(id, 10f, white))
                             val whatsapp = row.optString("whatsapp_number")
                             val phone = row.optString("phone_number")
                             val email = row.optString("email")
