@@ -74,24 +74,11 @@
   const releaseStatus = byId("release-status");
   const downloadButton = byId("download-button");
   if (releaseStatus && downloadButton) {
-    // The link is always a working latest-release redirect, even if metadata is unavailable.
-    const latest = "https://github.com/trademonarchcodes/oaflix-studio/releases/latest/download/MANIFEST-Studio-Android.apk";
-    downloadButton.href = latest;
+    // All APK downloads stay on the official Manifest Studio website.
+    downloadButton.href = "/downloads/manifest-studio.apk";
     downloadButton.classList.remove("disabled");
     downloadButton.removeAttribute("aria-disabled");
     downloadButton.textContent = "Download APK ↓";
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 6000);
-    fetch("https://api.github.com/repos/trademonarchcodes/oaflix-studio/releases/latest", {
-      headers: { Accept: "application/vnd.github+json" }, cache: "no-store", signal: controller.signal
-    })
-      .then(r => { if (!r.ok) throw new Error("Release metadata unavailable"); return r.json(); })
-      .then(release => {
-        const apk = release.assets?.find(a => a.name === "MANIFEST-Studio-Android.apk");
-        if (!apk || release.draft || release.prerelease || !/^studio-android-build-\d+$/.test(release.tag_name)) return;
-        releaseStatus.textContent = (release.name || "Studio build " + release.tag_name.split("-").pop()) + " · " + (apk.size / 1000000).toFixed(1) + " MB";
-      })
-      .catch(() => { releaseStatus.textContent = "Latest official signed Android APK"; })
-      .finally(() => clearTimeout(timeout));
+    releaseStatus.textContent = "Latest official signed Android APK";
   }
 })();
